@@ -1,0 +1,86 @@
+# frozen_string_literal: true
+require 'tmpdir'
+require 'digest'
+module WorkspaceNative
+  module UpdaterWorkspace
+    RUBY_VERSION_NAME='2.0.0-preview.2'
+    RUBY_VERSION_CODE=20002
+    ORBIS_FEED='https://raw.githubusercontent.com/erikemiranda/orbis/main/releases/ruby-latest.json'
+    def initialize(*args,**kwargs)
+      super
+      set_title("#{@brand} · #{RUBY_VERSION_NAME}")
+      top=@topbar.get_sizer;version=small_label(@topbar,RUBY_VERSION_NAME,points:8);top.add(version,0,Wx::ALIGN_CENTER_VERTICAL|Wx::ALL,7);top.add(button(@topbar,'↻'){refresh_state(true)},0,Wx::ALIGN_CENTER_VERTICAL|Wx::RIGHT,8);@topbar.layout
+      return if @debug_file
+      @update_timer=Wx::Timer.new(self);evt_timer(@update_timer.get_id){@update_timer.stop;check_desktop_update};@update_timer.start(850,true)
+    end
+    def public_get(url,depth=0,&block)
+      raise 'Redirecionamento de atualização recusado.' if depth>3
+      uri=URI(url);hosts=%w[raw.githubusercontent.com github.com release-assets.githubusercontent.com objects.githubusercontent.com]
+      raise 'Destino de atualização inválido.' unless uri.scheme=='https'&&hosts.include?(uri.host)&&uri.userinfo.nil?&&uri.fragment.nil?
+      WorkspaceApi.http(uri).start do |h|
+        h.request(Net::HTTP::Get.new(uri.request_uri,{'User-Agent'=>'Orbis-Ruby-Updater','Cache-Control'=>'no-store'})) do |r|
+          if r.is_a?(Net::HTTPRedirection);return public_get(URI.join(uri.to_s,r['location']).to_s,depth+1,&block)
+          elsif r.is_a?(Net::HTTPSuccess);return block.call(r)
+          elsif r.code=='404';return nil
+          else;raise "Servidor de atualização HTTP #{r.code}";end
+        end
+      end
+    end
+    def check_desktop_update(interactive=false)
+      return if @update_checking
+      @update_checking=true
+      Thread.new do
+        begin
+          data=if @api.orbis?
+            public_get(ORBIS_FEED){|r|JSON.parse(r.body)}
+          else
+            begin;@api.request('native_desktop_update');rescue WorkspaceApi::Error=>e;raise unless e.status==404;nil;end
+          end
+          info=validate_update(data)
+          @queue<<proc do
+            @update_checking=false;@update_info=info
+            if info
+              set_status_text("Atualização disponível: #{info['versionName']}")
+              if interactive||confirm("#{@brand} #{info['versionName']} disponível. Baixar o instalador verificado?")
+                download_desktop_update(info)
+              end
+            elsif interactive;Wx.message_box("Você está na versão #{RUBY_VERSION_NAME}.",'Atualizações',Wx::OK,self);end
+          end
+        rescue StandardError=>e
+          @queue<<proc{@update_checking=false;set_status_text('Não foi possível verificar atualização.');Wx.message_box(e.message,'Atualizações',Wx::OK,self) if interactive}
+        end
+      end
+    end
+    def validate_update(data)
+      return unless data.is_a?(Hash)&&data['versionCode'].is_a?(Integer)&&data['versionCode']>RUBY_VERSION_CODE
+      version=data['versionName'].to_s;return unless /\A\d+\.\d+\.\d+(?:-preview\.\d+)?\z/.match?(version)
+      asset=@api.orbis? ? data['windows'] : data
+      return unless asset.is_a?(Hash)&&asset['bytes'].is_a?(Integer)&&asset['bytes'].between?(1,314572800)&&/\A[a-f0-9]{64}\z/.match?(asset['sha256'].to_s)
+      if @api.orbis?
+        return unless asset['url'].to_s=="https://github.com/erikemiranda/orbis/releases/download/v#{version}/Orbis-Setup.exe"
+      else
+        return unless asset['file']=='Mirandesk-Setup.exe'
+      end
+      asset.merge('versionName'=>version)
+    end
+    def download_desktop_update(info)
+      return if @busy
+      path=File.join(Dir.tmpdir,"#{@brand}-#{info['versionName']}-#{uid[0,8]}-Setup.exe")
+      async('Baixando instalador…',-> {
+        sha=Digest::SHA256.new;size=0
+        File.open(path,'wb',0o600) do |out|
+          receive=->(r){r.read_body{|part|size+=part.bytesize;raise 'Tamanho inválido.' if size>info['bytes'];sha.update(part);out.write(part)}}
+          @api.orbis? ? public_get(info['url'],&receive) : @api.request('native_desktop_exe',stream:true,&receive)
+        end
+        raise 'Instalador não validado. A versão anterior foi mantida.' unless size==info['bytes']&&sha.hexdigest==info['sha256']&&File.binread(path,2)=='MZ'
+        path
+      }) do |file|
+        if confirm('Instalador íntegro. Fechar o aplicativo e executar a atualização agora?')&&allowed_to_change?
+          Process.spawn(file,close_others:true);close
+        else;set_status_text("Instalador salvo: #{file}");end
+      end
+    end
+
+  end
+end
+WorkspaceNative::WorkspaceFrame.prepend(WorkspaceNative::UpdaterWorkspace)
