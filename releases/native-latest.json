@@ -1,0 +1,9 @@
+{
+  "schema": 1,
+  "versionName": "2.0.0-preview.1",
+  "versionCode": 2000001,
+  "file": "Orbis-Setup.exe",
+  "bytes": 54387745,
+  "sha256": "e148ed874c314524d9b1356368e1f4049756be8cb6bd5d7b92d6d6b916e5db99",
+  "url": "https://github.com/erikemiranda/orbis/releases/download/v2.0.0-preview.1/Orbis-Setup.exe"
+}
