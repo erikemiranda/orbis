@@ -23,6 +23,7 @@ profile=File.join(ENV['LOCALAPPDATA'] || File.join(Dir.home,'.local','share'),br
 pref=File.join(profile,'RubyUI','layout.json')
 Wx::App.run do
   set_appearance(Wx::App::Appearance::Dark) if respond_to?(:set_appearance)
+  set_exit_on_frame_delete(false)
   begin
     if flavor=='orbis'
       api=WorkspaceApi.connect_orbis(profile)
@@ -55,8 +56,29 @@ Wx::App.run do
         end
       end
     end
-    frame=WorkspaceNative::WorkspaceFrame.new(api,session,preferences:pref);frame.show
+    # Hold the actual top-level window for the lifetime of the native app.
+    @workspace_frame=WorkspaceNative::WorkspaceFrame.new(api,session,preferences:pref)
+    frame=@workspace_frame
+    set_top_window(frame)
+    frame.center_on_screen
+    frame.show(true)
+    frame.iconize(false)
+    frame.maximize(true)
+    frame.raise_window
+    frame.layout
+    frame.refresh
+    set_exit_on_frame_delete(true)
+    frame.call_after do
+      unless frame.being_deleted?
+        frame.show(true)
+        frame.raise_window
+        frame.layout
+        frame.refresh
+      end
+    end
+    true # wxWidgets OnInit must return true to enter its main loop.
   rescue StandardError=>e
+    warn "Startup: #{e.class} at #{Array(e.backtrace).first}"
     Wx.message_box(e.message,brand,Wx::OK|Wx::ICON_ERROR);exit 1
   end
 end

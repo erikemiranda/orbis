@@ -263,7 +263,22 @@ func run() error {
 	cmd := exec.Command(filepath.Join(root, "runtime", "bin", "rubyw.exe"), filepath.Join(root, "app.rb"))
 	cmd.Dir = filepath.Join(root, "runtime", "bin")
 	cmd.Env = envForRuby(root)
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	// rubyw.exe is a GUI executable. SW_HIDE/STARTF_USESHOWWINDOW hides
+	// its first ShowWindow call (the main wx Frame) on Windows, while
+	// later modal dialogs can still appear. Never hide this GUI process.
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: false}
+	brand := "Orbis"
+	if flavor == "mirandesk" {
+		brand = "Mirandesk"
+	}
+	logDir := filepath.Join(os.Getenv("LOCALAPPDATA"), brand, "RubyUI")
+	if filepath.IsAbs(logDir) && os.MkdirAll(logDir, 0700) == nil {
+		if log, err := os.OpenFile(filepath.Join(logDir, "startup.log"), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0600); err == nil {
+			defer log.Close()
+			cmd.Stdout = log
+			cmd.Stderr = log
+		}
+	}
 	if e = cmd.Start(); e != nil {
 		return fmt.Errorf("Não foi possível abrir o aplicativo Ruby: %w", e)
 	}

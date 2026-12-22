@@ -3,8 +3,8 @@ require 'tmpdir'
 require 'digest'
 module WorkspaceNative
   module UpdaterWorkspace
-    RUBY_VERSION_NAME='2.0.0-preview.2'
-    RUBY_VERSION_CODE=20002
+    RUBY_VERSION_NAME='2.0.0-preview.3'
+    RUBY_VERSION_CODE=20003
     ORBIS_FEED='https://raw.githubusercontent.com/erikemiranda/orbis/main/releases/ruby-latest.json'
     def initialize(*args,**kwargs)
       super
@@ -34,16 +34,15 @@ module WorkspaceNative
           data=if @api.orbis?
             public_get(ORBIS_FEED){|r|JSON.parse(r.body)}
           else
-            begin;@api.request('native_desktop_update');rescue WorkspaceApi::Error=>e;raise unless e.status==404;nil;end
+            begin;@api.request('ruby_desktop_update');rescue WorkspaceApi::Error=>e;raise unless e.status==404;nil;end
           end
           info=validate_update(data)
           @queue<<proc do
             @update_checking=false;@update_info=info
             if info
               set_status_text("Atualização disponível: #{info['versionName']}")
-              if interactive||confirm("#{@brand} #{info['versionName']} disponível. Baixar o instalador verificado?")
-                download_desktop_update(info)
-              end
+              # Background checks must not block opening the workspace.
+              download_desktop_update(info) if interactive&&confirm("#{@brand} #{info['versionName']} disponível. Baixar o instalador verificado?")
             elsif interactive;Wx.message_box("Você está na versão #{RUBY_VERSION_NAME}.",'Atualizações',Wx::OK,self);end
           end
         rescue StandardError=>e
@@ -51,9 +50,14 @@ module WorkspaceNative
         end
       end
     end
+    def version_order(version)
+      core,preview=version.split('-preview.',2)
+      core.split('.').map(&:to_i)+[preview ? 0 : 1,preview.to_i]
+    end
     def validate_update(data)
-      return unless data.is_a?(Hash)&&data['versionCode'].is_a?(Integer)&&data['versionCode']>RUBY_VERSION_CODE
+      return unless data.is_a?(Hash)&&data['channel']=='ruby'&&data['versionCode'].is_a?(Integer)&&data['versionCode']>RUBY_VERSION_CODE
       version=data['versionName'].to_s;return unless /\A\d+\.\d+\.\d+(?:-preview\.\d+)?\z/.match?(version)
+      return unless (version_order(version)<=>version_order(RUBY_VERSION_NAME))==1
       asset=@api.orbis? ? data['windows'] : data
       return unless asset.is_a?(Hash)&&asset['bytes'].is_a?(Integer)&&asset['bytes'].between?(1,314572800)&&/\A[a-f0-9]{64}\z/.match?(asset['sha256'].to_s)
       if @api.orbis?
@@ -70,7 +74,7 @@ module WorkspaceNative
         sha=Digest::SHA256.new;size=0
         File.open(path,'wb',0o600) do |out|
           receive=->(r){r.read_body{|part|size+=part.bytesize;raise 'Tamanho inválido.' if size>info['bytes'];sha.update(part);out.write(part)}}
-          @api.orbis? ? public_get(info['url'],&receive) : @api.request('native_desktop_exe',stream:true,&receive)
+          @api.orbis? ? public_get(info['url'],&receive) : @api.request('ruby_desktop_exe',stream:true,&receive)
         end
         raise 'Instalador não validado. A versão anterior foi mantida.' unless size==info['bytes']&&sha.hexdigest==info['sha256']&&File.binread(path,2)=='MZ'
         path

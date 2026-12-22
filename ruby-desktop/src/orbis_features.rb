@@ -23,7 +23,14 @@ module WorkspaceNative
       if @api.orbis?
         load_orbis_appearance
         unless @debug_file
-          @orbis_intro_timer=Wx::Timer.new(self);evt_timer(@orbis_intro_timer.get_id){orbis_first_access};@orbis_intro_timer.start(400)
+          # Do not open a modal before the native workspace is visible.
+          # First-run setup is still available in the main window.
+          unless marked_orbis?('tour.done')&&(!@api.owner_host||marked_orbis?('storage.done'))
+            top=@topbar.get_sizer
+            @intro_button=button(@topbar,'Primeiros passos'){orbis_first_access}
+            top.add(@intro_button,0,Wx::ALIGN_CENTER_VERTICAL|Wx::RIGHT,6)
+            @topbar.layout
+          end
         end
       end
     end
@@ -507,13 +514,15 @@ module WorkspaceNative
       next_button=button(d,'Próximo'){if idx==steps.length-1;d.end_modal(Wx::ID_OK);else;idx+=1;draw.call;end};row.add(next_button,0,Wx::ALL,4)
       s.add(row,0,Wx::ALIGN_RIGHT|Wx::ALL,8);d.set_sizer(s);draw.call;d.show_modal
       mark_orbis('tour.done')
-    ensure;d&.destroy;end
+      @intro_button&.hide if !@api.owner_host||marked_orbis?('storage.done');@topbar.layout
+    ensure;d&.destroy;raise_window if is_shown;end
     def mark_orbis(name)
       FileUtils.mkdir_p(File.dirname(orbis_pref_path));File.write(File.join(File.dirname(orbis_pref_path),name),'done')
     end
     def marked_orbis?(name);File.file?(File.join(File.dirname(orbis_pref_path),name));end
     def orbis_first_access
-      return if @orbis_setup_checked||@busy
+      return if @busy||!is_shown_on_screen
+      @orbis_setup_checked=false
       # Let initial state fetch finish before opening the first modal; never loop call_after.
       if !@orbis_profile_seen
         @orbis_profile_seen=true
@@ -521,7 +530,6 @@ module WorkspaceNative
         return if @busy
       end
       @orbis_setup_checked=true
-      @orbis_intro_timer&.stop
       if @api.owner_host&&!marked_orbis?('storage.done')
         async('Consultando pasta inicial…',-> {@api.local('/orbis/storage')}) do |r|
           if r['external'];mark_orbis('storage.done')
@@ -538,7 +546,7 @@ module WorkspaceNative
     def settings
       return super unless @api.orbis?
       menu=Wx::Menu.new
-      entries={'Verificar atualizações'=>-> {check_desktop_update(true)},'Atualizar sessão'=>-> {refresh_state(true)},'Personalizar aparência'=>-> {appearance_dialog},'Meu perfil'=>-> {profile},'Rever tour'=>-> {tour},'Voltar a um painel'=>-> {@layout_model.reset;render_layout}}
+      entries={'Verificar atualizações'=>-> {check_desktop_update(true)},'Atualizar sessão'=>-> {refresh_state(true)},'Personalizar aparência'=>-> {appearance_dialog},'Meu perfil'=>-> {profile},'Primeiros passos'=>-> {orbis_first_access},'Rever tour'=>-> {tour},'Voltar a um painel'=>-> {@layout_model.reset;render_layout}}
       if @is_owner
         entries['Identidade da empresa']=-> {brand_dialog}
         entries['Cota de armazenamento']=-> {f=form('Armazenamento',[['quota','Limite em GiB','60',''],['warning','Alerta em GiB','15','']]);if f;async('Salvando cota…',-> {@api.request('storage_config',body:{'quotaBytes'=>f['quota'].to_i*1073741824,'warningBytes'=>f['warning'].to_i*1073741824})}){};end}
