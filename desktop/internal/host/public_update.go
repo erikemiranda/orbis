@@ -20,7 +20,7 @@ import (
 	"time"
 )
 
-const versionCode = 10101
+const versionCode = 10102
 const publicManifestURL = "https://raw.githubusercontent.com/erikemiranda/orbis/main/releases/latest.json"
 const releasePrefix = "https://github.com/erikemiranda/orbis/releases/download/v"
 const maxWindowsRelease = 100 << 20

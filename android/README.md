@@ -1,11 +1,11 @@
-# Orbis — Android 1.1.1
+# Orbis — Android 1.1.2
 
 Package independente: `com.orbisdesk.workspace`, Android 8.0+ (API 26). O computador é o servidor pessoal; não há hospedagem ou conta pública necessária. Não usa conta ou chave de assinatura de outro aplicativo.
 
 ## Como conectar
 1. Execute o Orbis no Windows. Autorize sua rede **privada** no firewall caso o Windows solicite.
 2. No Orbis do PC, abra Configurações e gere o QR/código de sincronização. Mantenha o PC e celular na mesma rede Wi-Fi.
-3. Instale e abra `Orbis-1.1.1.apk`; toque em **Escanear QR Code** (só usa a câmera após autorização) ou cole o código completo e toque em **Conectar computador**. O decoder de QR funciona localmente, sem transferir imagens.
+3. Instale e abra `Orbis-1.1.2.apk`; toque em **Escanear QR Code** (só usa a câmera após autorização) ou cole o código completo e toque em **Conectar computador**. O decoder de QR funciona localmente, sem transferir imagens.
 4. O PC precisa continuar ligado para edição, chat, gravação e sincronização. Fora da rede, a tela de conexão oferece consulta **somente leitura** da última sincronização do último espaço (notas, tarefas e calendário, limitado a 60/250/200 entradas, trechos de notas; não armazena anexos/chat nesse cache). Não há fila de alterações offline; reconecte e edite.
 5. Para mudar a conexão, utilize Trocar computador na tela de erro ou a opção nas Configurações. Isso desconecta e limpa as cópias locais; não muda os dados no PC. Se o IP mudar após reiniciar o roteador, gere outro código.
 
@@ -19,7 +19,7 @@ O app consulta automaticamente o manifesto público fixo em https://raw.githubus
 
 ## Build e testes
 Android SDK API 36, build-tools contendo aapt2/d8/zipalign/apksigner, ECJ 3.39 ou compatível, Java, OpenSSL e zip. Configure `ANDROID_PLATFORM_JAR`, `ANDROID_BUILD_TOOLS` e `ECJ_JAR` caso não use a estrutura padrão do SDK. Execute `bash build.sh`.
-A primeira build gera uma chave exclusiva em `signing-private/`, ou `ORBIS_SIGNING_DIR` (salve a chave privada em backup separado, nunca a publique). APK em `build/Orbis-1.1.1.apk`.
+A primeira build gera uma chave exclusiva em `signing-private/`, ou `ORBIS_SIGNING_DIR` (salve a chave privada em backup separado, nunca a publique). APK em `build/Orbis-1.1.2.apk`.
 Decoder QR ZXing 3.5.3 está em `libs/`, licença Apache-2.0. JetBrains Mono sob OFL.
 Testes: `bash tests/test-native.sh`, `bash tests/test-pin.sh`, `bash tests/test-qr.sh`, `bash tests/test-widget.sh`, `bash tests/test-foreground-updates.sh`. A renderização e permissões da câmera/Android Keystore dependem de verificação no aparelho físico.
 

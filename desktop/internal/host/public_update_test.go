@@ -12,12 +12,12 @@ import (
 )
 
 func fixtureManifest() publicManifest {
-	v := "1.1.2"
+	v := "1.1.3"
 	file := func(s string) releaseFile {
 		n := "Orbis-" + v + s
 		return releaseFile{File: n, Bytes: 12, SHA256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", URL: releasePrefix + v + "/" + n}
 	}
-	return publicManifest{Schema: 1, VersionName: v, VersionCode: 10102, Android: file(".apk"), Windows: file(".exe")}
+	return publicManifest{Schema: 1, VersionName: v, VersionCode: 10103, Android: file(".apk"), Windows: file(".exe")}
 }
 func TestPublicManifestValidation(t *testing.T) {
 	m := fixtureManifest()
@@ -58,7 +58,7 @@ func TestPublicUpdateAsync(t *testing.T) {
 	for {
 		s := c.status(false, true)
 		if s.Status == "available" {
-			if !s.DownloadAllowed || s.LatestVersionCode != 10102 {
+			if !s.DownloadAllowed || s.LatestVersionCode != 10103 {
 				t.Fatal(s)
 			}
 			break

@@ -47,14 +47,22 @@ with tempfile.TemporaryDirectory(dir=out) as tmp:
    assert mobile.locator('html').get_attribute('data-theme')=='sepia' and mobile.locator('html').get_attribute('data-size')=='large'
    mobile.close()
    page=b.new_page(viewport={'width':1440,'height':900})
+   local_fail=[0];local_calls=[]
    def local_boot(route):
+    local_calls.append(route.request.url)
+    if local_fail[0]>0:
+     local_fail[0]-=1;route.abort('connectionfailed');return
     assert route.request.headers.get('x-orbis-local')=='1'
     route.fulfill(json={'token':token,'fingerprint':'a'*64,'pairingCodes':[{'address':'192.168.1.44','code':'orbis1|https://192.168.1.44:8765|'+'a'*64+'|'+token}]})
    page.route('**/orbis/local',local_boot);page.add_init_script("localStorage.setItem(\'orbis_intro_tour_v1\',\'done\')");page.route('**/orbis/update/status**',lambda r:r.fulfill(json={'status':'current','currentVersion':'1.1.1','currentVersionCode':10101}));page.goto(url);page.get_by_text('Seu espaço de trabalho.',exact=True).wait_for()
    page.locator('#nav button').filter(has_text='IA opcional').click()
    assert page.locator('#page option[value=online]').evaluate('(n)=>n.disabled'),page.locator('#page option[value=online]').evaluate('(n)=>n.outerHTML')
    assert not page.locator('#page option[value=local]').evaluate('(n)=>n.disabled')
+   local_fail[0]=3
    page.locator('#settings').click();page.get_by_text('Gerar código de pareamento',exact=True).click()
+   page.get_by_text('O servidor local não respondeu.',exact=False).wait_for()
+   local_fail[0]=1
+   page.get_by_text('Tentar novamente',exact=True).click()
    page.get_by_role('heading',name='Parear com o celular').wait_for()
    assert page.locator('.pairing-code').input_value().endswith('|'+token)
    assert page.locator('.pairing-qr').evaluate("(c)=>c.width>100&&c.getContext('2d').getImageData(0,0,c.width,c.height).data.some((v,i)=>i%4===0&&v<35)")

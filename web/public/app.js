@@ -181,25 +181,31 @@
   let desktopRelease=null,desktopCheckFailed=false,desktopCheck=null,desktopDownloading=false;
   async function localConfig(){
     if(!isLoopback())throw Error('Abra o Orbis no computador para obter o código.');
-    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),6000);
-    try{
-      const response=await fetch('/orbis/local',{method:'GET',headers:{'X-Orbis-Local':'1'},cache:'no-store',credentials:'same-origin',signal:controller.signal});
-      if(!response.ok)throw Error('Serviço local indisponível.');
-      const config=await response.json();
-      if(!config||typeof config.token!=='string'||!/^[A-Za-z0-9_-]{32,160}$/.test(config.token)||!Array.isArray(config.pairingCodes))throw Error('Configuração inválida.');
-      localInstance={team:config.team===true,hostUrl:typeof config.hostUrl==='string'?config.hostUrl:'',teamUrl:typeof config.teamUrl==='string'?config.teamUrl:'',teamSaved:config.teamSaved===true,fingerprint:typeof config.fingerprint==='string'?config.fingerprint:''};return config;
-    }finally{clearTimeout(timer)}
+    let lastError;
+    for(let attempt=0;attempt<3;attempt++){
+      const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),3500);
+      try{
+        const response=await fetch('/orbis/local',{method:'GET',headers:{'X-Orbis-Local':'1'},cache:'no-store',credentials:'same-origin',signal:controller.signal});
+        if(!response.ok){lastError=new Error('O serviço local respondeu HTTP '+response.status+'. Abra o executável do Orbis neste PC.');if(response.status<500)break;continue}
+        const config=await response.json();
+        if(!config||typeof config.token!=='string'||!/^[A-Za-z0-9_-]{32,160}$/.test(config.token)||!Array.isArray(config.pairingCodes))throw Error('Configuração local inválida. Reabra o Orbis.');
+        localInstance={team:config.team===true,hostUrl:typeof config.hostUrl==='string'?config.hostUrl:'',teamUrl:typeof config.teamUrl==='string'?config.teamUrl:'',teamSaved:config.teamSaved===true,fingerprint:typeof config.fingerprint==='string'?config.fingerprint:''};return config;
+      }catch(e){lastError=e instanceof TypeError||e.name==='AbortError'?Error('O servidor local não respondeu. Salve o que estiver editando, abra o Orbis no computador e tente novamente.'):e}
+      finally{clearTimeout(timer)}
+      if(attempt<2)await new Promise(r=>setTimeout(r,450*(attempt+1)))
+    }
+    throw lastError||Error('Servidor local indisponível.');
   }
   const releasePage='https://github.com/erikemiranda/orbis/releases';
   const updateLabels={checking:'Verificando…',current:'Atualizado',available:'Nova versão',offline:'Não verificado'};
   function updateIndicator(){
     const indicator=$('desktop-version');if(!S.token||!isLoopback()){indicator.hidden=true;return}
     const status=desktopRelease?.status||'offline',label=updateLabels[status]||updateLabels.offline;
-    indicator.hidden=false;indicator.dataset.updateStatus=status;indicator.textContent=label;indicator.title='Orbis '+(desktopRelease?.currentVersion||'1.1.1')+' · '+label;
+    indicator.hidden=false;indicator.dataset.updateStatus=status;indicator.textContent='Orbis '+(desktopRelease?.currentVersion||'1.1.2')+' · '+label;indicator.title=indicator.textContent;
     indicator.setAttribute('aria-label','Atualizações: '+label);
   }
   function updateCard(){
-    const status=desktopRelease?.status||'offline';let card=box('card update-card',el('div','eyebrow','ORBIS / ATUALIZAÇÕES'),el('h3','',updateLabels[status]||updateLabels.offline),el('p','muted tiny','Versão instalada: '+(desktopRelease?.currentVersion||'1.1.1')));
+    const status=desktopRelease?.status||'offline';let card=box('card update-card',el('div','eyebrow','ORBIS / ATUALIZAÇÕES'),el('h3','',updateLabels[status]||updateLabels.offline),el('p','muted tiny','Versão instalada: '+(desktopRelease?.currentVersion||'1.1.2')));
     if(status==='available'&&desktopRelease?.latestVersion)card.append(el('p','notice','Nova versão: '+desktopRelease.latestVersion));
     if(status==='offline')card.append(el('p','muted tiny','Não foi possível verificar a versão mais recente. Tente novamente quando houver internet.'));
     if(status==='checking')card.append(el('p','muted tiny','Consultando os lançamentos públicos do Orbis…'));
@@ -213,7 +219,7 @@
   async function checkDesktopVersion(){
     if(!isLoopback()||!S.token)return;
     if(desktopCheck)return desktopCheck;
-    const token=S.token;desktopRelease={status:'checking',currentVersion:'1.1.1'};updateIndicator();refreshUpdateDialog();
+    const token=S.token;desktopRelease={status:'checking',currentVersion:'1.1.2'};updateIndicator();refreshUpdateDialog();
     desktopCheck=(async()=>{try{
       for(let attempt=0;attempt<10;attempt++){
         const response=await fetch('/orbis/update/status'+(attempt===0?'?refresh=1':''),{headers:{'X-Orbis-Local':'1'},cache:'no-store',credentials:'same-origin',signal:AbortSignal.timeout(6000)});
@@ -225,8 +231,8 @@
         if(state.status!=='checking')return;
         await new Promise(r=>setTimeout(r,2000));
       }
-      if(S.token===token){desktopRelease={status:'offline',currentVersion:'1.1.1'};updateIndicator();refreshUpdateDialog()}
-    }catch{if(S.token===token){desktopRelease={status:'offline',currentVersion:'1.1.1'};updateIndicator();refreshUpdateDialog()}}finally{desktopCheck=null}})();
+      if(S.token===token){desktopRelease={status:'offline',currentVersion:'1.1.2'};updateIndicator();refreshUpdateDialog()}
+    }catch{if(S.token===token){desktopRelease={status:'offline',currentVersion:'1.1.2'};updateIndicator();refreshUpdateDialog()}}finally{desktopCheck=null}})();
     return desktopCheck;
   }
   function desktopUpdateDialog(){dialog('Atualizações do Orbis',[updateCard()],null,{kicker:'ORBIS / VERSÃO'});if(!desktopRelease)checkDesktopVersion()}
@@ -251,7 +257,15 @@
     notify('Código selecionado. Use Ctrl+C para copiar.');
   }
   async function pairingDialog(){
-    const config=await localConfig(),valid=config.pairingCodes.filter(x=>x&&typeof x.address==='string'&&typeof x.code==='string'&&/^orbis1\|https:\/\/[^|]+\|[a-f0-9]{64}\|[A-Za-z0-9_-]{32,160}$/.test(x.code));
+    let config;
+    dialog('Parear com o celular',[el('p','notice','Consultando o servidor local…')],null,{kicker:'ORBIS / SINCRONIZAÇÃO LOCAL'});
+    const session=S.token;
+    try{config=await localConfig()}catch(e){
+      if(S.token!==session||!$('dialog').open||$('dialog-title').textContent!=='Parear com o celular')return;
+      dialog('Parear com o celular',[el('p','notice',e.message),el('p','muted tiny','O código não depende do GitHub nem da internet. Confirme que o executável está aberto e que o computador e celular estão na mesma rede.'),btn('Tentar novamente',guarded(pairingDialog),'primary')],null,{kicker:'ORBIS / SINCRONIZAÇÃO LOCAL'});return
+    }
+    if(S.token!==session||!$('dialog').open||$('dialog-title').textContent!=='Parear com o celular')return;
+    const valid=config.pairingCodes.filter(x=>x&&typeof x.address==='string'&&typeof x.code==='string'&&validPairingCode(x.code));
     const instructions=el('ol','pairing-instructions');
     for(const step of ['Deixe o Orbis aberto neste computador e conecte os dois dispositivos à mesma rede Wi-Fi.','Abra o Orbis no Android e selecione parear com um computador.','Cole o código abaixo. A conexão verifica a identidade criptográfica deste computador.'])instructions.append(el('li','',step));
     let contents=[el('p','notice','Os dados permanecem no computador. Não é necessário criar uma conta nem usar um servidor externo.'),instructions,el('p','notice tiny','Guarde o código como uma senha: quem o possui pode acessar este workspace.')];
@@ -497,7 +511,7 @@
       rememberStorageSetup();clearInterval(S.poll);dialog('Armazenamento migrado',[el('p','notice','A cópia foi verificada. Os dados originais foram preservados. Feche e reabra o Orbis para utilizar o novo armazenamento.'),el('div','token-result',data.path||'Novo local configurado'),el('p','muted tiny',fmtSize(data.bytes)+' · '+(data.files||0)+' arquivos copiados')],null,{kicker:'ORBIS / ARMAZENAMENTO CENTRAL'});return false
     },{submit:'Copiar e migrar',kicker:'ORBIS / ADMINISTRAÇÃO LOCAL'});
   }
-  function settings(){let fields=[box('card',el('h3','','Orbis · Interface 1.1.1'),el('p','muted tiny','Layout modular com até quatro ferramentas.')),box('card',el('h3','','Equipe e perfil'),el('p','muted tiny','Perfil pessoal, membros, convites e tarefas atribuídas.'),btn('Meu perfil',()=>profileDialog(),'outlined'),btn('Equipes',()=>{$('dialog').close();navigate('team')},'primary')),box('card',el('h3','','Aparência'),el('p','muted tiny','Tema, cor de destaque, fonte e tamanho do texto.'),btn('Personalizar aparência',appearanceDialog,'primary'),btn('Rever tour',showTour,'outlined')),box('card',el('h3','','Sessão'),el('p','muted tiny','Acesso: '+(owner()?'Proprietário':S.session?.role==='read'?'Somente leitura':'Leitura e edição')))];
+  function settings(){let fields=[box('card',el('h3','','Orbis · Interface 1.1.2'),el('p','muted tiny','Layout modular com até quatro ferramentas.')),box('card',el('h3','','Equipe e perfil'),el('p','muted tiny','Perfil pessoal, membros, convites e tarefas atribuídas.'),btn('Meu perfil',()=>profileDialog(),'outlined'),btn('Equipes',()=>{$('dialog').close();navigate('team')},'primary')),box('card',el('h3','','Aparência'),el('p','muted tiny','Tema, cor de destaque, fonte e tamanho do texto.'),btn('Personalizar aparência',appearanceDialog,'primary'),btn('Rever tour',showTour,'outlined')),box('card',el('h3','','Sessão'),el('p','muted tiny','Acesso: '+(owner()?'Proprietário':S.session?.role==='read'?'Somente leitura':'Leitura e edição')))];
     if(isLoopback())fields.splice(1,0,box('card',el('h3','','Atualizações'),el('p','muted tiny',updateLabels[desktopRelease?.status||'offline']),btn('Verificar atualizações',desktopUpdateDialog,'primary')));
     if(owner()){
       fields.push(box('card',el('h3','','Identidade da empresa'),el('p','muted tiny','Nome e logo compartilhados com os membros deste espaço.'),btn('Personalizar empresa',workspaceBrandDialog,'outlined')));
@@ -505,13 +519,13 @@
       fields.push(box('card',el('h3','','Espaços de trabalho'),el('p','muted tiny','Só é possível remover um espaço não padrão e vazio. Nenhum arquivo será apagado automaticamente.'),btn('Remover espaço vazio',()=>deleteSpaceDialog(),'outlined')));fields.push(box('card',el('h3','','Armazenamento'),el('p','muted tiny','Limite do aplicativo; não é a capacidade integral do seu disco.'),btn('Configurar cota',quotaDialog,'outlined')));
       fields.push(box('card',el('h3','','IA local / ponte'),el('p','muted tiny','Crie um código exclusivo para a ponte Ollama que roda no seu PC. Não dá acesso aos espaços.'),btn('Criar código da ponte',bridgeDialog,'outlined')));
     }
-    if(isHost())fields.push(box('card',el('h3','','Sincronização local'),el('p','muted tiny','Conecte o aplicativo Android pela mesma rede Wi-Fi. O computador guarda os dados e deve permanecer ligado com o Orbis aberto.'),btn('Gerar código de pareamento',guarded(pairingDialog),'primary'),el('p','muted tiny','O servidor pode continuar em execução mesmo após fechar a janela. Para desligá-lo e desconectar o celular:'),btn('Encerrar servidor local',guarded(stopLocalServer),'outlined'),el('p','muted tiny','Windows · Orbis 1.1.1')));
+    if(isHost())fields.push(box('card',el('h3','','Sincronização local'),el('p','muted tiny','Conecte o aplicativo Android pela mesma rede Wi-Fi. O computador guarda os dados e deve permanecer ligado com o Orbis aberto.'),btn('Gerar código de pareamento',guarded(pairingDialog),'primary'),el('p','muted tiny','O servidor pode continuar em execução mesmo após fechar a janela. Para desligá-lo e desconectar o celular:'),btn('Encerrar servidor local',guarded(stopLocalServer),'outlined'),el('p','muted tiny','Windows · Orbis 1.1.2')));
     if(isHost())fields.push(box('card',el('h3','','Armazenamento central / NAS'),el('p','muted tiny','Escolha a pasta ativa onde o anfitrião mantém os dados. Migração verificada, sem apagar o original.'),btn('Configurar armazenamento central',guarded(()=>centralStorageDialog()),'outlined')));
     if(isHost())fields.push(box('card',el('h3','','Backup local / Google Drive'),el('p','muted tiny','Crie uma cópia manual em uma pasta do computador, inclusive uma pasta sincronizada pelo Google Drive.'),btn('Criar backup',guarded(backupDialog),'outlined')));
     else if(window.MirandeskAndroid)fields.push(box('card',el('h3','','Sincronização local'),el('p','muted tiny','Conectado ao workspace do seu computador. Para sincronizar, o computador precisa estar ligado, com o Orbis aberto, e na mesma rede Wi-Fi. As últimas notas, tarefas e agenda sincronizadas podem ser consultadas offline; novas alterações precisam de conexão. Backups em pasta Google Drive são criados somente no computador.'),...(window.MirandeskAndroid.changePairing?[btn('Trocar de computador',()=>window.MirandeskAndroid.changePairing(),'outlined')]:[])));
     if(isHost()&&localInstance.teamSaved)fields.push(box('card',el('h3','','Equipe vinculada'),btn('Reabrir equipe salva',guarded(rejoinSavedTeam),'outlined'),btn('Desconectar equipe salva',guarded(disconnectTeam),'danger')));
     if(localInstance.team)fields.push(box('card',el('h3','','Equipe remota'),el('p','muted tiny','Este espaço pertence ao anfitrião. Seus dados pessoais permanecem no Orbis local.'),btn('Voltar ao meu workspace',returnLocal,'outlined')));
-    if(window.MirandeskAndroid)fields.push(box('card',el('h3','','Android'),el('p','muted tiny','Orbis 1.1.1 · edição local. O aplicativo verifica os lançamentos públicos ao abrir; nenhuma instalação automática.'),...(window.MirandeskAndroid.checkPublicUpdate||window.MirandeskAndroid.checkForUpdate?[btn('Verificar atualizações',()=>{if(window.MirandeskAndroid.checkPublicUpdate)window.MirandeskAndroid.checkPublicUpdate();else window.MirandeskAndroid.checkForUpdate(S.token)},'primary')]:[])));
+    if(window.MirandeskAndroid)fields.push(box('card',el('h3','','Android'),el('p','muted tiny','Orbis 1.1.2 · edição local. O aplicativo verifica os lançamentos públicos ao abrir; nenhuma instalação automática.'),...(window.MirandeskAndroid.checkPublicUpdate||window.MirandeskAndroid.checkForUpdate?[btn('Verificar atualizações',()=>{if(window.MirandeskAndroid.checkPublicUpdate)window.MirandeskAndroid.checkPublicUpdate();else window.MirandeskAndroid.checkForUpdate(S.token)},'primary')]:[])));
     fields.push(box('card',el('h3','','IA opcional'),el('p','muted tiny','Todo o restante do Orbis funciona sem usar IA.'),btn('Abrir chat de IA',()=>{$('dialog').close();navigate('ai')},'outlined')));
     dialog('Configurações',fields,null,{kicker:'ORBIS / CONTROLE LOCAL'})
   }

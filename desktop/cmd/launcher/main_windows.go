@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	_ "embed"
+	"fmt"
 	"orbis-desktop/internal/backup"
 	"orbis-desktop/internal/host"
 	"orbis-desktop/internal/winlocal"
@@ -13,6 +14,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 //go:embed payload.zip
@@ -31,6 +33,9 @@ func installed(bases []string, rel string) string {
 	return ""
 }
 func launch(d, app string) error {
+	// Distinct top-level navigation prevents a browser app window from
+	// remaining on the previous disconnected document after host restart.
+	app += fmt.Sprintf("?orbis=%s&launch=%d", host.Version, time.Now().UnixMilli())
 	bases := []string{os.Getenv("ProgramFiles(x86)"), os.Getenv("ProgramFiles"), os.Getenv("LOCALAPPDATA")}
 	browsers := []struct{ name, path string }{{"Edge", `Microsoft\Edge\Application\msedge.exe`}, {"Chrome", `Google\Chrome\Application\chrome.exe`}}
 	for _, b := range browsers {
@@ -97,9 +102,17 @@ func main() {
 		winlocal.Dialog("Orbis", e.Error(), true)
 		return
 	}
-	if addr := host.RunningInstance(d, host.LocalPort); addr != "" {
-		if launch(d, addr) != nil {
-			winlocal.Dialog("Orbis", "Abra "+addr+" no seu navegador.", false)
+	if running := host.RunningInstance(d, host.LocalPort); running.URL != "" {
+		if running.Version != host.Version {
+			old := running.Version
+			if old == "" {
+				old = "anterior"
+			}
+			winlocal.Dialog("Orbis — Servidor de outra versão", "O servidor "+old+" ainda está ativo. Você abriu o Orbis "+host.Version+". Salve as alterações e use Configurações → Encerrar servidor local. Feche a janela antiga e abra novamente este executável. Seus dados permanecem na pasta selecionada.", false)
+			return
+		}
+		if launch(d, running.URL) != nil {
+			winlocal.Dialog("Orbis", "Abra "+running.URL+" no seu navegador.", false)
 		}
 		return
 	}

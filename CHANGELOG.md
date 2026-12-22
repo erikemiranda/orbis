@@ -1,5 +1,9 @@
 # Orbis — Changelog
 
+## 1.1.2
+- Pareamento local com novas tentativas em caso de falha de conexão e recuperação orientada, sem expor códigos antigos.
+- Aviso explícito quando outro servidor está em execução; abertura carrega um documento novo e mostra a versão do servidor no topo.
+
 ## 1.1.1
 - Canal público de releases e verificação de atualização a cada abertura em Windows e Android.
 - Kanban por espaço com colunas personalizáveis, reordenação, categorias de andamento e migração segura de cartões.

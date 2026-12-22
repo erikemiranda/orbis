@@ -35,19 +35,19 @@ with tempfile.TemporaryDirectory(dir=out) as tmp:
     assert r.request.headers.get('x-orbis-local')=='1';checks.append(r.request.url)
     state=mode[0]
     if len(checks)==1:state='checking'
-    r.fulfill(json={'status':state,'currentVersion':'1.1.1','currentVersionCode':10101,**({'latestVersion':'1.1.2','latestVersionCode':10102,'downloadAllowed':True} if state=='available' else {})})
+    r.fulfill(json={'status':state,'currentVersion':'1.1.2','currentVersionCode':10102,**({'latestVersion':'1.1.3','latestVersionCode':10103,'downloadAllowed':True} if state=='available' else {})})
    p.route('**/orbis/update/status**',status)
    def download(r):
     downloads.append(r.request.post_data_json);assert r.request.headers.get('x-orbis-local')=='1'
     r.fulfill(json={'path':'C:/Downloads/Orbis.exe','bytes':1234,'sha256':'b'*64})
    p.route('**/orbis/update/download',download)
-   p.goto(url);p.get_by_text('Atualizado',exact=True).wait_for();assert len(checks)>=2 and checks[0].endswith('refresh=1')
-   p.locator('#desktop-version').click();p.get_by_role('heading',name='Atualizações do Orbis').wait_for();assert '1.1.1' in p.locator('#dialog-body').inner_text()
-   mode[0]='available';p.get_by_text('Verificar agora',exact=True).click();p.get_by_text('Nova versão: 1.1.2',exact=True).wait_for();assert downloads==[]
+   p.goto(url);p.get_by_text('Orbis 1.1.2 · Atualizado',exact=True).wait_for();assert len(checks)>=2 and checks[0].endswith('refresh=1')
+   p.locator('#desktop-version').click();p.get_by_role('heading',name='Atualizações do Orbis').wait_for();assert '1.1.2' in p.locator('#dialog-body').inner_text()
+   mode[0]='available';p.get_by_text('Verificar agora',exact=True).click();p.get_by_text('Nova versão: 1.1.3',exact=True).wait_for();assert downloads==[]
    p.once('dialog',lambda d:d.dismiss());p.get_by_text('Baixar nova versão',exact=True).click();assert downloads==[]
    p.once('dialog',lambda d:d.accept());p.get_by_text('Baixar nova versão',exact=True).click();p.get_by_role('heading',name='Atualização baixada').wait_for();assert downloads==[{'confirm':True}]
    p.get_by_text('C:/Downloads/Orbis.exe',exact=True).wait_for();p.locator('#dialog-close').click()
-   mode[0]='offline';p.evaluate("document.dispatchEvent(new Event('visibilitychange'))");p.get_by_text('Não verificado',exact=True).wait_for();p.close()
+   mode[0]='offline';p.evaluate("document.dispatchEvent(new Event('visibilitychange'))");p.get_by_text('Orbis 1.1.2 · Não verificado',exact=True).wait_for();p.close()
    print('PASS startup checks/polls, manual available, cancel/no downloads, verified download after confirm, visibility recheck offline')
    native=b.new_page(viewport={'width':390,'height':844},is_mobile=True,has_touch=True);native.on('pageerror',lambda e:errors.append(str(e)))
    native.add_init_script("localStorage.setItem('orbis_intro_tour_v1','done');window.__checks=0;window.MirandeskAndroid={restoreSession:()=>"+json.dumps(owner)+",rememberSession:()=>{},sessionReady:()=>{},forgetSession:()=>{},checkPublicUpdate:()=>{window.__checks++;return true}}")

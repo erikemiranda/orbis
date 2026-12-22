@@ -41,7 +41,7 @@ import (
 
 const LocalPort = 39370
 const LANPort = 39371
-const Version = "1.1.1"
+const Version = "1.1.2"
 
 type identity struct {
 	Token     string
@@ -52,6 +52,7 @@ type PairingCode struct {
 	Code    string `json:"code"`
 }
 type LocalInfo struct {
+	Version      string        `json:"version,omitempty"`
 	Token        string        `json:"token"`
 	PairingCodes []PairingCode `json:"pairingCodes"`
 	Fingerprint  string        `json:"fingerprint,omitempty"`
@@ -779,7 +780,7 @@ func Start(ctx context.Context, dir, runtimeDir, phpPath string, phpArgs []strin
 		time.Sleep(120 * time.Millisecond)
 	}
 	c.CloseIdleConnections()
-	inf := LocalInfo{Token: id.Token, Fingerprint: digest(id.Cert), PairingCodes: []PairingCode{}}
+	inf := LocalInfo{Version: Version, Token: id.Token, Fingerprint: digest(id.Cert), PairingCodes: []PairingCode{}}
 	type lane struct {
 		net.Listener
 		addr string
@@ -857,10 +858,16 @@ func (i *Instance) Wait(ctx context.Context) error {
 
 // RunningInstance proves that the fixed loopback port belongs to this user's
 // identity before opening the existing window on second launch.
-func RunningInstance(dir string, port int) string {
+type RunningHost struct {
+	URL     string
+	Version string
+}
+
+// RunningInstance only trusts a loopback host whose token matches the profile.
+func RunningInstance(dir string, port int) RunningHost {
 	id, e := ensureIdentityReadOnly(dir)
-	if e != nil {
-		return ""
+	if e != nil || id.Token == "" {
+		return RunningHost{}
 	}
 	root := fmt.Sprintf("http://127.0.0.1:%d/", port)
 	tr := http.DefaultTransport.(*http.Transport).Clone()
@@ -871,23 +878,35 @@ func RunningInstance(dir string, port int) string {
 	req.Header.Set("X-Orbis-Local", "1")
 	resp, e := c.Do(req)
 	if e != nil {
-		return ""
+		return RunningHost{}
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
-		return ""
+		return RunningHost{}
 	}
 	var v LocalInfo
-	if json.NewDecoder(io.LimitReader(resp.Body, 65536)).Decode(&v) != nil {
-		return ""
+	if json.NewDecoder(io.LimitReader(resp.Body, 65536)).Decode(&v) != nil || subtle.ConstantTimeCompare([]byte(v.Token), []byte(id.Token)) != 1 {
+		return RunningHost{}
 	}
-	if subtle.ConstantTimeCompare([]byte(v.Token), []byte(id.Token)) != 1 {
-		return ""
-	}
+	addr := root
 	if v.TeamURL != "" && isLoopbackTeamURL(v.TeamURL) {
-		return v.TeamURL
+		addr = v.TeamURL
 	}
-	return root
+	// Earlier releases did not include the version in bootstrap. Their
+	// public update route can identify 1.1.2; absent route means legacy.
+	version := v.Version
+	if version == "" {
+		q, _ := http.NewRequest("GET", root+"orbis/update/status", nil)
+		q.Header.Set("X-Orbis-Local", "1")
+		if r, err := c.Do(q); err == nil {
+			var state updateStatus
+			if r.StatusCode == 200 && json.NewDecoder(io.LimitReader(r.Body, 65536)).Decode(&state) == nil {
+				version = state.CurrentVersion
+			}
+			r.Body.Close()
+		}
+	}
+	return RunningHost{URL: addr, Version: version}
 }
 func ensureIdentityReadOnly(dir string) (identity, error) {
 	var i identity

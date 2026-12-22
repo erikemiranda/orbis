@@ -26,14 +26,14 @@ with zipfile.ZipFile(src) as upstream, zipfile.ZipFile(out,'w',zipfile.ZIP_DEFLA
         if p.is_file() and not p.name.startswith('.'):
             bundle.write(p,'public/'+p.name)
     bundle.write('../server/public/api.php','public/api.php')
-    apk=pathlib.Path('../android/build/Orbis-1.1.1.apk')
+    apk=pathlib.Path('../android/build/Orbis-1.1.2.apk')
     if apk.is_file():
         contents=apk.read_bytes()
-        meta={'versionName':'1.1.1','versionCode':10101,'bytes':len(contents),'sha256':hashlib.sha256(contents).hexdigest()}
+        meta={'versionName':'1.1.2','versionCode':10102,'bytes':len(contents),'sha256':hashlib.sha256(contents).hexdigest()}
         bundle.writestr('releases/update.apk', contents)
         bundle.writestr('releases/update.json', json.dumps(meta,separators=(',',':')))
     else:
-        raise SystemExit('Build signed Android 1.1.1 first')
+        raise SystemExit('Build signed Android 1.1.2 first')
     bundle.write('resources/GO-LICENSE.txt','licenses/Go-LICENSE.txt')
 print('Payload',out, out.stat().st_size)
 PY

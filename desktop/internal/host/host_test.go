@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -157,6 +158,15 @@ func TestRealPHPSync(t *testing.T) {
 		return r.StatusCode, b
 	}
 	local := instance.LocalURL
+	_, portStr, _ := net.SplitHostPort(strings.TrimSuffix(strings.TrimPrefix(local, "http://"), "/"))
+	var port int
+	fmt.Sscanf(portStr, "%d", &port)
+	if running := RunningInstance(d, port); running.URL != local || running.Version != Version {
+		t.Fatalf("running host mismatch: %#v", running)
+	}
+	if running := RunningInstance(t.TempDir(), port); running.URL != "" {
+		t.Fatal("foreign profile host accepted")
+	}
 	if code, _ := do(c, "GET", local+"orbis/update/status", "", "", "", "", ""); code == 200 {
 		t.Fatal("public update route missing local header")
 	}
@@ -174,7 +184,7 @@ func TestRealPHPSync(t *testing.T) {
 		t.Fatalf("bootstrap: %d", status)
 	}
 	var info LocalInfo
-	if e = json.Unmarshal(b, &info); e != nil || info.Token != instance.Info.Token {
+	if e = json.Unmarshal(b, &info); e != nil || info.Token != instance.Info.Token || info.Version != Version {
 		t.Fatal("bootstrap data invalid")
 	}
 	if code, _ := do(c, "GET", local+"api.php?action=update", "", "", "", "", ""); code == 200 {
