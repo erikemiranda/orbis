@@ -1,0 +1,17 @@
+deploy-private/
+integration/
+android/build/
+android/build.log
+android/signing-private/
+desktop/out/
+desktop/toolchain/
+server/testing/
+web/testing/
+**/__pycache__/
+*.apk
+*.idsig
+*.p12
+*.jks
+*.exe
+*.pass
+access-code.txt

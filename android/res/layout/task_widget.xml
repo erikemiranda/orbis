@@ -1,0 +1,11 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/widget_root" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:padding="10dp" android:background="@drawable/widget_bg">
+ <LinearLayout android:layout_width="match_parent" android:layout_height="40dp" android:gravity="center_vertical">
+  <TextView android:id="@+id/widget_heading" android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:gravity="center_vertical" android:text="TAREFAS" android:textColor="#E8EEF0" android:textSize="15sp" android:textStyle="bold" android:fontFamily="@font/jetbrains_mono" android:maxLines="1" android:ellipsize="end"/>
+  <TextView android:id="@+id/widget_add" android:layout_width="42dp" android:layout_height="match_parent" android:gravity="center" android:text="+" android:textSize="25sp" android:textColor="#8FE3CA" android:contentDescription="Nova tarefa"/>
+  <TextView android:id="@+id/widget_refresh" android:layout_width="42dp" android:layout_height="match_parent" android:gravity="center" android:text="↻" android:textSize="21sp" android:textColor="#8FE3CA" android:contentDescription="Atualizar tarefas"/>
+ </LinearLayout>
+ <TextView android:id="@+id/widget_space" android:layout_width="match_parent" android:layout_height="26dp" android:singleLine="true" android:ellipsize="end" android:text="Selecionar espaço ›" android:gravity="center_vertical" android:textSize="13sp" android:textColor="#B6BEC6" android:fontFamily="@font/jetbrains_mono"/>
+ <TextView android:layout_width="match_parent" android:layout_height="1dp" android:background="#414850"/>
+ <LinearLayout android:id="@+id/widget_rows" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="vertical"/>
+ <TextView android:id="@+id/widget_status" android:layout_width="match_parent" android:layout_height="24dp" android:gravity="center_vertical" android:maxLines="1" android:ellipsize="end" android:text="Conecte no Orbis" android:textColor="#B6BEC6" android:textSize="12sp" android:fontFamily="@font/jetbrains_mono"/>
+</LinearLayout>

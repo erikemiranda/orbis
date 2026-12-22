@@ -1,0 +1,5 @@
+<resources>
+ <string name="widget_description">Tarefas pendentes do seu espaço no Orbis</string>
+ <string name="calendar_widget_description">Agenda e prazos do seu espaço no Orbis</string>
+ <string name="chat_widget_description">Atalho privado para abrir seu chat no Orbis</string>
+</resources>

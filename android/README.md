@@ -1,0 +1,29 @@
+# Orbis — Android 1.1.1
+
+Package independente: `com.orbisdesk.workspace`, Android 8.0+ (API 26). O computador é o servidor pessoal; não há hospedagem ou conta pública necessária. Não usa conta ou chave de assinatura de outro aplicativo.
+
+## Como conectar
+1. Execute o Orbis no Windows. Autorize sua rede **privada** no firewall caso o Windows solicite.
+2. No Orbis do PC, abra Configurações e gere o QR/código de sincronização. Mantenha o PC e celular na mesma rede Wi-Fi.
+3. Instale e abra `Orbis-1.1.1.apk`; toque em **Escanear QR Code** (só usa a câmera após autorização) ou cole o código completo e toque em **Conectar computador**. O decoder de QR funciona localmente, sem transferir imagens.
+4. O PC precisa continuar ligado para edição, chat, gravação e sincronização. Fora da rede, a tela de conexão oferece consulta **somente leitura** da última sincronização do último espaço (notas, tarefas e calendário, limitado a 60/250/200 entradas, trechos de notas; não armazena anexos/chat nesse cache). Não há fila de alterações offline; reconecte e edite.
+5. Para mudar a conexão, utilize Trocar computador na tela de erro ou a opção nas Configurações. Isso desconecta e limpa as cópias locais; não muda os dados no PC. Se o IP mudar após reiniciar o roteador, gere outro código.
+
+## Segurança
+O código de pareamento inclui endereço HTTPS privado IPv4, porta, SHA-256 do certificado DER do computador e token de acesso. É secreto: não publique, não envie para desconhecidos. O app valida o certificado exato antes de enviar o token e nunca segue redirecionamentos no cliente nativo. Apenas o endereço/certificado pareado recebem as consultas. A WebView permite apenas a origem e arquivos da interface, rejeita links e recursos externos salvo ação explícita, e aceita certificado autoassinado apenas se a impressão digital conferir. Sem cleartext HTTP, sem depuração WebView, sem geolocalização. A configuração de pareamento e a cópia offline são criptografadas com AES-GCM e chaves no Android Keystore; o cache é vinculado ao código/identidade do PC. O app não guarda imagem de QR. O cache de widgets usa armazenamento privado do app e exibe informação na tela inicial se o usuário escolher os widgets.
+
+## Funcionalidades
+WebView com editor do PC, arquivos originais e voz AAC/M4A nativa do Android, envio/recebimento por Wi-Fi. Arquivos exportados após verificação SHA-256, em Downloads/Orbis ou seletor de arquivos do sistema (Android 8/9).
+Widgets: Orbis · Tarefas, Calendário e Chat. Cada um escolhe espaço autorizado; o chat é somente atalho, sem prévia de mensagens. Tarefas pendentes e compromissos têm cache sinalizado quando offline. Atualização ao abrir, editar ou pressionar ↻; atualização periódica pode ser adiada pelo Android.
+O app consulta automaticamente o manifesto público fixo em https://raw.githubusercontent.com/erikemiranda/orbis/main/releases/latest.json ao abrir (mesmo sem computador pareado). Não transmite código, token, espaço, perfil nem arquivos ao GitHub. Mostra se a versão está atualizada, se há atualização ou se a consulta está indisponível; não instala sozinho. O download é feito somente após sua escolha, exclusivamente das releases públicas do repositório oficial, seguindo redirecionamentos HTTPS de armazenamento de releases do GitHub validados. Confere tamanho, SHA-256, pacote, versão e a mesma assinatura antes de abrir o instalador do Android. O servidor de sincronização local não é consultado para atualizações nesta edição. Dados e pareamento permanecem ao instalar a nova versão sobre a anterior.
+
+## Build e testes
+Android SDK API 36, build-tools contendo aapt2/d8/zipalign/apksigner, ECJ 3.39 ou compatível, Java, OpenSSL e zip. Configure `ANDROID_PLATFORM_JAR`, `ANDROID_BUILD_TOOLS` e `ECJ_JAR` caso não use a estrutura padrão do SDK. Execute `bash build.sh`.
+A primeira build gera uma chave exclusiva em `signing-private/`, ou `ORBIS_SIGNING_DIR` (salve a chave privada em backup separado, nunca a publique). APK em `build/Orbis-1.1.1.apk`.
+Decoder QR ZXing 3.5.3 está em `libs/`, licença Apache-2.0. JetBrains Mono sob OFL.
+Testes: `bash tests/test-native.sh`, `bash tests/test-pin.sh`, `bash tests/test-qr.sh`, `bash tests/test-widget.sh`, `bash tests/test-foreground-updates.sh`. A renderização e permissões da câmera/Android Keystore dependem de verificação no aparelho físico.
+
+## Convites de equipe (1.1.0)
+Use o QR/código de convite gerado para o membro e espaço de equipe no computador (leitura ou edição), da mesma forma que o pareamento pessoal. O perfil e nome são configurados na interface compartilhada. O token de cada perfil é separado: trocar de perfil desconecta e remove as cópias locais e widgets anteriores. O aplicativo nativo verifica se o convite tem exatamente um espaço autorizado, se é leitura ou edição e não permite gravação ou consulta nativa de outro espaço. O servidor confirma novamente todas as operações. Ao receber uma resposta 401/403 de sessão, a conexão e o cache são removidos e o app solicita novo convite. Sem conexão não há como verificar revogação; a cópia já sincronizada permanece somente leitura até reconectar.
+
+Testes adicionais do atualizador público: `bash tests/test-public-release.sh` (configure `JSON_JAR` com org.json para JVM). O APK nunca é instalado sem confirmação; erro de rede não bloqueia a interface nem altera a conexão local.
