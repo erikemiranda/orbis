@@ -54,6 +54,18 @@ func launch(d, app string) error {
 	return winlocal.OpenURL(app)
 }
 func main() {
+	if len(os.Args) > 1 && (os.Args[1] == "--headless" || os.Args[1] == "--headless-probe") {
+		if len(os.Args) != 2 {
+			os.Exit(headlessError(host.HeadlessError, "Argumentos inválidos."))
+		}
+		os.Exit(runHeadless(os.Args[1] == "--headless-probe"))
+	}
+	if headlessOnly == "true" && len(os.Args) == 1 {
+		os.Exit(runHeadless(false))
+	}
+	if headlessOnly == "true" && len(os.Args) > 1 && os.Args[1] != "--verify-backup" && os.Args[1] != "--extract-backup" && os.Args[1] != "--help" && os.Args[1] != "-h" {
+		os.Exit(headlessError(host.HeadlessError, "Argumentos inválidos."))
+	}
 	if len(os.Args) > 1 && os.Args[1] == "--extract-backup" {
 		if len(os.Args) != 4 {
 			winlocal.Dialog("Orbis — Backup", "Uso: Orbis.exe --extract-backup \"C:\\caminho\\backup.zip\" \"C:\\pasta-vazia\"", true)
@@ -103,6 +115,10 @@ func main() {
 		return
 	}
 	if running := host.RunningInstance(d, host.LocalPort); running.URL != "" {
+		if running.NativeHost {
+			winlocal.Dialog("Orbis", "O servidor do Orbis nativo já está ativo. Reabra a interface nativa em vez do navegador.", false)
+			return
+		}
 		if running.Version != host.Version {
 			old := running.Version
 			if old == "" {

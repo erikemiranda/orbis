@@ -1,0 +1,9 @@
+<Application x:Class="MirandaDesk.Native.App"
+  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+  ShutdownMode="OnExplicitShutdown">
+  <Application.Resources>
+    <SolidColorBrush x:Key="AppBackground" Color="#20252A"/>
+    <SolidColorBrush x:Key="AppForeground" Color="#E7E9EB"/>
+  </Application.Resources>
+</Application>

@@ -53,6 +53,7 @@ type PairingCode struct {
 }
 type LocalInfo struct {
 	Version      string        `json:"version,omitempty"`
+	NativeHost   bool          `json:"nativeHost,omitempty"`
 	Token        string        `json:"token"`
 	PairingCodes []PairingCode `json:"pairingCodes"`
 	Fingerprint  string        `json:"fingerprint,omitempty"`
@@ -601,10 +602,18 @@ func handler(root string, backend *url.URL, expected string, isLocal bool, inf L
 			}
 			jsonReply(w, out)
 			return
-		case "/orbis/stop":
+		case "/orbis/stop", "/orbis/native/stop":
 			if !isLocal || r.Method != http.MethodPost || r.Header.Get("X-Orbis-Local") != "1" {
 				http.NotFound(w, r)
 				return
+			}
+			// Native clients stop only the authenticated owner service. The
+			// original web route remains for legacy browser hosts only.
+			if r.URL.Path == "/orbis/native/stop" || inf.NativeHost {
+				if !inf.NativeHost || inf.Token == "" || subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+inf.Token)) != 1 {
+					jsonError(w, 401, "Sessão local inválida.")
+					return
+				}
 			}
 			if ops != nil {
 				if !ops.gate.TryLock() {
@@ -669,6 +678,15 @@ func allowedStatic(name string) bool {
 	return false
 }
 func Start(ctx context.Context, dir, runtimeDir, phpPath string, phpArgs []string, lanIPs []net.IP, localPort, lanPort int) (*Instance, error) {
+	return start(ctx, dir, runtimeDir, phpPath, phpArgs, lanIPs, localPort, lanPort, false)
+}
+
+// StartHeadless shares the exact data, identity and network protocol with Start,
+// but explicitly marks its local control surface as a native companion.
+func StartHeadless(ctx context.Context, dir, runtimeDir, phpPath string, phpArgs []string, lanIPs []net.IP, localPort, lanPort int) (*Instance, error) {
+	return start(ctx, dir, runtimeDir, phpPath, phpArgs, lanIPs, localPort, lanPort, true)
+}
+func start(ctx context.Context, dir, runtimeDir, phpPath string, phpArgs []string, lanIPs []net.IP, localPort, lanPort int, native bool) (*Instance, error) {
 	if e := os.MkdirAll(dir, 0700); e != nil {
 		return nil, e
 	}
@@ -780,7 +798,7 @@ func Start(ctx context.Context, dir, runtimeDir, phpPath string, phpArgs []strin
 		time.Sleep(120 * time.Millisecond)
 	}
 	c.CloseIdleConnections()
-	inf := LocalInfo{Version: Version, Token: id.Token, Fingerprint: digest(id.Cert), PairingCodes: []PairingCode{}}
+	inf := LocalInfo{Version: Version, NativeHost: native, Token: id.Token, Fingerprint: digest(id.Cert), PairingCodes: []PairingCode{}}
 	type lane struct {
 		net.Listener
 		addr string
@@ -859,8 +877,9 @@ func (i *Instance) Wait(ctx context.Context) error {
 // RunningInstance proves that the fixed loopback port belongs to this user's
 // identity before opening the existing window on second launch.
 type RunningHost struct {
-	URL     string
-	Version string
+	URL        string
+	Version    string
+	NativeHost bool
 }
 
 // RunningInstance only trusts a loopback host whose token matches the profile.
@@ -906,7 +925,7 @@ func RunningInstance(dir string, port int) RunningHost {
 			r.Body.Close()
 		}
 	}
-	return RunningHost{URL: addr, Version: version}
+	return RunningHost{URL: addr, Version: version, NativeHost: v.NativeHost}
 }
 func ensureIdentityReadOnly(dir string) (identity, error) {
 	var i identity

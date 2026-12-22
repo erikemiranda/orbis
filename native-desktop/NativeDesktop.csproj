@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>MirandaDesk.Native</RootNamespace>
+    <Flavor Condition="'$(Flavor)' == ''">Orbis</Flavor>
+    <AssemblyName>$(Flavor)</AssemblyName>
+    <Version>2.0.0-preview.1</Version>
+    <FileVersion>2.0.0.1</FileVersion>
+    <AssemblyVersion>2.0.0.0</AssemblyVersion>
+    <ApplicationIcon Condition="Exists('Assets/$(Flavor).ico')">Assets/$(Flavor).ico</ApplicationIcon>
+    <DefineConstants Condition="'$(Flavor)' == 'Mirandesk'">$(DefineConstants);MIRANDESK</DefineConstants>
+    <DefaultItemExcludes>$(DefaultItemExcludes);staging/**;out/**;installer/**;tests/**;toolchain/**</DefaultItemExcludes>
+  </PropertyGroup>
+  <ItemGroup>
+    <Resource Include="Assets/*.ttf" />
+    <Content Include="Assets/JetBrainsMono-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Compile Remove="PrivateFlavor.cs" Condition="'$(Flavor)' != 'Mirandesk'" />
+  </ItemGroup>
+</Project>
