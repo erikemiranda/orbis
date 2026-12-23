@@ -42,7 +42,7 @@ public class TaskWidget extends AppWidgetProvider {
  static void sessionChanged(Context c){String token=Secrets.get(c);for(int id:widgets(c)){if(cached(c,id,token)==null){clearCache(c,id);render(c,id,null,false);}}requestForeground(c);}
  static void logout(Context c){for(int id:widgets(c)){clearCache(c,id);render(c,id,"Conecte no Orbis",false);}}
  static void revoke(Context c,Pairing pair){
-  if(Secrets.revoke(c,pair)&&OriginPolicy.pairing()==null){OfflineSnapshot.clear(c);prefs(c).edit().clear().apply();logout(c);c.sendBroadcast(new Intent(ACCESS_REVOKED).setPackage(c.getPackageName()));}
+  if(Secrets.revoke(c,pair)&&OriginPolicy.pairing()==null){NoteDraftStore.clear(c);OfflineSnapshot.clear(c);prefs(c).edit().clear().apply();logout(c);c.sendBroadcast(new Intent(ACCESS_REVOKED).setPackage(c.getPackageName()));}
  }
  static void schedule(Context c){schedule(c,false);}
  static void schedule(Context c,boolean force){
@@ -134,13 +134,9 @@ public class TaskWidget extends AppWidgetProvider {
     for(int j=0;j<incoming.length();j++){JSONObject t=incoming.optJSONObject(j);if(t!=null){WidgetTask row=task(t);if(row.pending())taskList.add(row);}}
     JSONObject snapshot=new JSONObject().put("account",SessionAccess.fingerprint(pair)).put("space",space).put("kind",k).put("name",clean(serverSpace.optString("name"),100)).put("role",role).put("checked",System.currentTimeMillis());
     if("calendar".equals(k)){
-     LocalDate today=LocalDate.now();ArrayList<WidgetAgenda> agenda=new ArrayList<>();
-     for(WidgetTask t:taskList)agenda.addAll(WidgetAgenda.task(t,today));
-     JSONArray events=response.getJSONArray("events");
-     for(int j=0;j<events.length();j++){JSONObject e=events.optJSONObject(j);if(e!=null){WidgetAgenda a=WidgetAgenda.event(clean(e.optString("title"),160),e.optString("start"),e.optString("end"),ZoneId.systemDefault(),today);if(a!=null)agenda.add(a);}}
-     agenda.sort(WidgetAgenda.sorter());JSONArray compact=new JSONArray();
-     for(int j=0;j<Math.min(30,agenda.size());j++){WidgetAgenda a=agenda.get(j);compact.put(new JSONObject().put("title",a.title).put("date",a.date).put("time",a.time).put("kind",a.kind));}
-     snapshot.put("agenda",compact).put("count",agenda.size());
+     WidgetMonth month=new WidgetMonth(LocalDate.now());for(WidgetTask t:taskList)month.task(t);
+     JSONArray events=response.getJSONArray("events");for(int j=0;j<events.length();j++){JSONObject e=events.optJSONObject(j);if(e!=null)month.event(e.optString("start"),e.optString("end"),ZoneId.systemDefault());}
+     JSONArray days=new JSONArray();for(int n:month.counts)days.put(n);snapshot.put("month",month.month.toString()).put("days",days).put("count",month.total());
     }else{
      taskList.sort(WidgetTask.sorter(LocalDate.now()));JSONArray compact=new JSONArray();
      for(int j=0;j<Math.min(30,taskList.size());j++){WidgetTask t=taskList.get(j);compact.put(new JSONObject().put("id",t.id).put("title",t.title).put("dueDate",t.due).put("startDate",t.start).put("dueTime",t.dueTime).put("startTime",t.startTime).put("status",t.status).put("priority",t.priority).put("project",t.project).put("order",t.order));}
@@ -173,7 +169,7 @@ public class TaskWidget extends AppWidgetProvider {
   PendingIntent open=link(c,id,sp,"",false);
   root.setOnClickPendingIntent(R.id.widget_heading,open);root.setOnClickPendingIntent(R.id.widget_space,configure(c,id));
   root.setOnClickPendingIntent(R.id.widget_refresh,event(c,id,REFRESH,sp,""));root.setOnClickPendingIntent(R.id.widget_status,open);
-  root.setTextViewText(R.id.widget_space,data==null?"Selecionar espaço ›":data.optString("name")+" ›");
+  root.setTextViewText(R.id.widget_space,data==null?"Espaço do PC ›":"PC · "+data.optString("name")+" ›");
   String status=override;int count=0;boolean writable=canWrite(data);
   boolean recent=online||(override==null&&data!=null&&System.currentTimeMillis()-data.optLong("checked",0)<120000);
   if("chat".equals(k)){
@@ -182,17 +178,26 @@ public class TaskWidget extends AppWidgetProvider {
   }else{
    root.setViewVisibility(R.id.widget_add,("calendar".equals(k)||writable)?View.VISIBLE:View.GONE);
    root.setOnClickPendingIntent(R.id.widget_add,"calendar".equals(k)?open:link(c,id,sp,"",true));
-   root.removeAllViews(R.id.widget_rows);
    int height=mgr.getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT,220);
    int slots=Math.max(1,Math.min(10,(height-104)/48));
    LocalDate today=LocalDate.now();
    if("calendar".equals(k)){
-    JSONArray agenda=data==null?null:data.optJSONArray("agenda");int shown=0;
-    if(agenda!=null)for(int j=0;j<agenda.length()&&shown<slots;j++){JSONObject a=agenda.optJSONObject(j);if(a==null)continue;WidgetAgenda rowData=new WidgetAgenda(a.optString("title"),a.optString("date"),a.optString("time"),a.optString("kind"));if(rowData.date.isEmpty()||rowData.date.compareTo(today.toString())<0)continue;
-     RemoteViews row=new RemoteViews(c.getPackageName(),R.layout.task_widget_row);row.setTextViewText(R.id.row_title,rowData.title);row.setTextViewText(R.id.row_due,rowData.detail(today));row.setTextViewText(R.id.row_check,"Evento".equals(rowData.kind)?"◇":"·");row.setContentDescription(R.id.row_check,"Abrir calendário");row.setOnClickPendingIntent(R.id.row_open,open);row.setOnClickPendingIntent(R.id.row_check,open);root.addView(R.id.widget_rows,row);shown++;
+    WidgetMonth month=new WidgetMonth(today);root.setTextViewText(R.id.widget_heading,month.title());
+    int width=mgr.getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH,220);boolean narrow=width<185;
+    float textSize=height<180?8f:width<185?10f:12f;String[] weekdays=narrow?new String[]{"D","S","T","Q","Q","S","S"}:new String[]{"DOM","SEG","TER","QUA","QUI","SEX","SÁB"};
+    int[] weekdayIds={R.id.cal_weekday_0,R.id.cal_weekday_1,R.id.cal_weekday_2,R.id.cal_weekday_3,R.id.cal_weekday_4,R.id.cal_weekday_5,R.id.cal_weekday_6};for(int j=0;j<7;j++)root.setTextViewText(weekdayIds[j],weekdays[j]);
+    JSONArray days=data!=null&&month.month.toString().equals(data.optString("month"))?data.optJSONArray("days"):null;
+    if(days!=null&&days.length()==month.counts.length)for(int j=0;j<days.length();j++)month.counts[j]=Math.max(0,Math.min(9999,days.optInt(j,0)));else days=null;
+    int[] rows={R.id.cal_row_0,R.id.cal_row_1,R.id.cal_row_2,R.id.cal_row_3,R.id.cal_row_4,R.id.cal_row_5};for(int j=0;j<6;j++)root.setViewVisibility(rows[j],j<month.rows()?View.VISIBLE:View.GONE);
+    int[] cells={R.id.cal_day_0,R.id.cal_day_1,R.id.cal_day_2,R.id.cal_day_3,R.id.cal_day_4,R.id.cal_day_5,R.id.cal_day_6,R.id.cal_day_7,R.id.cal_day_8,R.id.cal_day_9,R.id.cal_day_10,R.id.cal_day_11,R.id.cal_day_12,R.id.cal_day_13,R.id.cal_day_14,R.id.cal_day_15,R.id.cal_day_16,R.id.cal_day_17,R.id.cal_day_18,R.id.cal_day_19,R.id.cal_day_20,R.id.cal_day_21,R.id.cal_day_22,R.id.cal_day_23,R.id.cal_day_24,R.id.cal_day_25,R.id.cal_day_26,R.id.cal_day_27,R.id.cal_day_28,R.id.cal_day_29,R.id.cal_day_30,R.id.cal_day_31,R.id.cal_day_32,R.id.cal_day_33,R.id.cal_day_34,R.id.cal_day_35,R.id.cal_day_36,R.id.cal_day_37,R.id.cal_day_38,R.id.cal_day_39,R.id.cal_day_40,R.id.cal_day_41};for(int j=0;j<42;j++){LocalDate date=month.dayAt(j);boolean inside=month.inMonth(date),current=date.equals(today);int marks=month.count(date);int cell=cells[j];
+     String label=inside?String.valueOf(date.getDayOfMonth()):"";if(marks>0&&!narrow)label+="•";
+     root.setTextViewText(cell,label);root.setTextViewTextSize(cell,android.util.TypedValue.COMPLEX_UNIT_SP,textSize);root.setTextColor(cell,current?0xff111111:marks>0?0xff8FE3CA:0xffE8EEF0);
+     if(current)root.setInt(cell,"setBackgroundResource",R.drawable.widget_calendar_today);else root.setInt(cell,"setBackgroundResource",R.drawable.widget_calendar_cell);
+     root.setContentDescription(cell,inside?date.toString()+(current?", hoje":"")+(marks>0?", "+marks+" compromisso(s)":""):"Dia fora do mês");root.setOnClickPendingIntent(cell,open);
     }
-    count=data==null?0:data.optInt("count",shown);if(status==null&&data!=null)status=shown==0?"Nenhum compromisso próximo":"Agenda · "+count+" item(ns)";
+    count=month.total();if(status==null&&data!=null)status=days==null?"Atualize para marcar as datas":month.marked()==0?"Nenhuma data marcada":month.marked()+" dia(s) marcado(s)";
    }else{
+    root.removeAllViews(R.id.widget_rows);
     ArrayList<WidgetTask> rows=new ArrayList<>();JSONArray tasks=data==null?null:data.optJSONArray("tasks");
     if(tasks!=null)for(int j=0;j<tasks.length();j++){JSONObject o=tasks.optJSONObject(j);if(o!=null){WidgetTask t=task(o);if(t.pending())rows.add(t);}}
     rows.sort(WidgetTask.sorter(today));

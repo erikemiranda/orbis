@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.orbisdesk.workspace" android:versionCode="10109" android:versionName="1.1.9">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.orbisdesk.workspace" android:versionCode="10110" android:versionName="1.1.10">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="36"/>
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
@@ -10,6 +10,7 @@
     <uses-feature android:name="android.hardware.microphone" android:required="false"/>
     <application android:allowBackup="false" android:enableOnBackInvokedCallback="false" android:label="Orbis" android:icon="@drawable/ic_orbis" android:theme="@style/AppTheme" android:usesCleartextTraffic="false" android:resizeableActivity="true" android:supportsRtl="true">
         <activity android:name=".QuickBrowserActivity" android:exported="false" android:process=":quickbrowser" android:windowSoftInputMode="adjustResize"/>
+        <activity android:name=".LocalWorkspaceActivity" android:exported="false" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard" android:windowSoftInputMode="adjustResize"/>
         <activity android:name=".MainActivity" android:exported="true" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard" android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>

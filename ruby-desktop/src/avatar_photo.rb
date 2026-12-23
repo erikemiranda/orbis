@@ -61,7 +61,20 @@ module WorkspaceNative
       return nil unless valid_encoded?(encoded)
       Dir.mktmpdir('orbis-avatar-preview-') do |dir|
         path=File.join(dir,'avatar.jpg');File.binwrite(path,Base64.strict_decode64(encoded));image=Wx::Image.new(path,Wx::BITMAP_TYPE_JPEG)
-        return Wx::Bitmap.new(image.scale(size,size)) if image.is_ok
+        if image.is_ok
+          # A circular alpha mask at display time preserves the compatible
+          # JPEG thumbnail on disk/in the profile, including older photos.
+          side=[image.get_width,image.get_height].min
+          scaled=image.get_sub_image(Wx::Rect.new((image.get_width-side)/2,(image.get_height-side)/2,side,side)).scale(size,size)
+          scaled.init_alpha unless scaled.has_alpha?
+          radius=size/2.0;center=(size-1)/2.0
+          alpha=Array.new(size*size) do |i|
+            dx=i%size-center;dy=i/size-center
+            ((radius+0.5-Math.sqrt(dx*dx+dy*dy)).clamp(0.0,1.0)*255).round
+          end.pack('C*')
+          scaled.set_alpha_data(alpha)
+          return Wx::Bitmap.new(scaled)
+        end
       end
       nil
     rescue StandardError

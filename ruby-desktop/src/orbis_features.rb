@@ -385,7 +385,7 @@ module WorkspaceNative
       d=Wx::Dialog.new(self,Wx::ID_ANY,'Prévia da foto',size:[320,290]);d.set_background_colour(@bg);s=Wx::BoxSizer.new(Wx::VERTICAL);d.set_sizer(s)
       photo=AvatarPhoto.bitmap(encoded,128);return false unless photo
       s.add(Wx::StaticBitmap.new(d,Wx::ID_ANY,photo),0,Wx::ALIGN_CENTER_HORIZONTAL|Wx::ALL,14)
-      label=small_label(d,'A foto será recortada em quadrado e enviada sem os metadados do original.');label.wrap(270);s.add(label,0,Wx::EXPAND|Wx::ALL,10)
+      label=small_label(d,'O avatar aparecerá em formato circular. A miniatura é enviada sem os metadados do original.');label.wrap(270);s.add(label,0,Wx::EXPAND|Wx::ALL,10)
       s.add(button(d,'Usar esta foto'){d.end_modal(Wx::ID_OK)},0,Wx::ALIGN_CENTER_HORIZONTAL|Wx::ALL,6);s.add(button(d,'Cancelar'){d.end_modal(Wx::ID_CANCEL)},0,Wx::ALIGN_CENTER_HORIZONTAL|Wx::ALL,6)
       d.center_on_parent;@modal_depth+=1;d.call_after{write_debug if @debug_file};show_workspace_modal(d)==Wx::ID_OK
     ensure

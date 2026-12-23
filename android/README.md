@@ -68,3 +68,13 @@ Compatibilidade do cliente conectado com o novo encaixe externo, controles de re
 ### 1.1.9
 
 - Atalho de voltar prioriza o seletor visual próprio em retrato, sem alterar a navegação normal.
+
+### 1.1.10
+
+- Avatares de foto recortados em círculo no perfil e na prévia pessoal, sem alterar o JPEG reduzido armazenado.
+
+- Workspace pessoal completo offline, mesma UI e módulos do Orbis conectado. Conexão com computador opcional; nenhum token remoto na interface local.
+- Catálogo separado e criptografado, migração do armazenamento pessoal anterior sem apagar registros. Arquivos ficam no dispositivo; exportação é explícita.
+- Build: android/local-ui/prepare.sh gera os assets offline a partir da UI do repositório, aplica overlay explícito e inclui licenças. A pasta gerada não é versionada.
+- Testes: após gerar assets, execute android/tests/test_local_workspace.py e test_local_first_run.py com Playwright, Pillow e ReportLab. CHROMIUM pode apontar para um Chromium instalado. Os testes usam bridge sintética; validação física AndroidKeystore, SAF, microfone e widgets não foi executada.
+- Widgets Android externos continuam vinculados ao PC; a interface identifica a origem.
