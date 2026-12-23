@@ -8,7 +8,7 @@
 
 Orbis reúne notas, tarefas, calendário, projetos, arquivos, conversas e referências em uma interface modular, sem exigir uma conta externa ou um serviço de trabalho remoto. Cada instalação tem identidade e armazenamento próprios. Use sozinho, conecte seus dispositivos pela rede local quando desejar ou participe de equipes com permissões por projeto.
 
-**[Baixar Orbis para Windows (2.0.3)](https://github.com/erikemiranda/orbis/releases/download/v2.0.3/Orbis-Setup.exe)** · **[Baixar APK para Android (1.1.14)](https://github.com/erikemiranda/orbis/releases/download/v1.1.14/Orbis-1.1.14.apk)** · [Histórico de versões](https://github.com/erikemiranda/orbis/releases)
+**[Baixar Orbis para Windows (2.0.5)](https://github.com/erikemiranda/orbis/releases/download/v2.0.5/Orbis-Setup.exe)** · **[Baixar APK para Android (1.1.14)](https://github.com/erikemiranda/orbis/releases/download/v1.1.14/Orbis-1.1.14.apk)** · [Histórico de versões](https://github.com/erikemiranda/orbis/releases)
 
 **[Manual visual em inglês (PDF · 33 páginas)](https://github.com/erikemiranda/orbis/releases/download/v2.0.1/Orbis-User-Manual-EN-2.0.1-1.1.13.pdf)**
 
