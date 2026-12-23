@@ -144,7 +144,7 @@ public final class MainActivity extends Activity {
   WebSettings s=web.getSettings();s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(false);
   s.setAllowFileAccessFromFileURLs(false);s.setAllowUniversalAccessFromFileURLs(false);s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);s.setSafeBrowsingEnabled(true);
   s.setJavaScriptCanOpenWindowsAutomatically(false);s.setSupportMultipleWindows(false);s.setGeolocationEnabled(false);s.setMediaPlaybackRequiresUserGesture(true);s.setDefaultTextEncodingName("UTF-8");
-  s.setSupportZoom(false);s.setBuiltInZoomControls(false);s.setDisplayZoomControls(false);
+  s.setUseWideViewPort(true);s.setLoadWithOverviewMode(false);s.setSupportZoom(false);s.setBuiltInZoomControls(false);s.setDisplayZoomControls(false);
   CookieManager cookies=CookieManager.getInstance();cookies.setAcceptCookie(true);cookies.setAcceptThirdPartyCookies(web,false);
   WebView.setWebContentsDebuggingEnabled(false);
   web.addJavascriptInterface(new Bridge(),"MirandeskAndroid");web.setWebViewClient(new Client());web.setWebChromeClient(new Chrome());
@@ -244,7 +244,11 @@ public final class MainActivity extends Activity {
    return true;
   }
   @Override public WebResourceResponse shouldInterceptRequest(WebView view,WebResourceRequest req){
-   String url=req.getUrl().toString();
+   String url=req.getUrl().toString();Pairing pair=verifiedPair;
+   if(trusted&&MobileLayout.serves(url,req.getMethod(),req.isForMainFrame(),pair)){
+    try{return new WebResourceResponse("text/css","UTF-8",200,"OK",Collections.singletonMap("Cache-Control","no-store"),getAssets().open("android-layout.css"));}catch(IOException ignored){return blocked();}
+   }
+   if(MobileLayout.matches(url,pair))return blocked();
    if(req.isForMainFrame()?OriginPolicy.top(url):OriginPolicy.trusted(url))return null;
    // Android may handle blob/data internally rather than invoking this callback. Allow only
    // trusted-origin blob image/recording references as subresources, never as main documents.
@@ -256,8 +260,9 @@ public final class MainActivity extends Activity {
    if(!trusted){w.stopLoading();showError("Navegação externa bloqueada.");return;}
    showLoading();
   }
-  @Override public void onPageCommitVisible(WebView w,String url){if(OriginPolicy.top(url)&&trusted)ready();}
-  @Override public void onPageFinished(WebView w,String url){if(OriginPolicy.top(url)&&trusted)ready();}
+  private void applyLayout(WebView w,String url){Pairing pair=verifiedPair;if(trusted&&pair!=null&&pair==OriginPolicy.pairing()&&w==web&&OriginPolicy.top(url)&&OriginPolicy.top(w.getUrl()))w.evaluateJavascript(MobileLayout.script(pair),null);}
+  @Override public void onPageCommitVisible(WebView w,String url){if(OriginPolicy.top(url)&&trusted){applyLayout(w,url);ready();}}
+  @Override public void onPageFinished(WebView w,String url){if(OriginPolicy.top(url)&&trusted){applyLayout(w,url);ready();}}
   @Override public void onReceivedError(WebView w,WebResourceRequest r,WebResourceError e){
    if(r.isForMainFrame()){trusted=false;showError("Computador indisponível. Abra o Orbis no PC e conecte ambos à mesma rede Wi-Fi.");}
   }

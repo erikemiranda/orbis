@@ -1,11 +1,11 @@
-# Orbis — Android 1.1.2
+# Orbis — Android 1.1.4
 
 Package independente: `com.orbisdesk.workspace`, Android 8.0+ (API 26). O computador é o servidor pessoal; não há hospedagem ou conta pública necessária. Não usa conta ou chave de assinatura de outro aplicativo.
 
 ## Como conectar
 1. Execute o Orbis no Windows. Autorize sua rede **privada** no firewall caso o Windows solicite.
 2. No Orbis do PC, abra Configurações e gere o QR/código de sincronização. Mantenha o PC e celular na mesma rede Wi-Fi.
-3. Instale e abra `Orbis-1.1.2.apk`; toque em **Escanear QR Code** (só usa a câmera após autorização) ou cole o código completo e toque em **Conectar computador**. O decoder de QR funciona localmente, sem transferir imagens.
+3. Instale e abra `Orbis-1.1.3.apk`; toque em **Escanear QR Code** (só usa a câmera após autorização) ou cole o código completo e toque em **Conectar computador**. O decoder de QR funciona localmente, sem transferir imagens.
 4. O PC precisa continuar ligado para edição, chat, gravação e sincronização. Fora da rede, a tela de conexão oferece consulta **somente leitura** da última sincronização do último espaço (notas, tarefas e calendário, limitado a 60/250/200 entradas, trechos de notas; não armazena anexos/chat nesse cache). Não há fila de alterações offline; reconecte e edite.
 5. Para mudar a conexão, utilize Trocar computador na tela de erro ou a opção nas Configurações. Isso desconecta e limpa as cópias locais; não muda os dados no PC. Se o IP mudar após reiniciar o roteador, gere outro código.
 
@@ -19,7 +19,7 @@ O app consulta automaticamente o manifesto público fixo em https://raw.githubus
 
 ## Build e testes
 Android SDK API 36, build-tools contendo aapt2/d8/zipalign/apksigner, ECJ 3.39 ou compatível, Java, OpenSSL e zip. Configure `ANDROID_PLATFORM_JAR`, `ANDROID_BUILD_TOOLS` e `ECJ_JAR` caso não use a estrutura padrão do SDK. Execute `bash build.sh`.
-A primeira build gera uma chave exclusiva em `signing-private/`, ou `ORBIS_SIGNING_DIR` (salve a chave privada em backup separado, nunca a publique). APK em `build/Orbis-1.1.2.apk`.
+A primeira build gera uma chave exclusiva em `signing-private/`, ou `ORBIS_SIGNING_DIR` (salve a chave privada em backup separado, nunca a publique). APK em `build/Orbis-1.1.3.apk`.
 Decoder QR ZXing 3.5.3 está em `libs/`, licença Apache-2.0. JetBrains Mono sob OFL.
 Testes: `bash tests/test-native.sh`, `bash tests/test-pin.sh`, `bash tests/test-qr.sh`, `bash tests/test-widget.sh`, `bash tests/test-foreground-updates.sh`. A renderização e permissões da câmera/Android Keystore dependem de verificação no aparelho físico.
 
@@ -27,3 +27,13 @@ Testes: `bash tests/test-native.sh`, `bash tests/test-pin.sh`, `bash tests/test-
 Use o QR/código de convite gerado para o membro e espaço de equipe no computador (leitura ou edição), da mesma forma que o pareamento pessoal. O perfil e nome são configurados na interface compartilhada. O token de cada perfil é separado: trocar de perfil desconecta e remove as cópias locais e widgets anteriores. O aplicativo nativo verifica se o convite tem exatamente um espaço autorizado, se é leitura ou edição e não permite gravação ou consulta nativa de outro espaço. O servidor confirma novamente todas as operações. Ao receber uma resposta 401/403 de sessão, a conexão e o cache são removidos e o app solicita novo convite. Sem conexão não há como verificar revogação; a cópia já sincronizada permanece somente leitura até reconectar.
 
 Testes adicionais do atualizador público: `bash tests/test-public-release.sh` (configure `JSON_JAR` com org.json para JVM). O APK nunca é instalado sem confirmação; erro de rede não bloqueia a interface nem altera a conexão local.
+
+## Layout responsivo 1.1.3
+Estilo local do APK, servido exclusivamente como recurso CSS GET na origem pareada e verificada. Nenhuma mudança no site/servidor do computador nem nas regras HTTPS, certificado, navegação, token ou widgets. O celular e a tela externa estreita usam colunas verticais sem rolagem horizontal da janela; o tablet em paisagem mantém painel modular e menu permanente onde há espaço. O canvas, Kanban e cronograma mantêm suas próprias interações e rolagens internas.
+Validação simulada em Chromium com dados fictícios: oito tamanhos de 285×340 até 1920×1080, todos os 13 módulos em 285×340, restauração do layout após rotação e tablet Full HD com densidade 2x. Teste Java cobre origem, método, navegação e pareamento revogado. APK assinado com mesmo certificado de 1.1.2; não testado fisicamente no Android.
+SHA-256: `7cfdd50a6a0ea5b882b7d51c03175c369d85ed8dbae9a36bbdfc590543baed78`.
+
+## Widget de calendário mensal 1.1.4
+O calendário mostra a grade do mês real, começando domingo, com hoje destacado e pontos indicando datas de tarefas pendentes e eventos. O cálculo ocorre na data e no fuso do dispositivo. Toque num dia para abrir o calendário no app; a atualização e escolha do espaço continuam no próprio widget. Não inclui títulos ou detalhes de compromissos no novo cache mensal; utiliza exclusivamente o endpoint de widget que já existia, sem mudanças no servidor. A visualização continua mesmo sem dados, com indicação de última consulta e necessidade de atualizar ao trocar de mês. O calendário suporta de 4 a 6 semanas e formato compacto; para legibilidade, use pelo menos 180×200dp.
+9 testes de geometria/datas/fuso e os 29 testes anteriores de widget passaram. APK assinado com o mesmo certificado da versão anterior; verificação física do launcher Android ainda pendente.
+SHA-256: `a75fb7c321623b611633b9b5bca6f0847b64f25f7178fa1321e453d57862053c`.

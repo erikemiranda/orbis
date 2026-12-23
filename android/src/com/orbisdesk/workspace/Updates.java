@@ -6,8 +6,8 @@ import java.io.*;
 import java.util.*;
 
 final class Updates {
- static final long VERSION_CODE=10102;
- static final String VERSION="1.1.2";
+ static final long VERSION_CODE=10104;
+ static final String VERSION="1.1.4";
  static final String PACKAGE="com.orbisdesk.workspace";
  static PublicRelease check()throws Exception{return PublicUpdatesHttp.check();}
  static File fetch(Context c,PublicRelease release,Integrity.Progress progress)throws Exception{
