@@ -4,6 +4,13 @@
 (() => {
 const native=window.OrbisLocalNative;
 if(!native) return;
+// In portrait the drawer overlays the toolbar itself. Provide the same
+// toggle within the drawer so closing never requires tapping behind it.
+const drawerHeader=document.getElementById('workspace-brand-sidebar');
+if(drawerHeader&&!document.getElementById('android-drawer-close')){
+ const close=document.createElement('button');close.id='android-drawer-close';close.type='button';close.className='icon android-drawer-close';close.textContent='×';close.setAttribute('aria-label','Recolher navegação');close.title='Recolher navegação';
+ close.addEventListener('click',()=>document.getElementById('menu')?.click());drawerHeader.appendChild(close);
+}
 const LOCAL_TOKEN='orbis-device-local-session', CHUNK=256*1024, MAX_FILE=100*1024*1024;
 const collections={note:'notes',task:'tasks',event:'events',message:'messages',folder:'folders',board:'boards',boardItem:'boardItems'};
 const now=()=>new Date().toISOString(), uuid=()=>crypto.randomUUID?crypto.randomUUID():[...crypto.getRandomValues(new Uint8Array(16))].map(b=>b.toString(16).padStart(2,'0')).join(''), clone=x=>JSON.parse(JSON.stringify(x)), fail=(message,status=400)=>{throw Object.assign(new Error(message),{status})};

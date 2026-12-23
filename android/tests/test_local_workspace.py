@@ -40,6 +40,20 @@ with sync_playwright() as pw:
   if page.locator('#dialog').evaluate('(e)=>e.open'):
    page.locator('#dialog-close').click()
  close_dialog()
+ # Preserve explicitly saved appearance from a previous local build.
+ old_appearance={'theme':'graphite','accent':'mint','custom':'#83d4c0','font':'jetbrains','size':'normal'}
+ assert page.evaluate("a=>window.OrbisLocalAPI.prefSet('ui:orbis_appearance_v1',JSON.stringify(a))",old_appearance)
+ page.reload();page.locator('#app').wait_for(state='visible');close_dialog()
+ assert page.locator('html').get_attribute('data-theme')=='graphite'
+ assert page.locator('html').get_attribute('data-font')=='jetbrains'
+ assert page.evaluate("JSON.parse(window.OrbisLocalAPI.prefGet('ui:orbis_appearance_v1'))")==old_appearance
+ page.locator('#settings').click();page.locator('#settings-tab-appearance').click()
+ page.get_by_text('Restaurar aparência padrão',exact=True).click()
+ assert page.locator('html').get_attribute('data-theme')=='light'
+ assert page.locator('html').get_attribute('data-font')=='ibmplex'
+ assert page.evaluate("JSON.parse(window.OrbisLocalAPI.prefGet('ui:orbis_appearance_v1')).accent")=='amber'
+ close_dialog()
+ print('PASS local prior appearance intact, new appearance after explicit reset',flush=True)
  def api(action,body=None,space=sp,query=None):
   return page.evaluate('''async a=>await window.OrbisLocalAPI.request(a.action,{method:a.body===null?'GET':'POST',body:a.body??undefined,space:a.space,query:a.query??{}})''',dict(action=action,body=body,space=space,query=query))
  def go(view):
@@ -93,7 +107,29 @@ with sync_playwright() as pw:
  for action,space in [('state',uid()),('ai_submit',sp)]:
   try:api(action,{} if action=='ai_submit' else None,space);raise AssertionError('unexpected')
   except Exception as e:assert 'unexpected' not in str(e)
- page.set_viewport_size({'width':390,'height':780});page.wait_for_timeout(500);print('PHONE',page.locator('#menu').get_attribute('aria-expanded'),page.locator('#sidebar').get_attribute('class'),page.locator('#sidebar').bounding_box(),flush=True);go('notes');page.screenshot(path=str(evidence/'notes-portrait.png'));assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+2')
+ # Emulate the usable WebView rectangle after native system-bar insets. The
+ # Android Activity itself is cross-compiled, not physically instrumented.
+ page.set_viewport_size({'width':390,'height':744});page.wait_for_timeout(500)
+ menu=page.locator('#menu');drawer=page.locator('#sidebar')
+ assert menu.is_visible() and menu.bounding_box()['width']>=42 and menu.bounding_box()['height']>=42
+ if menu.get_attribute('aria-expanded')=='true':menu.click()
+ menu.click()
+ for _ in range(50):
+  if menu.get_attribute("aria-expanded")=="true" and drawer.bounding_box()["x"]>=-1:break
+  page.wait_for_timeout(20)
+ assert menu.get_attribute("aria-expanded")=="true" and drawer.bounding_box()["x"]>=-1
+ close=page.locator('#android-drawer-close');assert close.is_visible() and close.bounding_box()['width']>=42
+ close.click();page.wait_for_timeout(300)
+ assert menu.get_attribute("aria-expanded")=="false" and drawer.bounding_box()["x"]<0
+ menu.click();page.wait_for_timeout(300)
+ assert menu.get_attribute("aria-expanded")=="true" and drawer.bounding_box()["x"]>=-1
+ go('home');page.wait_for_timeout(300)
+ assert page.locator('.overview-card').count()==6
+ assert page.locator('.dock-body[data-view=home] .grid').evaluate("(e)=>getComputedStyle(e).gridTemplateColumns.split(' ').length")==2
+ assert page.locator('.overview-card').evaluate_all("es=>es.every(e=>e.scrollWidth<=e.clientWidth+2)")
+ page.screenshot(path=str(evidence/'home-safe-portrait.png'))
+ print('PASS portrait drawer reachable and overview cards readable',flush=True)
+ go('notes');page.wait_for_timeout(300);page.screenshot(path=str(evidence/'notes-portrait.png'));assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+2')
  page.locator('.dock-panel[data-view=notes]').get_by_role('button',name='Encaixar outra ferramenta').click()
  # Android custom picker intentionally activated for portrait; choose via native-themed list.
  for label,value in [('Ferramenta','Tarefas'),('Posição','Direita')]:
@@ -101,6 +137,14 @@ with sync_playwright() as pw:
  page.get_by_role('button',name='Encaixar',exact=True).click()
  page.locator('.dock-panel[data-view=tasks]').wait_for();assert page.locator('.dock-divider').count()==1;assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+2')
  page.screenshot(path=str(evidence/'dock-portrait.png'))
+ # Landscape: the close button remains available even when the drawer is
+ # in normal grid mode, and the header toggle can reopen it.
+ page.set_viewport_size({'width':960,'height':540});page.wait_for_timeout(400)
+ if menu.get_attribute('aria-expanded')=='false':menu.click()
+ close=page.locator('#android-drawer-close');assert close.is_visible()
+ close.click();page.wait_for_timeout(300);assert menu.get_attribute('aria-expanded')=='false'
+ menu.click();page.wait_for_timeout(300);assert menu.get_attribute('aria-expanded')=='true' and close.is_visible()
+ print('PASS independent drawer close/reopen in portrait and landscape',flush=True)
  assert not net,net;assert not errors,errors
  print('PASS scoped local API, optional connection, no network, mobile viewport',flush=True)
  browser.close()

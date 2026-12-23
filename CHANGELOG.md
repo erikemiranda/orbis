@@ -1,5 +1,14 @@
 # Orbis — Changelog
 
+## 2.0.0 estável e Android 1.1.12 — Aparência padrão
+- IBM Plex Sans é a nova fonte padrão, incorporada ao aplicativo para uso offline com licença SIL OFL. As opções anteriores continuam disponíveis.
+- Tema Claro com destaque Âmbar é aplicado no primeiro acesso e ao restaurar aparência padrão. Preferências que já foram salvas continuam intactas.
+- Workspace conectado, Android local e Windows Ruby usam os mesmos padrões visuais.
+- Correções de área segura da versão Android 1.1.11 estão incluídas.
+
+## Android 1.1.11 — Área segura
+- O workspace local aplica os limites das barras do sistema, recortes e teclado. Menu visível e cartões da visão geral adaptados ao retrato; botão para recolher dentro da própria barra lateral nos modos local e conectado.
+
 ## 2.0.0-preview.11 e Android 1.1.10 — Workspace local e avatares
 - Fotos de perfil e miniaturas circulares, com antialiasing no Windows e recorte nativo no Android.
 - Compatibilidade com fotos existentes preservada; arquivo original não é alterado.

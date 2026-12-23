@@ -19,6 +19,22 @@
     "bytes": 380660,
     "sha256": "8cb29f7db250ebb2551a6ce2c1e0bfd5a0eb520e9e233370db0493e82e1f36f7"
   },
+  "IBMPlexSans-Bold.ttf": {
+    "bytes": 207396,
+    "sha256": "22f59d358e8b9b9fb38ac6ee26a7ea7263ffa1c89a9056c101acff5add91f5d6"
+  },
+  "IBMPlexSans-LICENSE.txt": {
+    "bytes": 4456,
+    "sha256": "7e6b2818edbd8f6a01ae80641cc8f16a51080d08fb4e532be3a0b6f74adb07da"
+  },
+  "IBMPlexSans-Regular.ttf": {
+    "bytes": 207768,
+    "sha256": "b47ebd72b5ce53b60f909033ff84d6fc12358cc147e2981f8c321ad3f36246b6"
+  },
+  "IBMPlexSans-SemiBold.ttf": {
+    "bytes": 209768,
+    "sha256": "c51119b25f4a296da2b66edf3201b9aa1735091ed7efc1fca0313346f3851a4d"
+  },
   "Liberation-LICENSE.txt": {
     "bytes": 5756,
     "sha256": "f32df582a2aab128c07b2f7e36e7b928dc5f6bd82657b905c04f91459f9e5cf9"

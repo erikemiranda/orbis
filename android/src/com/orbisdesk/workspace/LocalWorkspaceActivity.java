@@ -5,6 +5,7 @@ import android.app.*;
 import android.content.*;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
+import android.graphics.Insets;
 import android.net.Uri;
 import android.net.http.SslError;
 import android.os.*;
@@ -22,20 +23,33 @@ import org.json.*;
 public final class LocalWorkspaceActivity extends Activity {
  static final String ACTION="local-action", CONNECT="connect", UPDATE="update";
  private static final String ORIGIN="https://orbis-local.invalid", HOME=ORIGIN+"/index.html";
- private static final Set<String> ASSETS=new HashSet<>(Arrays.asList("index.html","app.js","local-engine.js","style.css","android-layout.css","sha256.js","qrcode.js","monogram.svg","monogram.png","JetBrainsMono-Regular.woff2","pdf.min.mjs","pdf.worker.min.mjs"));
+ private static final Set<String> ASSETS=new HashSet<>(Arrays.asList("index.html","app.js","local-engine.js","style.css","android-layout.css","sha256.js","qrcode.js","monogram.svg","monogram.png","JetBrainsMono-Regular.woff2","IBMPlexSans-Variable.ttf","pdf.min.mjs","pdf.worker.min.mjs"));
  private static final int PICK=81,EXPORT=82,MIC=83;
  private WebView web;private LocalWorkspaceStore store;private volatile boolean trusted,destroyed,visible;private ValueCallback<Uri[]> chooser;private PermissionRequest microphone;
  private final ExecutorService disk=Executors.newSingleThreadExecutor();private Export pending;private boolean exportBusy;
  private void toast(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
  private boolean access(){return trusted&&!destroyed;}
  private boolean page(String url){return HOME.equals(url)|| (url!=null&&url.startsWith(HOME+"?")&&!url.contains("#"));}
- private String mime(String file){if(file.endsWith(".js")||file.endsWith(".mjs"))return "text/javascript";if(file.endsWith(".css"))return "text/css";if(file.endsWith(".html"))return "text/html";if(file.endsWith(".png"))return "image/png";if(file.endsWith(".svg"))return "image/svg+xml";return "font/woff2";}
+ private String mime(String file){if(file.endsWith(".js")||file.endsWith(".mjs"))return "text/javascript";if(file.endsWith(".css"))return "text/css";if(file.endsWith(".html"))return "text/html";if(file.endsWith(".png"))return "image/png";if(file.endsWith(".svg"))return "image/svg+xml";if(file.endsWith(".ttf"))return "font/ttf";return "font/woff2";}
  private WebResourceResponse blocked(){return new WebResourceResponse("text/plain","UTF-8",403,"Blocked",Collections.singletonMap("Cache-Control","no-store"),new ByteArrayInputStream(new byte[0]));}
  @Override public void onCreate(Bundle saved){
   super.onCreate(saved);store=new LocalWorkspaceStore(this);
   // The workspace uses its own non-routable origin. It never attaches MainActivity's bridge.
-  web=new WebView(this);web.setBackgroundColor(MainActivity.BLACK);web.setOverScrollMode(View.OVER_SCROLL_NEVER);setContentView(web);
-  WebSettings ws=web.getSettings();ws.setJavaScriptEnabled(true);ws.setDomStorageEnabled(false);ws.setAllowFileAccess(false);ws.setAllowContentAccess(false);ws.setAllowFileAccessFromFileURLs(false);ws.setAllowUniversalAccessFromFileURLs(false);ws.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);ws.setGeolocationEnabled(false);ws.setSupportMultipleWindows(false);ws.setJavaScriptCanOpenWindowsAutomatically(false);ws.setMediaPlaybackRequiresUserGesture(true);ws.setSafeBrowsingEnabled(true);ws.setSupportZoom(false);
+  // Match the connected Activity: Android 15+ enforces edge-to-edge.
+  // Keep status/navigation bars, cutouts and the keyboard outside the WebView.
+  getWindow().setStatusBarColor(MainActivity.BLACK);getWindow().setNavigationBarColor(MainActivity.BLACK);
+  if(Build.VERSION.SDK_INT>=30)getWindow().setDecorFitsSystemWindows(false);
+  else getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE|View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN|View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+  FrameLayout root=new FrameLayout(this);root.setBackgroundColor(MainActivity.BLACK);
+  root.setOnApplyWindowInsetsListener((v,i)->{
+   if(Build.VERSION.SDK_INT>=30){
+    Insets sys=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());Insets ime=i.getInsets(WindowInsets.Type.ime());
+    v.setPadding(sys.left,sys.top,sys.right,Math.max(sys.bottom,ime.bottom));
+   }else v.setPadding(i.getSystemWindowInsetLeft(),i.getSystemWindowInsetTop(),i.getSystemWindowInsetRight(),i.getSystemWindowInsetBottom());
+   return i;
+  });
+  web=new WebView(this);web.setBackgroundColor(MainActivity.BLACK);web.setOverScrollMode(View.OVER_SCROLL_NEVER);root.addView(web,new FrameLayout.LayoutParams(-1,-1));setContentView(root);root.requestApplyInsets();
+  WebSettings ws=web.getSettings();ws.setUseWideViewPort(true);ws.setLoadWithOverviewMode(false);ws.setJavaScriptEnabled(true);ws.setDomStorageEnabled(false);ws.setAllowFileAccess(false);ws.setAllowContentAccess(false);ws.setAllowFileAccessFromFileURLs(false);ws.setAllowUniversalAccessFromFileURLs(false);ws.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);ws.setGeolocationEnabled(false);ws.setSupportMultipleWindows(false);ws.setJavaScriptCanOpenWindowsAutomatically(false);ws.setMediaPlaybackRequiresUserGesture(true);ws.setSafeBrowsingEnabled(true);ws.setSupportZoom(false);
   // Interception and a strict CSP deny external HTTP(S). Non-routable host remains a fail-closed default.
   CookieManager.getInstance().setAcceptThirdPartyCookies(web,false);WebView.setWebContentsDebuggingEnabled(false);
   web.addJavascriptInterface(new Bridge(),"OrbisLocalNative");
@@ -46,7 +60,7 @@ public final class LocalWorkspaceActivity extends Activity {
     if(!req.isForMainFrame()&&("data".equals(u.getScheme())||req.getUrl().toString().startsWith("blob:"+ORIGIN+"/")))return null;
     if(!"GET".equals(req.getMethod())||!"https".equals(u.getScheme())||!"orbis-local.invalid".equals(u.getHost())||u.getPort()!=-1||u.getUserInfo()!=null||path==null||!path.startsWith("/"))return blocked();
     String file=path.substring(1);if(!ASSETS.contains(file)||req.isForMainFrame()&&!file.equals("index.html"))return blocked();
-    try{Map<String,String> hdr=new HashMap<>();hdr.put("Cache-Control","no-store");hdr.put("X-Content-Type-Options","nosniff");hdr.put("Referrer-Policy","no-referrer");hdr.put("Content-Security-Policy","default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; media-src blob:; connect-src 'none'; font-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'; worker-src 'self' blob:");return new WebResourceResponse(mime(file),file.endsWith(".woff2")||file.endsWith(".png")?null:"UTF-8",200,"OK",hdr,getAssets().open("local-ui/"+file));}catch(IOException e){return blocked();}
+    try{Map<String,String> hdr=new HashMap<>();hdr.put("Cache-Control","no-store");hdr.put("X-Content-Type-Options","nosniff");hdr.put("Referrer-Policy","no-referrer");hdr.put("Content-Security-Policy","default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; media-src blob:; connect-src 'none'; font-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'; worker-src 'self' blob:");return new WebResourceResponse(mime(file),file.endsWith(".woff2")||file.endsWith(".ttf")||file.endsWith(".png")?null:"UTF-8",200,"OK",hdr,getAssets().open("local-ui/"+file));}catch(IOException e){return blocked();}
    }
    @Override public void onPageStarted(WebView v,String url,Bitmap icon){trusted=page(url);if(!trusted)v.stopLoading();}
    @Override public void onReceivedSslError(WebView v,SslErrorHandler h,SslError e){trusted=false;h.cancel();}

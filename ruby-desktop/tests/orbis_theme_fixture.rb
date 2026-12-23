@@ -4,6 +4,12 @@ Wx::App.run do
   set_appearance(Wx::App::Appearance::Dark) if respond_to?(:set_appearance)
   api=WorkspaceApi.new(base:ENV.fetch('TEST_API'),token:ENV.fetch('TEST_TOKEN'),flavor:'orbis',test_mode:true,owner_host:true)
   session=api.request('session');frame=WorkspaceNative::WorkspaceFrame.new(api,session,preferences:ENV.fetch('DOCK_PREF'),debug_file:ENV.fetch('DOCK_DEBUG'));frame.show;frame.set_size([1440,900]);frame.navigate('home')
+  raise 'fresh defaults mismatch' unless frame.orbis_default_appearance.values_at('theme','accent','font')==['Claro','Âmbar','IBM Plex Sans']
+  old={'theme'=>'Grafite','accent'=>'Menta','font'=>'JetBrains Mono','size'=>'Grande','hex'=>'#83d4c0','customFace'=>''}
+  raise 'previous preferences not preserved' unless frame.orbis_appearance(old)==old
+  raise 'default font unavailable' unless frame.get_font.get_face_name=='IBM Plex Sans'
+  puts 'PASS fresh default, existing preferences, installed IBM Plex Sans'
+
   cases=WorkspaceNative::OrbisFeatures::THEMES.keys.map{|t|[t,'JetBrains Mono']}
   cases+=WorkspaceNative::OrbisFeatures::FONTS.keys.map{|f|['Grafite',f]}
   i=0; pending=false; timer=Wx::Timer.new(frame)

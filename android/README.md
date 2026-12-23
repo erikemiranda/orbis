@@ -1,17 +1,17 @@
-# Orbis — Android 1.1.7
+# Orbis — Android 1.1.12
 
 Package independente: `com.orbisdesk.workspace`, Android 8.0+ (API 26). O perfil pessoal e os espaços locais podem ser usados sem computador. Para entrar em um projeto compartilhado, o computador anfitrião é o servidor; não há hospedagem ou conta pública necessária. Não usa conta ou chave de assinatura de outro aplicativo.
 
 ## Primeiro acesso e espaços pessoais
 
-Crie seu perfil (nome, avatar, cargo e empresa), sem código nem internet. O perfil abre um espaço Pessoal; você pode criar outros espaços offline com notas, tarefas (status e prazo) e eventos/agenda mensal. Estes registros têm armazenamento local criptografado separado do pareamento e não são importados automaticamente para um projeto remoto. O modo pessoal inicial ainda não inclui todos os módulos do workspace conectado: arquivos, murais, chat de equipe, IA e widgets de dados locais não estão disponíveis nele.
+Crie seu perfil (nome, avatar, cargo e empresa), sem código nem internet. O perfil abre um espaço Pessoal; você pode criar outros espaços offline com a mesma interface modular do modo conectado: notas, tarefas, Kanban, agenda, cronograma, mensagens pessoais, arquivos, rede de notas, quadros de referências e leitores. A fonte padrão é IBM Plex Sans e o tema Claro / Âmbar. Preferências salvas são preservadas. Os registros têm armazenamento local criptografado separado do pareamento e não são importados automaticamente para um projeto remoto. Colaboração de equipe e IA por servidor requerem conexão; widgets externos ainda apontam para o PC.
 
 Para entrar em projeto compartilhado, toque em **Entrar em projeto por código ou QR**. Após a validação do convite e do certificado TLS, você pode enviar apenas seu nome, avatar, cargo e empresa. Se o acesso já tiver identidade configurada, o aplicativo informa isso antes de substituir; o cargo não altera permissões. A opção **Meu espaço pessoal** retorna ao modo local sem apagar seus projetos pessoais. Um pareamento preexistente é mantido nas atualizações do APK.
 
 ## Como conectar
 1. Execute o Orbis no Windows. Autorize sua rede **privada** no firewall caso o Windows solicite.
 2. No Orbis do PC, abra Configurações e gere o QR/código de sincronização. Mantenha o PC e celular na mesma rede Wi-Fi.
-3. Instale e abra `Orbis-1.1.6.apk`; toque em **Escanear QR Code** (só usa a câmera após autorização) ou cole o código completo e toque em **Conectar computador**. O decoder de QR funciona localmente, sem transferir imagens.
+3. Instale e abra `Orbis-1.1.12.apk`; toque em **Escanear QR Code** (só usa a câmera após autorização) ou cole o código completo e toque em **Conectar computador**. O decoder de QR funciona localmente, sem transferir imagens.
 4. O PC precisa continuar ligado para edição, chat, gravação e sincronização. Fora da rede, a tela de conexão oferece consulta **somente leitura** da última sincronização do último espaço (notas, tarefas e calendário, limitado a 60/250/200 entradas, trechos de notas; não armazena anexos/chat nesse cache). Não há fila de alterações offline; reconecte e edite.
 5. Para mudar a conexão, utilize Trocar computador na tela de erro ou a opção nas Configurações. Isso desconecta e limpa as cópias locais; não muda os dados no PC. Se o IP mudar após reiniciar o roteador, gere outro código.
 
@@ -25,7 +25,7 @@ O app consulta automaticamente o manifesto público fixo em https://raw.githubus
 
 ## Build e testes
 Android SDK API 36, build-tools contendo aapt2/d8/zipalign/apksigner, ECJ 3.39 ou compatível, Java, OpenSSL e zip. Configure `ANDROID_PLATFORM_JAR`, `ANDROID_BUILD_TOOLS` e `ECJ_JAR` caso não use a estrutura padrão do SDK. Execute `bash build.sh`.
-A primeira build gera uma chave exclusiva em `signing-private/`, ou `ORBIS_SIGNING_DIR` (salve a chave privada em backup separado, nunca a publique). APK em `build/Orbis-1.1.6.apk`.
+A primeira build gera uma chave exclusiva em `signing-private/`, ou `ORBIS_SIGNING_DIR` (salve a chave privada em backup separado, nunca a publique). APK em `build/Orbis-1.1.12.apk`.
 Decoder QR ZXing 3.5.3 está em `libs/`, licença Apache-2.0. JetBrains Mono sob OFL.
 Testes: `bash tests/test-native.sh`, `bash tests/test-pin.sh`, `bash tests/test-qr.sh`, `bash tests/test-widget.sh`, `bash tests/test-foreground-updates.sh`. A renderização e permissões da câmera/Android Keystore dependem de verificação no aparelho físico.
 
@@ -78,3 +78,7 @@ Compatibilidade do cliente conectado com o novo encaixe externo, controles de re
 - Build: android/local-ui/prepare.sh gera os assets offline a partir da UI do repositório, aplica overlay explícito e inclui licenças. A pasta gerada não é versionada.
 - Testes: após gerar assets, execute android/tests/test_local_workspace.py e test_local_first_run.py com Playwright, Pillow e ReportLab. CHROMIUM pode apontar para um Chromium instalado. Os testes usam bridge sintética; validação física AndroidKeystore, SAF, microfone e widgets não foi executada.
 - Widgets Android externos continuam vinculados ao PC; a interface identifica a origem.
+
+### 1.1.11
+
+- Respeita as barras do sistema, recortes e teclado no modo local, com botão de navegação sempre alcançável. Visão geral em retrato usa duas colunas legíveis. Botão × dentro da barra lateral recolhe a navegação em retrato e paisagem, no modo local e conectado.

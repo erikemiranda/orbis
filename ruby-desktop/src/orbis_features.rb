@@ -12,7 +12,7 @@ module WorkspaceNative
     THEMES=ORBIS_TONES.transform_values{|tones|%w[#1b2227 #253239 #222d34 #43575e #e6f3f2].map{|key|tones.fetch(key,key)}.freeze}.freeze
     ACCENTS={'Menta'=>'#83d4c0','Azul'=>'#83b9ff','Roxo'=>'#c0a2ff','Âmbar'=>'#f0ba69','Vermelho'=>'#f598a1'}.freeze
     THEME_ACCENTS={'Grafite'=>'#83d4c0','Preto puro'=>'#d0d0d0','Claro'=>'#356b7c','Sépia / quente'=>'#855e29','Obsidiana'=>'#b6a7ff','Noite azul'=>'#84b8ff','Oceano profundo'=>'#63d6ef','Atlântico'=>'#7fe3cc','Floresta'=>'#a5e7a0','Musgo'=>'#bed98b','Oliva'=>'#dacb75','Café'=>'#e7b98b','Cacau'=>'#df9fb0','Vinho'=>'#f6a8b9','Borgonha'=>'#ffa995','Ameixa'=>'#d0a6ef','Íris'=>'#a8a7ff','Neblina violeta'=>'#d4b5e3','Chumbo'=>'#b5c8fb','Cobre noturno'=>'#f1b889','Areia escura'=>'#e6cf96','Terminal'=>'#5ff09b','Papel'=>'#7a5c37','Porcelana'=>'#315e86','Gelo'=>'#176c99','Menta clara'=>'#2a775c','Sálvia'=>'#4c783e','Lavanda'=>'#7553a7','Rosé'=>'#9d4f6b','Deserto'=>'#96592a'}.freeze
-    FONTS={'JetBrains Mono'=>'JetBrains Mono','DejaVu Sans'=>'DejaVu Sans','DejaVu Sans Mono'=>'DejaVu Sans Mono','DejaVu Serif'=>'DejaVu Serif','Liberation Sans'=>'Liberation Sans','Liberation Mono'=>'Liberation Mono','Liberation Serif'=>'Liberation Serif','Noto Sans'=>'Noto Sans','Noto Sans Mono'=>'Noto Sans Mono','Noto Serif'=>'Noto Serif','Open Sans'=>'Open Sans','Sans-serif do sistema'=>'Segoe UI','Serifada do sistema'=>'Georgia','Monoespaçada do sistema'=>'Consolas'}.freeze
+    FONTS={'IBM Plex Sans'=>'IBM Plex Sans','JetBrains Mono'=>'JetBrains Mono','DejaVu Sans'=>'DejaVu Sans','DejaVu Sans Mono'=>'DejaVu Sans Mono','DejaVu Serif'=>'DejaVu Serif','Liberation Sans'=>'Liberation Sans','Liberation Mono'=>'Liberation Mono','Liberation Serif'=>'Liberation Serif','Noto Sans'=>'Noto Sans','Noto Sans Mono'=>'Noto Sans Mono','Noto Serif'=>'Noto Serif','Open Sans'=>'Open Sans','Sans-serif do sistema'=>'Segoe UI','Serifada do sistema'=>'Georgia','Monoespaçada do sistema'=>'Consolas'}.freeze
     SIZES={'Pequeno'=>9,'Normal'=>10,'Grande'=>12}.freeze
     AVATARS={'initials'=>'Iniciais','planet'=>'🪐','star'=>'⭐','moon'=>'🌙','leaf'=>'🌿','cat'=>'🐈','fox'=>'🦊','bird'=>'🐦','lightning'=>'⚡','flame'=>'🔥','wave'=>'🌊','gem'=>'💎','sun'=>'☀️'}.freeze
     def initialize(*args,**kwargs)
@@ -37,20 +37,20 @@ module WorkspaceNative
       File.join(File.dirname(@pref_file||File.join(Dir.home,'.orbis','layout.json')),'appearance.json')
     end
     def orbis_default_appearance
-      {'theme'=>'Grafite','accent'=>'Do tema','hex'=>ACCENTS['Menta'],'font'=>'JetBrains Mono','customFace'=>'','size'=>'Normal'}
+      {'theme'=>'Claro','accent'=>'Âmbar','hex'=>ACCENTS['Âmbar'],'font'=>'IBM Plex Sans','customFace'=>'','size'=>'Normal'}
     end
     def orbis_appearance(raw)
       a=orbis_default_appearance.merge(raw.is_a?(Hash) ? raw : {})
-      a['theme']='Grafite' unless THEMES.key?(a['theme'])
-      a['accent']='Do tema' unless ACCENTS.key?(a['accent'])||%w[Personalizada].include?(a['accent'])||a['accent']=='Do tema'
+      a['theme']=orbis_default_appearance['theme'] unless THEMES.key?(a['theme'])
+      a['accent']=orbis_default_appearance['accent'] unless ACCENTS.key?(a['accent'])||%w[Personalizada].include?(a['accent'])||a['accent']=='Do tema'
       a['customFace']='' unless a['customFace'].is_a?(String)&&a['customFace'].length.between?(1,80)&&a['customFace'].match?(/\A[\p{L}\p{N} ._()'-]+\z/u)
-      a['font']='JetBrains Mono' unless FONTS.key?(a['font'])||(a['font']=='Fonte instalada'&&!a['customFace'].empty?)
+      a['font']=orbis_default_appearance['font'] unless FONTS.key?(a['font'])||(a['font']=='Fonte instalada'&&!a['customFace'].empty?)
       a['size']='Normal' unless SIZES.key?(a['size'])
-      a['hex']=ACCENTS['Menta'] unless /\A#[a-f0-9]{6}\z/i.match?(a['hex'].to_s)
+      a['hex']=orbis_default_appearance['hex'] unless /\A#[a-f0-9]{6}\z/i.match?(a['hex'].to_s)
       a
     end
     def orbis_accent_value(value);value['accent']=='Do tema' ? THEME_ACCENTS.fetch(value['theme'],'#83d4c0') : (value['accent']=='Personalizada' ? value['hex'] : ACCENTS.fetch(value['accent']));end
-    def orbis_face_name(value);value['font']=='Fonte instalada' ? value['customFace'] : FONTS.fetch(value['font'],'JetBrains Mono');end
+    def orbis_face_name(value);value['font']=='Fonte instalada' ? value['customFace'] : FONTS.fetch(value['font'],'IBM Plex Sans');end
     def contrast_ratio(a,b)
       lum=lambda do |x|
         vals=x.delete_prefix('#').scan(/../).map{|c|v=c.to_i(16)/255.0;v<=0.04045 ? v/12.92 : ((v+0.055)/1.055)**2.4}

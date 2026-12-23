@@ -22,6 +22,9 @@ with sync_playwright() as pw:
   page.goto('https://orbis-local.invalid/index.html')
   if mode=='fresh':
    page.locator('#dialog').wait_for();assert page.locator('#dialog-title').inner_text()=='Configure seu perfil'
+   assert page.locator('html').get_attribute('data-theme')=='light'
+   assert page.locator('html').get_attribute('data-font')=='ibmplex'
+   assert page.evaluate("document.fonts.load('400 14px \"IBM Plex Sans\"').then(f=>f.length===1&&f[0].status==='loaded')")
    assert not page.locator('#dialog-close').is_visible() and not page.locator('#dialog-cancel').is_visible()
    page.get_by_label('Seu nome').fill('Pessoa local');page.locator('#dialog-submit').click();page.wait_for_timeout(300);assert page.evaluate("JSON.parse(localStorage.getItem('test-catalog')).profile.name")=='Pessoa local'
    assert page.evaluate("Object.keys(JSON.parse(localStorage.getItem('test-catalog')).states).length") == 1

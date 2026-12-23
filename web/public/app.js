@@ -571,10 +571,10 @@
     $('dialog').close();logout(false);$('login-status').textContent='Servidor local encerrado. Abra o Orbis novamente no computador para continuar.';
   }
   // Appearance is a local preference; it is never transmitted to the workspace.
-  const appearanceKey='orbis_appearance_v1',appearanceDefault={theme:'graphite',accent:'mint',custom:'#83d4c0',font:'jetbrains',size:'normal'};
+  const appearanceKey='orbis_appearance_v1',appearanceDefault={theme:'light',accent:'amber',custom:'#f0ba69',font:'ibmplex',size:'normal'};
   const themeChoices=[['graphite','Grafite'],['black','Preto puro'],['light','Claro'],['sepia','Sépia / quente']];
   const accentChoices=[['mint','Menta'],['blue','Azul'],['purple','Roxo'],['amber','Âmbar'],['red','Vermelho'],['green','Verde'],['cyan','Ciano'],['rose','Rosa'],['custom','Cor personalizada']];
-  const fontChoices=[['jetbrains','JetBrains Mono'],['sans','Sans-serif do sistema'],['serif','Serifada do sistema'],['mono','Monoespaçada do sistema']];
+  const fontChoices=[['ibmplex','IBM Plex Sans'],['jetbrains','JetBrains Mono'],['sans','Sans-serif do sistema'],['serif','Serifada do sistema'],['mono','Monoespaçada do sistema']];
   const sizeChoices=[['small','Pequeno'],['normal','Normal'],['large','Grande']];
   const accentColors={mint:'#83d4c0',blue:'#83b9ff',purple:'#c0a2ff',amber:'#f0ba69',red:'#f598a1',green:'#9dcc7a',cyan:'#79d8ed',rose:'#e5a0d1'};
   function cleanAppearance(a){a=a||{};const choice=(v,list,def)=>list.some(x=>x[0]===v)?v:def;return {theme:choice(a.theme,themeChoices,appearanceDefault.theme),accent:choice(a.accent,accentChoices,appearanceDefault.accent),custom:typeof a.custom==='string'&&/^#[a-f0-9]{6}$/i.test(a.custom)?a.custom.toLowerCase():appearanceDefault.custom,font:choice(a.font,fontChoices,appearanceDefault.font),size:choice(a.size,sizeChoices,appearanceDefault.size)}}
