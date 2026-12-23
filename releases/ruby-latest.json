@@ -1,12 +1,12 @@
 {
   "schema": 1,
   "channel": "ruby",
-  "versionName": "2.0.1",
-  "versionCode": 20013,
+  "versionName": "2.0.2",
+  "versionCode": 20014,
   "windows": {
     "file": "Orbis-Setup.exe",
-    "bytes": 41721398,
-    "sha256": "910dbd0b3c49069b5aabf3d671e05fbfcdee05fe05a6da0bb45f8375d0476a90",
-    "url": "https://github.com/erikemiranda/orbis/releases/download/v2.0.1/Orbis-Setup.exe"
+    "bytes": 41721787,
+    "sha256": "99f7a83479ac3560d2e7c3f513d4db7ee8075ba256752d494c1216cd8605a1c6",
+    "url": "https://github.com/erikemiranda/orbis/releases/download/v2.0.2/Orbis-Setup.exe"
   }
 }
