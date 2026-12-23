@@ -13,6 +13,8 @@ public final class MobileLayoutTest {
   ok(!MobileLayout.serves(p.origin+"/api.php","GET",false,p),"API never intercepted");
   ok(!OriginPolicy.top(u)&&!OriginPolicy.trusted(u),"CSS remains outside navigation and ordinary resource allowlist");
   ok(MobileLayout.script(p).contains(p.origin)&&MobileLayout.script(p).contains("document.getElementById")&&MobileLayout.script(p).contains("appendChild(l)"),"paired and idempotent JavaScript");
+  ok(MobileLayout.drawerButtonScript(p).contains(p.origin)&&MobileLayout.drawerButtonScript(p).contains("android-drawer-close")&&MobileLayout.drawerButtonScript(p).contains("m.click()"),"paired idempotent drawer close reuses existing toggle");
+  ok(MobileLayout.drawerButtonScript(null).isEmpty(),"no drawer script without pairing");
   OriginPolicy.setPairing(q);ok(!MobileLayout.serves(u,"GET",false,p),"old pairing denied after re-pair");
   OriginPolicy.setPairing(null);ok(!MobileLayout.serves(u,"GET",false,p),"revoked pairing denied");
  }

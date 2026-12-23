@@ -8,6 +8,10 @@ final class MobileLayout {
  static String personalButtonScript(Pairing pair){
   if(pair==null)return "";return "(function(){if(location.origin!=='"+pair.origin+"'||!['/','/index.html'].includes(location.pathname)||document.getElementById('orbis-personal-home'))return;var c=document.querySelector('.sidebar-bottom');if(!c)return;var b=document.createElement('button');b.id='orbis-personal-home';b.type='button';b.className='subtle';b.textContent='← Meu espaço pessoal';b.onclick=function(){window.MirandeskAndroid.openPersonalWorkspace()};c.prepend(b);})();";
  }
+ static String drawerButtonScript(Pairing pair){
+  if(pair==null)return "";
+  return "(function(){if(location.origin!=='"+pair.origin+"'||!['/','/index.html'].includes(location.pathname)||document.getElementById('android-drawer-close'))return;var c=document.getElementById('workspace-brand-sidebar'),m=document.getElementById('menu');if(!c||!m)return;var b=document.createElement('button');b.id='android-drawer-close';b.type='button';b.className='icon android-drawer-close';b.textContent='×';b.setAttribute('aria-label','Recolher navegação');b.title='Recolher navegação';b.addEventListener('click',function(){m.click()});c.appendChild(b);})();";
+ }
  static String script(Pairing pair){
   if(pair==null)return "";
   return "(function(){if(location.origin!=='"+pair.origin+"'||!['/','/index.html'].includes(location.pathname)||!document.head||document.getElementById('"+ID+"'))return;var l=document.createElement('link');l.id='"+ID+"';l.rel='stylesheet';l.href='"+PATH+"';document.head.appendChild(l);})();";

@@ -1,7 +1,7 @@
 # Orbis — Changelog
 
 ## Android 1.1.11 — Área segura
-- O workspace local aplica os limites das barras do sistema, recortes e teclado. Menu visível e cartões da visão geral adaptados ao retrato.
+- O workspace local aplica os limites das barras do sistema, recortes e teclado. Menu visível e cartões da visão geral adaptados ao retrato; botão para recolher dentro da própria barra lateral nos modos local e conectado.
 
 ## 2.0.0-preview.11 e Android 1.1.10 — Workspace local e avatares
 - Fotos de perfil e miniaturas circulares, com antialiasing no Windows e recorte nativo no Android.

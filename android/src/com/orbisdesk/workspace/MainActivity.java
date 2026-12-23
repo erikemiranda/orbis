@@ -305,7 +305,7 @@ public final class MainActivity extends Activity {
    if(!trusted){w.stopLoading();showError("Navegação externa bloqueada.");return;}
    showLoading();
   }
-  private void applyLayout(WebView w,String url){Pairing pair=verifiedPair;if(trusted&&pair!=null&&pair==OriginPolicy.pairing()&&w==web&&OriginPolicy.top(url)&&OriginPolicy.top(w.getUrl()))w.evaluateJavascript(MobileLayout.script(pair)+MobileLayout.personalButtonScript(pair),null);}
+  private void applyLayout(WebView w,String url){Pairing pair=verifiedPair;if(trusted&&pair!=null&&pair==OriginPolicy.pairing()&&w==web&&OriginPolicy.top(url)&&OriginPolicy.top(w.getUrl()))w.evaluateJavascript(MobileLayout.script(pair)+MobileLayout.personalButtonScript(pair)+MobileLayout.drawerButtonScript(pair),null);}
   @Override public void onPageCommitVisible(WebView w,String url){if(OriginPolicy.top(url)&&trusted){applyLayout(w,url);ready();}}
   @Override public void onPageFinished(WebView w,String url){if(OriginPolicy.top(url)&&trusted){applyLayout(w,url);ready();}}
   @Override public void onReceivedError(WebView w,WebResourceRequest r,WebResourceError e){

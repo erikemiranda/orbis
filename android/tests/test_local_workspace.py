@@ -104,6 +104,11 @@ with sync_playwright() as pw:
   if menu.get_attribute("aria-expanded")=="true" and drawer.bounding_box()["x"]>=-1:break
   page.wait_for_timeout(20)
  assert menu.get_attribute("aria-expanded")=="true" and drawer.bounding_box()["x"]>=-1
+ close=page.locator('#android-drawer-close');assert close.is_visible() and close.bounding_box()['width']>=42
+ close.click();page.wait_for_timeout(300)
+ assert menu.get_attribute("aria-expanded")=="false" and drawer.bounding_box()["x"]<0
+ menu.click();page.wait_for_timeout(300)
+ assert menu.get_attribute("aria-expanded")=="true" and drawer.bounding_box()["x"]>=-1
  go('home');page.wait_for_timeout(300)
  assert page.locator('.overview-card').count()==6
  assert page.locator('.dock-body[data-view=home] .grid').evaluate("(e)=>getComputedStyle(e).gridTemplateColumns.split(' ').length")==2
@@ -118,6 +123,14 @@ with sync_playwright() as pw:
  page.get_by_role('button',name='Encaixar',exact=True).click()
  page.locator('.dock-panel[data-view=tasks]').wait_for();assert page.locator('.dock-divider').count()==1;assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+2')
  page.screenshot(path=str(evidence/'dock-portrait.png'))
+ # Landscape: the close button remains available even when the drawer is
+ # in normal grid mode, and the header toggle can reopen it.
+ page.set_viewport_size({'width':960,'height':540});page.wait_for_timeout(400)
+ if menu.get_attribute('aria-expanded')=='false':menu.click()
+ close=page.locator('#android-drawer-close');assert close.is_visible()
+ close.click();page.wait_for_timeout(300);assert menu.get_attribute('aria-expanded')=='false'
+ menu.click();page.wait_for_timeout(300);assert menu.get_attribute('aria-expanded')=='true' and close.is_visible()
+ print('PASS independent drawer close/reopen in portrait and landscape',flush=True)
  assert not net,net;assert not errors,errors
  print('PASS scoped local API, optional connection, no network, mobile viewport',flush=True)
  browser.close()

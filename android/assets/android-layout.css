@@ -196,3 +196,9 @@ html, body { overflow-x: hidden; }
 @container (max-width:260px) {
   .dock-body[data-view="home"] .grid { grid-template-columns:minmax(0,1fr); }
 }
+
+/* Close control travels with the sidebar even when the drawer covers the
+   top bar. Keep the brand and control legible on smaller landscape windows. */
+.sidebar .wordmark>div { min-width:0; flex:1 1 auto; }
+.sidebar .wordmark>div strong,.sidebar .wordmark>div span { overflow:hidden; text-overflow:ellipsis; }
+.sidebar .android-drawer-close { flex:0 0 42px; min-width:42px; width:42px; min-height:42px; height:42px; padding:0; margin-left:auto; font-size:24px; line-height:1; display:grid; place-items:center; }

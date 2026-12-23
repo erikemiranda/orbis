@@ -81,4 +81,4 @@ Compatibilidade do cliente conectado com o novo encaixe externo, controles de re
 
 ### 1.1.11
 
-- Respeita as barras do sistema, recortes e teclado no modo local, com botão de navegação sempre alcançável. Visão geral em retrato usa duas colunas legíveis.
+- Respeita as barras do sistema, recortes e teclado no modo local, com botão de navegação sempre alcançável. Visão geral em retrato usa duas colunas legíveis. Botão × dentro da barra lateral recolhe a navegação em retrato e paisagem, no modo local e conectado.
