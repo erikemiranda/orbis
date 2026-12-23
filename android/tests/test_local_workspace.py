@@ -40,6 +40,20 @@ with sync_playwright() as pw:
   if page.locator('#dialog').evaluate('(e)=>e.open'):
    page.locator('#dialog-close').click()
  close_dialog()
+ # Preserve explicitly saved appearance from a previous local build.
+ old_appearance={'theme':'graphite','accent':'mint','custom':'#83d4c0','font':'jetbrains','size':'normal'}
+ assert page.evaluate("a=>window.OrbisLocalAPI.prefSet('ui:orbis_appearance_v1',JSON.stringify(a))",old_appearance)
+ page.reload();page.locator('#app').wait_for(state='visible');close_dialog()
+ assert page.locator('html').get_attribute('data-theme')=='graphite'
+ assert page.locator('html').get_attribute('data-font')=='jetbrains'
+ assert page.evaluate("JSON.parse(window.OrbisLocalAPI.prefGet('ui:orbis_appearance_v1'))")==old_appearance
+ page.locator('#settings').click();page.locator('#settings-tab-appearance').click()
+ page.get_by_text('Restaurar aparência padrão',exact=True).click()
+ assert page.locator('html').get_attribute('data-theme')=='light'
+ assert page.locator('html').get_attribute('data-font')=='ibmplex'
+ assert page.evaluate("JSON.parse(window.OrbisLocalAPI.prefGet('ui:orbis_appearance_v1')).accent")=='amber'
+ close_dialog()
+ print('PASS local prior appearance intact, new appearance after explicit reset',flush=True)
  def api(action,body=None,space=sp,query=None):
   return page.evaluate('''async a=>await window.OrbisLocalAPI.request(a.action,{method:a.body===null?'GET':'POST',body:a.body??undefined,space:a.space,query:a.query??{}})''',dict(action=action,body=body,space=space,query=query))
  def go(view):

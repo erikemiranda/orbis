@@ -23,14 +23,14 @@ import org.json.*;
 public final class LocalWorkspaceActivity extends Activity {
  static final String ACTION="local-action", CONNECT="connect", UPDATE="update";
  private static final String ORIGIN="https://orbis-local.invalid", HOME=ORIGIN+"/index.html";
- private static final Set<String> ASSETS=new HashSet<>(Arrays.asList("index.html","app.js","local-engine.js","style.css","android-layout.css","sha256.js","qrcode.js","monogram.svg","monogram.png","JetBrainsMono-Regular.woff2","pdf.min.mjs","pdf.worker.min.mjs"));
+ private static final Set<String> ASSETS=new HashSet<>(Arrays.asList("index.html","app.js","local-engine.js","style.css","android-layout.css","sha256.js","qrcode.js","monogram.svg","monogram.png","JetBrainsMono-Regular.woff2","IBMPlexSans-Variable.ttf","pdf.min.mjs","pdf.worker.min.mjs"));
  private static final int PICK=81,EXPORT=82,MIC=83;
  private WebView web;private LocalWorkspaceStore store;private volatile boolean trusted,destroyed,visible;private ValueCallback<Uri[]> chooser;private PermissionRequest microphone;
  private final ExecutorService disk=Executors.newSingleThreadExecutor();private Export pending;private boolean exportBusy;
  private void toast(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
  private boolean access(){return trusted&&!destroyed;}
  private boolean page(String url){return HOME.equals(url)|| (url!=null&&url.startsWith(HOME+"?")&&!url.contains("#"));}
- private String mime(String file){if(file.endsWith(".js")||file.endsWith(".mjs"))return "text/javascript";if(file.endsWith(".css"))return "text/css";if(file.endsWith(".html"))return "text/html";if(file.endsWith(".png"))return "image/png";if(file.endsWith(".svg"))return "image/svg+xml";return "font/woff2";}
+ private String mime(String file){if(file.endsWith(".js")||file.endsWith(".mjs"))return "text/javascript";if(file.endsWith(".css"))return "text/css";if(file.endsWith(".html"))return "text/html";if(file.endsWith(".png"))return "image/png";if(file.endsWith(".svg"))return "image/svg+xml";if(file.endsWith(".ttf"))return "font/ttf";return "font/woff2";}
  private WebResourceResponse blocked(){return new WebResourceResponse("text/plain","UTF-8",403,"Blocked",Collections.singletonMap("Cache-Control","no-store"),new ByteArrayInputStream(new byte[0]));}
  @Override public void onCreate(Bundle saved){
   super.onCreate(saved);store=new LocalWorkspaceStore(this);
@@ -60,7 +60,7 @@ public final class LocalWorkspaceActivity extends Activity {
     if(!req.isForMainFrame()&&("data".equals(u.getScheme())||req.getUrl().toString().startsWith("blob:"+ORIGIN+"/")))return null;
     if(!"GET".equals(req.getMethod())||!"https".equals(u.getScheme())||!"orbis-local.invalid".equals(u.getHost())||u.getPort()!=-1||u.getUserInfo()!=null||path==null||!path.startsWith("/"))return blocked();
     String file=path.substring(1);if(!ASSETS.contains(file)||req.isForMainFrame()&&!file.equals("index.html"))return blocked();
-    try{Map<String,String> hdr=new HashMap<>();hdr.put("Cache-Control","no-store");hdr.put("X-Content-Type-Options","nosniff");hdr.put("Referrer-Policy","no-referrer");hdr.put("Content-Security-Policy","default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; media-src blob:; connect-src 'none'; font-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'; worker-src 'self' blob:");return new WebResourceResponse(mime(file),file.endsWith(".woff2")||file.endsWith(".png")?null:"UTF-8",200,"OK",hdr,getAssets().open("local-ui/"+file));}catch(IOException e){return blocked();}
+    try{Map<String,String> hdr=new HashMap<>();hdr.put("Cache-Control","no-store");hdr.put("X-Content-Type-Options","nosniff");hdr.put("Referrer-Policy","no-referrer");hdr.put("Content-Security-Policy","default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; media-src blob:; connect-src 'none'; font-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'; worker-src 'self' blob:");return new WebResourceResponse(mime(file),file.endsWith(".woff2")||file.endsWith(".ttf")||file.endsWith(".png")?null:"UTF-8",200,"OK",hdr,getAssets().open("local-ui/"+file));}catch(IOException e){return blocked();}
    }
    @Override public void onPageStarted(WebView v,String url,Bitmap icon){trusted=page(url);if(!trusted)v.stopLoading();}
    @Override public void onReceivedSslError(WebView v,SslErrorHandler h,SslError e){trusted=false;h.cancel();}

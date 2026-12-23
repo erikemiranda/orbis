@@ -37,6 +37,9 @@ with tempfile.TemporaryDirectory(dir=out) as tmp:
    mobile.set_default_timeout(7000);mobile.on('pageerror',lambda e: print('MOBILE PAGE ERROR',e,flush=True))
    mobile.add_init_script('window.__snapshots=[];window.MirandeskAndroid={restoreSession:()=>'+json.dumps(token)+',rememberSession:()=>{},sessionReady:()=>{},forgetSession:()=>{},refreshTasksWidget:()=>{},cacheOfflineSnapshot:(s)=>window.__snapshots.push(JSON.parse(s))};')
    mobile.add_init_script("localStorage.setItem(\'orbis_intro_tour_v1\',\'done\')");mobile.route('**/orbis/update/status**',lambda r:r.fulfill(json={'status':'current','currentVersion':'1.1.1','currentVersionCode':10101}));mobile.goto(url+'?widget=tasks&space='+space);mobile.get_by_text('Fixture task',exact=True).wait_for()
+   assert mobile.locator('html').get_attribute('data-theme')=='light' and mobile.locator('html').get_attribute('data-font')=='ibmplex'
+   assert mobile.evaluate("document.fonts.load('400 14px \"IBM Plex Sans\"').then(f=>f.length===1&&f[0].status==='loaded')")
+   assert mobile.locator('body').evaluate('(n)=>getComputedStyle(n).fontFamily').startswith('\"IBM Plex Sans\"')
    snapshot=mobile.evaluate('window.__snapshots.at(-1)')
    assert set(snapshot)=={'space','revision','notes','tasks','events'}
    assert snapshot['space']['id']==space and snapshot['tasks'][0]['title']=='Fixture task' and snapshot['events'][0]['title']=='Fixture event'
@@ -81,7 +84,7 @@ with tempfile.TemporaryDirectory(dir=out) as tmp:
    page.locator('#dialog-close').click();page.reload();page.locator('#app').wait_for(state='visible')
    assert page.locator('html').get_attribute('data-theme')=='black' and page.locator('html').get_attribute('data-font')=='sans' and page.locator('html').get_attribute('data-size')=='large'
    page.locator('#settings').click();settings_topic(page,'appearance');page.get_by_text('Restaurar aparência padrão',exact=True).click();page.locator('#dialog-close').click()
-   assert page.locator('html').get_attribute('data-theme')=='graphite'
+   assert page.locator('html').get_attribute('data-theme')=='light' and page.locator('html').get_attribute('data-font')=='ibmplex'
    print('PASS themes, accents, typography, instant auto-apply, close, reset, desktop/mobile persistence')
    backup_requests=[]
    def backup_route(route):
