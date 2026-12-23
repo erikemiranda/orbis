@@ -2,6 +2,9 @@
 import hashlib,json,os,secrets,shutil,socket,subprocess,tempfile,time,urllib.request,urllib.error
 from pathlib import Path
 from playwright.sync_api import sync_playwright
+def settings_topic(page,key):
+ if page.locator('.settings-compact').is_visible():page.locator('.settings-compact').select_option(key)
+ else:page.locator('#settings-tab-'+key).click()
 root=Path(__file__).resolve().parents[2]
 php=os.environ.get('ORBIS_PHP') or shutil.which('php') or 'php'
 lib=os.environ.get('ORBIS_PHP_LIB',os.environ.get('LD_LIBRARY_PATH',''))
@@ -108,7 +111,7 @@ with tempfile.TemporaryDirectory(dir=out) as tmp:
     else:
      writes.append(route.request.post_data_json);route.fulfill(json={'path':'Z:/Equipe/OrbisData','files':3,'bytes':1000,'restartRequired':True})
    p.route('**/orbis/storage',storage);p.route('**/orbis/storage/select',lambda route:route.fulfill(json={'folder':'Z:/Equipe'}))
-   p.locator('#settings').click();p.get_by_text('Configurar armazenamento central',exact=True).click();p.get_by_role('heading',name='Armazenamento central / NAS').wait_for()
+   p.locator('#settings').click();settings_topic(p,'workspace');p.get_by_text('Configurar armazenamento central',exact=True).click();p.get_by_role('heading',name='Armazenamento central / NAS').wait_for()
    p.get_by_text('Escolher pasta…',exact=True).click();p.wait_for_timeout(150);assert p.get_by_label('Pasta central existente').input_value()=='Z:/Equipe'
    p.get_by_text('Copiar e migrar',exact=True).click();assert not writes
    p.locator('.backup-consent input').check();p.get_by_text('Copiar e migrar',exact=True).click();p.get_by_role('heading',name='Armazenamento migrado').wait_for();assert writes==[{'folder':'Z:/Equipe','confirm':True}]

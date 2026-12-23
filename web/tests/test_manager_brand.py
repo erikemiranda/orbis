@@ -49,11 +49,11 @@ with tempfile.TemporaryDirectory(dir=out) as tmp:
    from PIL import Image
    image=d/'logo.png';Image.new('RGBA',(640,160),(80,190,160,255)).save(image)
    p.get_by_label('Selecionar logo da empresa').set_input_files(str(image));p.get_by_text('Salvar identidade',exact=True).click();p.locator('#dialog').wait_for(state='hidden')
-   p.locator('#workspace-brand-sidebar').get_by_text('Estúdio Orbis',exact=True).wait_for();p.locator('#workspace-brand-sidebar img').wait_for(state='visible');logo=team_state()['branding']['logoFileId'];assert logo
-   m=page(editor['token']);m.locator('#workspace-brand-sidebar').get_by_text('Estúdio Orbis',exact=True).wait_for();m.locator('#workspace-brand-sidebar img').wait_for(state='visible');assert not m.locator('#nav button[data-view=manager]').count()
+   p.locator('#workspace-brand-sidebar').get_by_text('Estúdio Orbis',exact=True).wait_for();p.locator('#workspace-brand-logo[src^=\"blob:\"]').wait_for(state='visible');assert p.locator('#workspace-brand-sidebar img').count()==1 and not p.locator('#workspace-brand-header').count();logo=team_state()['branding']['logoFileId'];assert logo
+   m=page(editor['token']);m.locator('#workspace-brand-sidebar').get_by_text('Estúdio Orbis',exact=True).wait_for();m.locator('#workspace-brand-logo[src^=\"blob:\"]').wait_for(state='visible');assert not m.locator('#nav button[data-view=manager]').count()
    m.locator('#nav button[data-view=team]').click();assert not m.get_by_text('Identidade da empresa',exact=True).count()
-   p.locator('#spaces').select_option(personal);p.locator('#workspace-brand-sidebar').wait_for(state='hidden')
-   p.locator('#spaces').select_option(team);p.locator('#nav button[data-view=team]').click();p.get_by_role('button',name='Identidade da empresa',exact=True).click();p.get_by_label('Logo existente').select_option('');p.get_by_text('Salvar identidade',exact=True).click();p.locator('#dialog').wait_for(state='hidden');p.locator('#workspace-brand-sidebar img').wait_for(state='detached');assert team_state()['branding']['logoFileId']=='' and any(f['id']==logo for f in team_state()['files'])
+   p.locator('#spaces').select_option(personal);p.locator('#workspace-brand-sidebar').get_by_text('Orbis',exact=True).wait_for();p.locator('#workspace-brand-logo[src=\"monogram.svg\"]').wait_for()
+   p.locator('#spaces').select_option(team);p.locator('#nav button[data-view=team]').click();p.get_by_role('button',name='Identidade da empresa',exact=True).click();p.get_by_label('Logo existente').select_option('');p.get_by_text('Salvar identidade',exact=True).click();p.locator('#dialog').wait_for(state='hidden');p.locator('#workspace-brand-logo[src=\"monogram.svg\"]').wait_for();assert team_state()['branding']['logoFileId']=='' and any(f['id']==logo for f in team_state()['files'])
    print('PASS scoped manager report, period selection, member hidden, shared branding image/name and safe removal, different space isolation')
    assert not errors,errors
    b.close()

@@ -28,6 +28,16 @@ final class Api {
    }
   }finally{h.disconnect();}
  }
+ static JSONObject session(Pairing p)throws Exception{return profileRequest(p,"session",null);}
+ static JSONObject updateProfile(Pairing p,JSONObject profile)throws Exception{return profileRequest(p,"profile_update",PersonalModel.shareProfile(profile));}
+ private static JSONObject profileRequest(Pairing p,String action,JSONObject body)throws Exception{
+  if(!"session".equals(action)&&!"profile_update".equals(action))throw new IOException("Ação inválida.");
+  HttpURLConnection h=open(p,"action="+action);h.setConnectTimeout(6000);h.setReadTimeout(8000);
+  try{
+   if(body!=null){byte[] bytes=body.toString().getBytes(StandardCharsets.UTF_8);h.setRequestMethod("POST");h.setDoOutput(true);h.setRequestProperty("Content-Type","application/json");h.setFixedLengthStreamingMode(bytes.length);try(OutputStream out=h.getOutputStream()){out.write(bytes);}}
+   check(h);try(InputStream in=h.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] b=new byte[4096];int n;while((n=in.read(b))!=-1){if(out.size()+n>1048576)throw new IOException("Resposta inválida.");out.write(b,0,n);}JSONObject r=new JSONObject(new String(out.toByteArray(),StandardCharsets.UTF_8));if(r.optJSONObject("profile")==null)throw new IOException("Perfil inválido.");return r;}
+  }finally{h.disconnect();}
+ }
  static void check(HttpURLConnection h)throws IOException{
   int code=h.getResponseCode();if(code==401||code==403)throw new AuthorizationDenied();if(code!=200)throw new IOException("Servidor respondeu HTTP "+code);
  }

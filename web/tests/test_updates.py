@@ -2,6 +2,9 @@
 import hashlib,json,os,secrets,shutil,socket,subprocess,tempfile,time,urllib.request,urllib.error
 from pathlib import Path
 from playwright.sync_api import sync_playwright,expect
+def settings_topic(page,key):
+ if page.locator('.settings-compact').is_visible():page.locator('.settings-compact').select_option(key)
+ else:page.locator('#settings-tab-'+key).click()
 root=Path(__file__).resolve().parents[2]
 php=os.environ.get('ORBIS_PHP') or shutil.which('php') or 'php'
 lib=os.environ.get('ORBIS_PHP_LIB',os.environ.get('LD_LIBRARY_PATH',''))
@@ -52,7 +55,7 @@ with tempfile.TemporaryDirectory(dir=out) as tmp:
    native=b.new_page(viewport={'width':390,'height':844},is_mobile=True,has_touch=True);native.on('pageerror',lambda e:errors.append(str(e)))
    native.add_init_script("localStorage.setItem('orbis_intro_tour_v1','done');window.__checks=0;window.MirandeskAndroid={restoreSession:()=>"+json.dumps(owner)+",rememberSession:()=>{},sessionReady:()=>{},forgetSession:()=>{},checkPublicUpdate:()=>{window.__checks++;return true}}")
    native.route('**/orbis/update/status**',lambda r: (_ for _ in ()).throw(Exception('native must not use local desktop updater')))
-   native.goto(url);native.locator('#app').wait_for(state='visible');native.locator('#menu').click();native.locator('#settings').click();native.get_by_text('Verificar atualizações',exact=True).click();assert native.evaluate('window.__checks')==1
+   native.goto(url);native.locator('#app').wait_for(state='visible');native.locator('#menu').click();native.locator('#settings').click();settings_topic(native,'updates');native.get_by_text('Verificar atualizações',exact=True).click();assert native.evaluate('window.__checks')==1
    print('PASS native update bridge only, no desktop HTTP')
    assert not errors,errors
    b.close()

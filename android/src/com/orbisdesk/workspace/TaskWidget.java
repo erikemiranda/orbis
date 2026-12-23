@@ -42,7 +42,7 @@ public class TaskWidget extends AppWidgetProvider {
  static void sessionChanged(Context c){String token=Secrets.get(c);for(int id:widgets(c)){if(cached(c,id,token)==null){clearCache(c,id);render(c,id,null,false);}}requestForeground(c);}
  static void logout(Context c){for(int id:widgets(c)){clearCache(c,id);render(c,id,"Conecte no Orbis",false);}}
  static void revoke(Context c,Pairing pair){
-  if(Secrets.revoke(c,pair)&&OriginPolicy.pairing()==null){OfflineSnapshot.clear(c);prefs(c).edit().clear().apply();logout(c);c.sendBroadcast(new Intent(ACCESS_REVOKED).setPackage(c.getPackageName()));}
+  if(Secrets.revoke(c,pair)&&OriginPolicy.pairing()==null){NoteDraftStore.clear(c);OfflineSnapshot.clear(c);prefs(c).edit().clear().apply();logout(c);c.sendBroadcast(new Intent(ACCESS_REVOKED).setPackage(c.getPackageName()));}
  }
  static void schedule(Context c){schedule(c,false);}
  static void schedule(Context c,boolean force){

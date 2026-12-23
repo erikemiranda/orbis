@@ -2,6 +2,9 @@
 import hashlib,json,os,secrets,shutil,socket,subprocess,tempfile,time,urllib.request,urllib.error
 from pathlib import Path
 from playwright.sync_api import sync_playwright,expect
+def settings_topic(page,key):
+ if page.locator('.settings-compact').is_visible():page.locator('.settings-compact').select_option(key)
+ else:page.locator('#settings-tab-'+key).click()
 root=Path(__file__).resolve().parents[2]
 php=os.environ.get('ORBIS_PHP') or shutil.which('php') or 'php'
 lib=os.environ.get('ORBIS_PHP_LIB',os.environ.get('LD_LIBRARY_PATH',''))
@@ -45,7 +48,7 @@ with tempfile.TemporaryDirectory(dir=out) as tmp:
    setup.screenshot(path=str(out/'orbis-first-setup.png'))
    setup.get_by_text('Usar pasta padrão',exact=True).click();setup.get_by_role('heading',name='Bem-vindo ao Orbis').wait_for();setup.get_by_text('Próximo',exact=True).click();setup.get_by_role('heading',name='Monte sua própria tela').wait_for();setup.get_by_text('Voltar',exact=True).click();setup.get_by_role('heading',name='Bem-vindo ao Orbis').wait_for()
    for _ in range(4):setup.get_by_text('Próximo',exact=True).click()
-   setup.get_by_text('Concluir',exact=True).click();setup.reload();setup.locator('#app').wait_for(state='visible');setup.wait_for_timeout(400);assert not setup.locator('#dialog').is_visible();setup.locator('#settings').click();setup.get_by_text('Rever tour',exact=True).click();setup.get_by_role('heading',name='Bem-vindo ao Orbis').wait_for();setup.get_by_text('Pular tour',exact=True).click();setup.close()
+   setup.get_by_text('Concluir',exact=True).click();setup.reload();setup.locator('#app').wait_for(state='visible');setup.wait_for_timeout(400);assert not setup.locator('#dialog').is_visible();setup.locator('#settings').click();settings_topic(setup,'appearance');setup.get_by_text('Rever tour',exact=True).click();setup.get_by_role('heading',name='Bem-vindo ao Orbis').wait_for();setup.get_by_text('Pular tour',exact=True).click();setup.close()
    other=new_setup();other.get_by_text('Escolher outra pasta…',exact=True).click();other.get_by_text('Escolher pasta…',exact=True).click();expect(other.get_by_label('Pasta central existente',exact=True)).to_have_value('Z:/Equipe');other.get_by_text('Copiar e migrar',exact=True).click();assert not calls;other.locator('#dialog-body input[type=checkbox]').check();other.get_by_text('Copiar e migrar',exact=True).click();other.get_by_role('heading',name='Armazenamento migrado').wait_for();assert calls==[{'folder':'Z:/Equipe','confirm':True}];other.close()
    external=new_setup(external=True);external.get_by_role('heading',name='Bem-vindo ao Orbis').wait_for();external.get_by_text('Pular tour',exact=True).click();assert external.evaluate("localStorage.getItem('orbis_storage_setup_v1:'+'a'.repeat(64))")=='chosen';external.close()
    native=new_setup(mobile=True);native.get_by_role('heading',name='Bem-vindo ao Orbis').wait_for();assert not native.get_by_role('heading',name='Onde deseja salvar seus dados?').count();native.get_by_text('Pular tour',exact=True).click();native.close()
@@ -136,7 +139,7 @@ with tempfile.TemporaryDirectory(dir=out) as tmp:
     else:
      writes.append(route.request.post_data_json);route.fulfill(json={'path':'Z:/Equipe/OrbisData','files':3,'bytes':1000,'restartRequired':True})
    p.route('**/orbis/storage',storage);p.route('**/orbis/storage/select',lambda route:route.fulfill(json={'folder':'Z:/Equipe'}))
-   p.locator('#settings').click();p.get_by_text('Configurar armazenamento central',exact=True).click();p.get_by_role('heading',name='Armazenamento central / NAS').wait_for()
+   p.locator('#settings').click();settings_topic(p,'workspace');p.get_by_text('Configurar armazenamento central',exact=True).click();p.get_by_role('heading',name='Armazenamento central / NAS').wait_for()
    p.get_by_text('Escolher pasta…',exact=True).click();p.wait_for_timeout(150);assert p.get_by_label('Pasta central existente').input_value()=='Z:/Equipe'
    p.get_by_text('Copiar e migrar',exact=True).click();assert not writes
    p.locator('.backup-consent input').check();p.get_by_text('Copiar e migrar',exact=True).click();p.get_by_role('heading',name='Armazenamento migrado').wait_for();assert writes==[{'folder':'Z:/Equipe','confirm':True}]

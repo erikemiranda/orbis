@@ -1,0 +1,101 @@
+package com.orbisdesk.workspace;
+import android.app.*;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.view.*;
+import android.widget.*;
+import android.text.InputFilter;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import org.json.*;
+
+/** Offline-first private workspace; never accesses a remote project. */
+final class PersonalWorkspace {
+ private final MainActivity host;private final Runnable join,openPaired,checkUpdate;
+ private final ScrollView root;private final LinearLayout panel;
+ private PersonalModel model;private String selected="",section="notes";
+ private static final int BG=MainActivity.BLACK,TEXT=MainActivity.WHITE,MUTED=MainActivity.MUTED,ACCENT=MainActivity.ACCENT,CARD=0xff2d3339;
+ PersonalWorkspace(MainActivity a,Runnable join,Runnable openPaired,Runnable checkUpdate){
+  host=a;this.join=join;this.openPaired=openPaired;this.checkUpdate=checkUpdate;
+  root=new ScrollView(a);root.setFillViewport(true);root.setBackgroundColor(BG);panel=new LinearLayout(a);panel.setOrientation(LinearLayout.VERTICAL);panel.setPadding(dp(20),dp(18),dp(20),dp(22));ScrollView.LayoutParams lp=new ScrollView.LayoutParams(-1,-2);lp.gravity=Gravity.CENTER_HORIZONTAL;root.addView(panel,lp);root.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{int width=Math.min(r-l,dp(760));if(width>0&&panel.getLayoutParams().width!=width){android.view.ViewGroup.LayoutParams next=panel.getLayoutParams();next.width=width;panel.setLayoutParams(next);}});reload();
+ }
+ View view(){return root;}
+ private int dp(int n){return (int)(n*host.getResources().getDisplayMetrics().density+.5f);}
+ private TextView text(String value,int sp,int color,boolean bold){TextView t=new TextView(host);t.setText(value);t.setTextSize(sp);t.setTextColor(color);t.setTypeface(Typeface.create("sans-serif",bold?Typeface.BOLD:Typeface.NORMAL));t.setPadding(0,dp(4),0,dp(4));return t;}
+ private void head(String kicker,String title,String desc){panel.addView(text(kicker,11,ACCENT,true));panel.addView(text(title,29,TEXT,true));panel.addView(text(desc,14,MUTED,false));space(panel,12);}
+ private void space(LinearLayout p,int n){View v=new View(host);p.addView(v,new LinearLayout.LayoutParams(1,dp(n)));}
+ private GradientDrawable bg(int color){GradientDrawable b=new GradientDrawable();b.setColor(color);b.setCornerRadius(dp(8));return b;}
+ private LinearLayout card(LinearLayout parent){LinearLayout v=new LinearLayout(host);v.setOrientation(LinearLayout.VERTICAL);v.setPadding(dp(14),dp(12),dp(14),dp(12));v.setBackground(bg(CARD));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(8);parent.addView(v,lp);return v;}
+ private Button action(LinearLayout p,String label,Runnable r,boolean primary){Button b=new Button(host);b.setAllCaps(false);b.setText(label);b.setTextColor(primary?BG:TEXT);b.setBackground(bg(primary?ACCENT:0xff3a4149));b.setPadding(dp(10),dp(8),dp(10),dp(8));b.setMinHeight(dp(46));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(5);lp.bottomMargin=dp(3);p.addView(b,lp);b.setOnClickListener(v->r.run());return b;}
+ private EditText edit(LinearLayout p,String label,String value,int limit,boolean multi){p.addView(text(label,13,MUTED,false));EditText e=new EditText(host);e.setText(value);e.setTextColor(TEXT);e.setHintTextColor(MUTED);e.setSingleLine(!multi);e.setFilters(new InputFilter[]{new InputFilter.LengthFilter(limit)});if(multi){e.setMinLines(4);e.setGravity(Gravity.TOP);}p.addView(e,new LinearLayout.LayoutParams(-1,-2));return e;}
+ private LinearLayout form(){LinearLayout p=new LinearLayout(host);p.setOrientation(LinearLayout.VERTICAL);p.setPadding(dp(18),dp(12),dp(18),dp(12));return p;}
+ private ScrollView scroll(LinearLayout p){ScrollView s=new ScrollView(host);s.addView(p);return s;}
+ private void notice(String msg){Toast.makeText(host,msg,Toast.LENGTH_LONG).show();}
+ private void reload(){try{model=PersonalStore.load(host);render();}catch(Exception e){panel.removeAllViews();head("ORBIS / PROTEÇÃO","Dados pessoais indisponíveis","Não foi possível abrir os dados locais. Nada será substituído ou apagado.");action(panel,"Tentar novamente",this::reload,true);action(panel,"Checar atualização",checkUpdate,false);}}
+ private interface Change {void run()throws Exception;}
+ private boolean save(Change change){try{change.run();PersonalStore.save(host,model);return true;}catch(Exception e){notice(e instanceof IllegalArgumentException?e.getMessage():"Não foi possível salvar. Os dados anteriores foram preservados.");reload();return false;}}
+ private void render(){
+  panel.removeAllViews();if(model==null)return;
+  if(!model.configured()){profileForm(panel,true);return;}
+  if(!selected.isEmpty()&&model.project(selected)!=null){projectPage();return;}
+  JSONObject me=model.profile();String name=me.optString("name");head("ORBIS / SEU ESPAÇO","Olá, "+name,"Seu perfil e seus projetos locais são independentes de qualquer computador.");
+  LinearLayout profile=card(panel);addPhoto(profile,me.optString("avatarImage"),60);profile.addView(text((me.optString("avatarImage").isEmpty()?mark(me)+"  ":"")+name,20,TEXT,true));String sub=me.optString("position")+(me.optString("company").isEmpty()?"":" · "+me.optString("company"));if(!sub.trim().isEmpty())profile.addView(text(sub,13,MUTED,false));action(profile,"Editar meu perfil",()->{panel.removeAllViews();profileForm(panel,false);},false);
+  panel.addView(text("MEUS ESPAÇOS LOCAIS",12,ACCENT,true));for(int i=0;i<model.projects().length();i++){JSONObject p=model.projects().optJSONObject(i);if(p==null)continue;LinearLayout c=card(panel);c.addView(text(p.optString("name"),19,TEXT,true));c.addView(text(p.optJSONArray("notes").length()+" notas · "+p.optJSONArray("tasks").length()+" tarefas · "+p.optJSONArray("events").length()+" eventos",13,MUTED,false));action(c,"Abrir espaço",()->{selected=p.optString("id");section="notes";render();},false);}
+  if(model.projects().length()==0)panel.addView(text("Ainda não há projetos. Crie seu primeiro espaço, mesmo sem rede.",14,MUTED,false));
+  action(panel,"+ Criar espaço local",this::newProject,true);
+  space(panel,15);panel.addView(text("PROJETOS COMPARTILHADOS",12,ACCENT,true));panel.addView(text("O convite concede acesso ao projeto de outra pessoa. Seu perfil viaja com você, mediante confirmação.",14,MUTED,false));
+  action(panel,"Entrar em projeto por código ou QR",join,false);
+  if(Secrets.pairing(host)!=null)action(panel,"Abrir projeto conectado",openPaired,false);
+  space(panel,10);action(panel,"Navegador rápido",()->host.openQuickBrowser(""),false);action(panel,"Checar atualização",checkUpdate,false);panel.addView(text("Orbis "+Updates.VERSION+" · Modo pessoal local\nCriado por Erike Miranda",11,MUTED,false));
+ }
+ private void addPhoto(LinearLayout parent,String image,int size){android.graphics.Bitmap b=AvatarThumbnail.decode(image);if(b!=null){ImageView v=new ImageView(host);v.setImageBitmap(b);v.setScaleType(ImageView.ScaleType.FIT_CENTER);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(size),dp(size));lp.gravity=Gravity.CENTER_HORIZONTAL;parent.addView(v,lp);}}
+ private String mark(JSONObject p){String a=p.optString("avatar","initials");for(int i=0;i<PersonalModel.AVATARS.length;i++)if(PersonalModel.AVATARS[i].equals(a)&&i>0)return PersonalModel.MARKS[i];String n=p.optString("name","?");return n.isEmpty()?"?":new String(Character.toChars(n.codePointAt(0))).toUpperCase(java.util.Locale.ROOT);}
+ private void profileForm(LinearLayout p,boolean first){
+  if(first){ImageView logo=new ImageView(host);logo.setImageResource(R.drawable.ic_orbis);logo.setContentDescription("Orbis");logo.setScaleType(ImageView.ScaleType.FIT_CENTER);LinearLayout.LayoutParams markLp=new LinearLayout.LayoutParams(dp(68),dp(68));markLp.gravity=Gravity.CENTER_HORIZONTAL;p.addView(logo,markLp);space(p,12);}
+  head("ORBIS / IDENTIDADE",first?"Crie seu perfil.":"Meu perfil.","Seu nome, avatar, cargo e empresa ficam neste aparelho. Você pode usá-los para se apresentar em projetos compartilhados.");
+  JSONObject old=model.profile();EditText name=edit(p,"Seu nome",old.optString("name"),80,false),position=edit(p,"Cargo (opcional)",old.optString("position"),120,false),company=edit(p,"Empresa (opcional)",old.optString("company"),160,false);
+  p.addView(text("AVATAR",12,ACCENT,true));final String[] chosen={old.optString("avatar","initials")};final String[] chosenPhoto={old.optString("avatarImage","")};ImageView photoPreview=new ImageView(host);photoPreview.setScaleType(ImageView.ScaleType.FIT_CENTER);LinearLayout.LayoutParams photoLp=new LinearLayout.LayoutParams(dp(76),dp(76));photoLp.gravity=Gravity.CENTER_HORIZONTAL;p.addView(photoPreview,photoLp);Runnable showPhoto=()->{android.graphics.Bitmap b=AvatarThumbnail.decode(chosenPhoto[0]);photoPreview.setImageBitmap(b);photoPreview.setVisibility(b==null?View.GONE:View.VISIBLE);};showPhoto.run();action(p,"Escolher foto do dispositivo (até 20 MB)",()->host.pickPersonalAvatar(img->{chosenPhoto[0]=img;showPhoto.run();}),false);action(p,"Remover foto",()->{chosenPhoto[0]="";showPhoto.run();},false);final Button[] cells=new Button[PersonalModel.AVATARS.length];for(int i=0;i<cells.length;i+=4){LinearLayout row=new LinearLayout(host);row.setOrientation(LinearLayout.HORIZONTAL);p.addView(row,new LinearLayout.LayoutParams(-1,-2));for(int j=i;j<Math.min(cells.length,i+4);j++){final int idx=j;Button b=new Button(host);cells[j]=b;b.setText(PersonalModel.MARKS[j]);b.setTextSize(22);b.setContentDescription("Avatar "+PersonalModel.AVATARS[j]);b.setTextColor(TEXT);b.setBackground(bg(chosen[0].equals(PersonalModel.AVATARS[j])?0xff44796c:CARD));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(52),1);lp.setMargins(dp(3),dp(3),dp(3),dp(3));row.addView(b,lp);b.setOnClickListener(v->{chosenPhoto[0]="";showPhoto.run();chosen[0]=PersonalModel.AVATARS[idx];for(int k=0;k<cells.length;k++){if(cells[k]!=null){cells[k].setBackground(bg(k==idx?0xff44796c:CARD));cells[k].setSelected(k==idx);}}});}}
+  space(p,14);p.addView(text("Cargo e empresa são de apresentação; as permissões de cada projeto são definidas pelo responsável.",12,MUTED,false));action(p,first?"Criar meu perfil":"Salvar perfil",()->{
+   if(save(()->{model.setProfile(name.getText().toString(),position.getText().toString(),company.getText().toString(),chosen[0],chosenPhoto[0]);if(first&&model.projects().length()==0)model.addProject("Pessoal","personal");})){((android.view.inputmethod.InputMethodManager)host.getSystemService(android.content.Context.INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(name.getWindowToken(),0);render();}
+  },true);if(!first)action(p,"Voltar",this::render,false);
+ }
+ private void newProject(){LinearLayout p=form();EditText name=edit(p,"Nome do espaço","",180,false);Spinner kind=new Spinner(host);kind.setAdapter(new ArrayAdapter<String>(host,android.R.layout.simple_spinner_dropdown_item,new String[]{"Projeto","Pessoal","Trabalho"}));p.addView(kind);AlertDialog d=new AlertDialog.Builder(host).setTitle("Novo espaço local").setView(scroll(p)).setNegativeButton("Cancelar",null).setPositiveButton("Criar",null).create();d.setOnShowListener(v->d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(w->{if(save(()->{JSONObject project=model.addProject(name.getText().toString(),new String[]{"project","personal","work"}[kind.getSelectedItemPosition()]);selected=project.optString("id");section="notes";})){d.dismiss();render();}}));d.show();}
+ private void projectPage(){
+  JSONObject p=model.project(selected);head("ORBIS / LOCAL",p.optString("name"),"Dados neste dispositivo. Este espaço não foi compartilhado nem sincronizado.");
+  action(panel,"← Meus espaços",()->{selected="";render();},false);
+  LinearLayout tabs=new LinearLayout(host);tabs.setOrientation(LinearLayout.HORIZONTAL);panel.addView(tabs,new LinearLayout.LayoutParams(-1,-2));String[] kinds={"notes","tasks","events"};String[] labels={"Notas","Tarefas","Agenda"};
+  for(int i=0;i<kinds.length;i++){String k=kinds[i];Button b=new Button(host);b.setText(labels[i]);b.setAllCaps(false);b.setTextColor(section.equals(k)?BG:TEXT);b.setBackground(bg(section.equals(k)?ACCENT:CARD));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(48),1);lp.setMargins(dp(3),dp(4),dp(3),dp(4));tabs.addView(b,lp);b.setOnClickListener(v->{section=k;render();});}
+  action(panel,"+ "+(section.equals("notes")?"Nova nota":section.equals("tasks")?"Nova tarefa":"Novo evento"),()->itemForm(null),true);
+  JSONArray a=model.rows(selected,section);if(a.length()==0)panel.addView(text("Nada por aqui ainda.",14,MUTED,false));
+  if(section.equals("events"))calendar(a);
+  else if(section.equals("tasks")){for(String state:new String[]{"todo","doing","done"}){panel.addView(text(statusName(state),13,ACCENT,true));for(int i=0;i<a.length();i++){JSONObject item=a.optJSONObject(i);if(item!=null&&state.equals(item.optString("status")))itemRow(item);}}}
+  else for(int i=0;i<a.length();i++){JSONObject item=a.optJSONObject(i);if(item!=null)itemRow(item);}
+ }
+ private String statusName(String s){return "done".equals(s)?"Concluída":"doing".equals(s)?"Em andamento":"A fazer";}
+ private void itemRow(JSONObject item){LinearLayout c=card(panel);c.addView(text(item.optString("title"),18,TEXT,true));String detail=item.optString("detail");if(detail.length()>160)detail=detail.substring(0,160)+"…";if(!detail.isEmpty())c.addView(text(detail,14,MUTED,false));if(!item.optString("date").isEmpty())c.addView(text(item.optString("date"),12,ACCENT,false));action(c,"Abrir / editar",()->itemForm(item),false);}
+ private void calendar(JSONArray a){
+  LocalDate first=LocalDate.now().withDayOfMonth(1);panel.addView(text(first.format(DateTimeFormatter.ofPattern("MMMM yyyy",new java.util.Locale("pt","BR"))),17,TEXT,true));
+  int offset=first.getDayOfWeek().getValue()%7,days=first.lengthOfMonth();LinearLayout week=new LinearLayout(host);panel.addView(week);for(String n:new String[]{"D","S","T","Q","Q","S","S"}){TextView t=text(n,12,MUTED,false);t.setGravity(Gravity.CENTER);week.addView(t,new LinearLayout.LayoutParams(0,dp(28),1));}
+  for(int ix=0;ix<offset+days;ix+=7){LinearLayout row=new LinearLayout(host);panel.addView(row);for(int j=0;j<7;j++){int day=ix+j-offset+1;String s="";int color=MUTED;if(day>0&&day<=days){LocalDate date=first.withDayOfMonth(day);s=""+day;for(int k=0;k<a.length();k++)if(date.toString().equals(a.optJSONObject(k).optString("date"))){s+="•";break;}if(date.equals(LocalDate.now()))color=ACCENT;}TextView t=text(s,13,color,color==ACCENT);t.setGravity(Gravity.CENTER);row.addView(t,new LinearLayout.LayoutParams(0,dp(34),1));}}
+  java.util.List<JSONObject> list=new java.util.ArrayList<>();for(int i=0;i<a.length();i++)if(a.optJSONObject(i)!=null)list.add(a.optJSONObject(i));list.sort(java.util.Comparator.comparing(x->x.optString("date")));for(JSONObject item:list)itemRow(item);
+ }
+ private void noteForm(JSONObject old){
+  final String project=selected;
+  final String[] id={old==null?null:old.optString("id")};
+  if(old==null&&!save(()->{id[0]=model.saveItem(project,"notes",null,"Nova nota","","","todo").optString("id");}))return;
+  JSONObject current=model.item(project,"notes",id[0]);LinearLayout p=form();EditText title=edit(p,"Título",current.optString("title"),240,false);EditText detail=edit(p,"Texto",current.optString("detail"),262144,true);TextView status=text("✓ Salvo automaticamente neste aparelho",12,ACCENT,false);p.addView(status);
+  final boolean[] safe={true};
+  Runnable persist=()->{
+   try{String name=title.getText().toString();if(name.trim().isEmpty())name="Sem título";model.saveItem(project,"notes",id[0],name,detail.getText().toString(),"","todo");PersonalStore.save(host,model);safe[0]=true;status.setText("✓ Salvo automaticamente neste aparelho");}
+   catch(Exception e){safe[0]=false;status.setText("⚠ Não foi possível salvar. Mantenha esta nota aberta e tente novamente.");}
+  };
+  android.text.TextWatcher watcher=new android.text.TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int count,int after){}public void onTextChanged(CharSequence s,int st,int before,int count){persist.run();}public void afterTextChanged(android.text.Editable e){}};
+  title.addTextChangedListener(watcher);detail.addTextChangedListener(watcher);
+  AlertDialog d=new AlertDialog.Builder(host).setTitle("Nota pessoal").setView(scroll(p)).setCancelable(false).setNeutralButton("Excluir",null).setPositiveButton("Fechar",null).create();
+  d.setOnShowListener(v->{title.requestFocus();title.setSelection(title.length());d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(w->{persist.run();if(safe[0]){d.dismiss();render();}});d.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(w->new AlertDialog.Builder(host).setTitle("Excluir esta nota?").setNegativeButton("Cancelar",null).setPositiveButton("Excluir",(x,y)->{if(save(()->model.remove(project,"notes",id[0]))){d.dismiss();render();}}).show());});d.show();
+ }
+ private void itemForm(JSONObject old){if("notes".equals(section)){noteForm(old);return;}String kind=section,id=old==null?null:old.optString("id");LinearLayout p=form();EditText title=edit(p,"Título",old==null?"":old.optString("title"),240,false);EditText detail=edit(p,kind.equals("notes")?"Texto":"Descrição",old==null?"":old.optString("detail"),kind.equals("notes")?262144:65536,true);String[] date={old==null?"":old.optString("date")};if(kind.equals("events")&&date[0].isEmpty())date[0]=LocalDate.now().toString();if(!kind.equals("notes")){Button set=action(p,date[0].isEmpty()?"Definir data":date[0],()->{},false);set.setOnClickListener(v->{LocalDate dt=date[0].isEmpty()?LocalDate.now():LocalDate.parse(date[0]);new DatePickerDialog(host,(view,y,m,d)->{date[0]=LocalDate.of(y,m+1,d).toString();set.setText(date[0]);},dt.getYear(),dt.getMonthValue()-1,dt.getDayOfMonth()).show();});if(kind.equals("tasks"))action(p,"Limpar data",()->{date[0]="";set.setText("Definir data");},false);}
+  Spinner state=new Spinner(host);state.setAdapter(new ArrayAdapter<String>(host,android.R.layout.simple_spinner_dropdown_item,new String[]{"A fazer","Em andamento","Concluída"}));String[] statuses={"todo","doing","done"};if(kind.equals("tasks")){p.addView(text("Status",13,MUTED,false));p.addView(state);if(old!=null)state.setSelection(java.util.Arrays.asList(statuses).indexOf(old.optString("status")));}
+  AlertDialog.Builder builder=new AlertDialog.Builder(host).setTitle(old==null?"Novo registro":"Editar registro").setView(scroll(p)).setNegativeButton("Cancelar",null).setPositiveButton("Salvar",null);if(old!=null)builder.setNeutralButton("Excluir",null);AlertDialog d=builder.create();d.setOnShowListener(v->{title.requestFocus();d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(w->{if(save(()->model.saveItem(selected,kind,id,title.getText().toString(),detail.getText().toString(),date[0],statuses[Math.max(0,state.getSelectedItemPosition())]))){d.dismiss();render();}});if(old!=null)d.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(w->new AlertDialog.Builder(host).setTitle("Excluir registro local?").setMessage("Somente este registro será excluído.").setNegativeButton("Cancelar",null).setPositiveButton("Excluir",(x,y)->{if(save(()->model.remove(selected,kind,id))){d.dismiss();render();}}).show());});d.show();
+ }
+}

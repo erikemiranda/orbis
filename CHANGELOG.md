@@ -1,5 +1,26 @@
 # Orbis — Changelog
 
+## 2.0.0-preview.7 — Windows
+- Foco automático no título ao criar tarefa; painéis de chat, referências, notas e grafo aproveitam a altura disponível.
+- Arraste por toda a área do botão. Kanban responsivo quebra colunas em novas linhas, com repintura ao redimensionar.
+- Notas com salvamento automático, rascunho local criptografado e verificação atômica contra alterações concorrentes.
+- Instâncias em janelas independentes e layouts nomeados com restauração de ferramentas, proporções e salas autorizadas.
+- Configurações com menu lateral, crédito a Erike Miranda, transições curtas respeitando movimento reduzido.
+- Arquivos em lista/grade, miniaturas verificadas, leitor PDF interno (páginas, zoom, ajuste à largura e busca textual; sem OCR ou edição).
+- Navegador rápido HTTPS em janela WebView2 separada, sem sessão/arquivos do workspace; requer runtime WebView2 do Windows.
+- Galeria de 30 temas nativos, fontes e tamanho de texto aplicados e salvos imediatamente; avatar JPEG local 128×128 a partir de imagem de até 20 MiB; identidade da empresa substitui marca no canto superior esquerdo; autoria registrada em novos arquivos pelo servidor.
+
+## Android 1.1.6
+- Interface conectada com autosave, layout responsivo, leitor PDF, lista/grade, categorias e layouts nomeados. Navegador rápido isolado exige Android 9+.
+- Criação independente de perfil e espaços pessoais (notas, tarefas, agenda), foto otimizada e entrada voluntária em projeto; monitor de três salas de chat no workspace conectado.
+- Testes de regressão com dados fictícios; Android físico e renderização Windows WinRT/WebView2 exigem confirmação no dispositivo.
+
+
+## Android 1.1.5 (prévia)
+- Perfil independente criado antes do convite, com avatar, nome, cargo e empresa.
+- Espaços pessoais locais criptografados com notas, tarefas e agenda, sem conexão obrigatória; retorno ao espaço pessoal preserva o projeto conectado.
+- Envio opt-in dos dados de apresentação após validação do convite; sem alteração das permissões. Os demais módulos conectados e widgets remotos permanecem disponíveis após pareamento.
+
 ## 1.1.2
 - Pareamento local com novas tentativas em caso de falha de conexão e recuperação orientada, sem expor códigos antigos.
 - Aviso explícito quando outro servidor está em execução; abertura carrega um documento novo e mostra a versão do servidor no topo.

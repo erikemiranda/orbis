@@ -5,7 +5,7 @@ from urllib.request import Request,urlopen
 from urllib.error import HTTPError
 from hashlib import sha256
 from PIL import Image
-import os,json,secrets,socket,subprocess,tempfile,time,uuid,io
+import os,json,secrets,socket,subprocess,tempfile,time,uuid,io,base64
 ROOT=Path(__file__).resolve().parents[1]
 with tempfile.TemporaryDirectory() as tmp:
  d=Path(tmp);data=d/'data';data.mkdir();cfg=d/'config.php';owner=secrets.token_urlsafe(32)
@@ -28,7 +28,7 @@ with tempfile.TemporaryDirectory() as tmp:
  def invite(sid,role,name):return ok('space_token',body={'spaceId':sid,'role':role,'label':name})
  def mutate(sid,token,entity,item,op='upsert'):return call('mutate',sid,{'entity':entity,'op':op,'item':item},token)
  def upload(sid,token,name,raw,cid='general',mime='text/plain'):
-  body={'filename':name,'mime':mime,'bytes':len(raw),'chunkSize':len(raw),'totalChunks':1,'sha256':sha256(raw).hexdigest(),'channelId':cid}
+  body={'filename':name,'mime':mime,'bytes':len(raw),'chunkSize':len(raw),'totalChunks':1,'sha256':sha256(raw).hexdigest(),'channelId':cid,'uploadedByName':'Nome forjado','uploadedBy':'fake'}
   u=ok('upload_start',sid,body,token)['uploadId']
   ok(f'upload_chunk&uploadId={u}&index=0',sid,raw,token,headers={'Content-Type':'application/octet-stream','X-Content-SHA256':sha256(raw).hexdigest()})
   return ok('upload_finish',sid,{'uploadId':u},token)['file']
@@ -40,6 +40,13 @@ with tempfile.TemporaryDirectory() as tmp:
   a=invite(sid,'write','A');b=invite(sid,'write','B');c=invite(sid,'read','C');foreign=invite(other,'write','Fora')
   pa=ok('profile_update',body={'name':'Aline','avatar':'leaf','position':'Designer','company':'Empresa','role':'owner'},token=a['token'])['profile']
   check(pa['position']=='Designer' and pa['company']=='Empresa' and ok('session',token=a['token'])['role']=='write','profile fields do not grant authority')
+  avatar=io.BytesIO();Image.new('RGB',(128,128),(30,80,140)).save(avatar,format='JPEG',quality=85);photo=base64.b64encode(avatar.getvalue()).decode('ascii')
+  pa=ok('profile_update',body={'name':'Aline','avatar':'leaf','avatarImage':photo},token=a['token'])['profile'];check(pa['avatarImage']==photo,'bounded sanitized JPEG avatar accepted')
+  roster=ok('team_members',sid,token=b['token'])['members'];check(next(x for x in roster if x['id']==a['id'])['avatarImage']==photo,'authorized team sees avatar')
+  check(call('team_members',sid,token=foreign['token'])[0]==403,'avatar roster is scoped')
+  bad=io.BytesIO();Image.new('RGB',(256,128)).save(bad,format='JPEG');check(call('profile_update',body={'name':'Aline','avatar':'leaf','avatarImage':base64.b64encode(bad.getvalue()).decode('ascii')},token=a['token'])[0]==400,'reject oversized or nonsquare avatar')
+  check(call('profile_update',body={'name':'Aline','avatar':'leaf','avatarImage':'PHN2Zz4='},token=a['token'])[0]==400,'reject non-JPEG content')
+
   general={'id':'general','title':'Geral','memberIds':[],'restricted':False};room1=uuid.uuid4().hex;room2=uuid.uuid4().hex
   rooms=[general,{'id':room1,'title':'Criativo','memberIds':[a['id'],c['id']],'restricted':True},{'id':room2,'title':'Marketing','memberIds':[b['id']],'restricted':True}]
   check(call('chat_channels',sid,{'channels':rooms},a['token'])[0]==403,'member cannot create channels')
@@ -48,8 +55,12 @@ with tempfile.TemporaryDirectory() as tmp:
   check([r['id'] for r in ok('state',sid,token=a['token'])['chatChannels']]==['general',room1],'A only assigned chat')
   check([r['id'] for r in ok('state',sid,token=b['token'])['chatChannels']]==['general',room2],'B only assigned chat')
   file=upload(sid,a['token'],'segredo.txt',b'arquivo privado',room1)
+  check(file['uploadedBy']==a['id'] and file['uploadedByName']=='Aline' and file['uploadedByAvatar']=='leaf','immutable server uploader snapshot rejects spoofed actor')
   st,m=mutate(sid,a['token'],'message',{'text':'Confidencial','channelId':room1,'fileIds':[file['id']]})
   check(st==200 and m['item']['channelId']==room1 and m['item']['authorName']=='Aline','private attachment and message')
+  changed=ok('profile_update',body={'name':'Aline nome novo','avatar':'moon'},token=a['token'])['profile'];check(changed['avatarImage']==photo,'older clients preserve custom avatar unless explicitly cleared')
+  historic=next(x for x in ok('state',sid,token=a['token'])['files'] if x['id']==file['id'])
+  check(historic['uploadedByName']=='Aline' and historic['uploadedByAvatar']=='leaf','historic file author remains stable after profile edit')
   check(not ok('state',sid,token=b['token'])['messages'] and not ok('state',sid,token=b['token'])['files'],'private content excluded from state')
   check(ok('download&id='+file['id'],sid,token=c['token'],raw=True)==b'arquivo privado','read member allowed file bytes')
   check(call('download&id='+file['id'],sid,token=b['token'],raw=True)[0]==403,'unassigned cannot download guessed id')

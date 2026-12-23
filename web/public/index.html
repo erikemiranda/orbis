@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="dark"><meta name="robots" content="noindex,nofollow,noarchive"><meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob:; media-src blob:; connect-src 'self'; font-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'; worker-src 'self' blob:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; media-src blob:; connect-src 'self'; font-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'; worker-src 'self' blob:">
 <title>Orbis · Seu espaço de trabalho</title>
-<link rel="stylesheet" href="style.css?v=1.1.2"><link rel="icon" type="image/svg+xml" href="monogram.svg">
-<script src="sha256.js" defer></script><script src="qrcode.js" defer></script><script src="app.js?v=1.1.2" defer></script>
+<link rel="stylesheet" href="style.css?v=ui-refinements-20261223-final"><link rel="icon" type="image/svg+xml" href="monogram.svg">
+<script src="sha256.js" defer></script><script src="qrcode.js" defer></script><script src="app.js?v=ui-refinements-20261223-final" defer></script>
 </head><body>
 <section id="gate" class="gate">
 <div class="gate-card">
@@ -17,15 +17,14 @@
 </div></section>
 <div id="app" hidden>
 <aside class="sidebar" id="sidebar">
-<div class="wordmark"><img src="monogram.svg" alt=""><div><strong>Orbis</strong><span>WORKSPACE / LOCAL</span></div></div>
-<div id="workspace-brand-sidebar" class="workspace-brand sidebar-brand" hidden></div>
+<div class="wordmark" id="workspace-brand-sidebar"><img id="workspace-brand-logo" src="monogram.svg" alt=""><div><strong id="workspace-brand-name">Orbis</strong><span>WORKSPACE / LOCAL</span></div></div>
 <div class="section-label">ESPAÇOS DE TRABALHO</div><div class="space-row"><select id="spaces" aria-label="Espaço de trabalho"></select><button id="new-space" class="icon" title="Criar espaço" aria-label="Criar espaço">＋</button></div>
 <div class="section-label">ORGANIZAÇÃO</div>
 <nav id="nav" aria-label="Ferramentas"></nav>
 <div class="sidebar-bottom"><button id="my-profile" class="my-profile" aria-label="Editar meu perfil"></button><button id="storage-mini" class="storage-mini"></button><div class="sidebar-footer"><button id="settings" class="subtle">Configurações <span>⚙</span></button><button id="logout" class="subtle">Sair <span>↗</span></button></div></div>
 </aside>
 <main>
-<header class="topbar"><button id="menu" class="icon mobile-only" aria-label="Abrir navegação">☰</button><div id="workspace-brand-header" class="workspace-brand header-brand" hidden></div><div class="crumb"><span id="crumb-space"></span><span>/</span><strong id="crumb-view"></strong></div><div class="top-spacer"></div><span id="sync" class="sync" role="status"><i></i> Sincronizando</span><button id="desktop-version" class="version-status" hidden title="Atualizações do Windows"></button><button id="dock-reset" class="icon" title="Voltar para um painel" aria-label="Voltar para um painel" hidden>▣</button><button id="refresh" class="icon" aria-label="Atualizar" title="Atualizar">↻</button></header>
+<header class="topbar"><button id="menu" class="icon mobile-only" aria-label="Abrir navegação">☰</button><div class="crumb"><span id="crumb-space"></span><span>/</span><strong id="crumb-view"></strong></div><div class="top-spacer"></div><span id="sync" class="sync" role="status"><i></i> Sincronizando</span><button id="desktop-version" class="version-status" hidden title="Atualizações do Windows"></button><button id="layout-presets" class="icon layout-preset-top" title="Perfis de tela" aria-label="Perfis de tela">▦</button><button id="dock-reset" class="icon" title="Voltar para um painel" aria-label="Voltar para um painel" hidden>▣</button><button id="refresh" class="icon" aria-label="Atualizar" title="Atualizar">↻</button></header>
 <div id="warning" class="warning" hidden></div>
 <section id="page" class="page" aria-live="off"></section>
 </main>

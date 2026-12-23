@@ -1,6 +1,9 @@
 import os, tempfile, subprocess, hashlib, secrets, shutil, time, json, urllib.request, socket
 from pathlib import Path
 from playwright.sync_api import sync_playwright
+def settings_topic(page,key):
+ if page.locator('.settings-compact').is_visible():page.locator('.settings-compact').select_option(key)
+ else:page.locator('#settings-tab-'+key).click()
 root=Path(__file__).resolve().parents[2]
 php=os.environ.get('ORBIS_PHP') or shutil.which('php') or 'php'
 lib=os.environ.get('ORBIS_PHP_LIB',os.environ.get('LD_LIBRARY_PATH',''))
@@ -39,6 +42,7 @@ with tempfile.TemporaryDirectory(dir=out) as tmp:
    page.add_init_script("localStorage.setItem(\'orbis_intro_tour_v1\',\'done\')");page.route('**/orbis/update/status**',lambda r:r.fulfill(json={'status':'current','currentVersion':'1.1.1','currentVersionCode':10101}));page.goto(url);page.locator('#app').wait_for(state='visible');page.get_by_text('Seu espaço de trabalho.',exact=True).wait_for()
    page.get_by_text('Atualizado',exact=True).wait_for(timeout=10000)
    page.locator('#settings').click()
+   settings_topic(page,'sync')
    page.get_by_text('Gerar código de pareamento',exact=True).click()
    page.get_by_role('heading',name='Parear com o celular').wait_for(timeout=5000)
    assert page.locator('.pairing-code').input_value()=='orbis1|https://192.168.1.44:8765|'+'a'*64+'|'+token

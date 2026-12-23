@@ -2,6 +2,9 @@
 import os, tempfile, subprocess, hashlib, secrets, shutil, time, json, urllib.request, socket
 from pathlib import Path
 from playwright.sync_api import sync_playwright
+def settings_topic(page,key):
+ if page.locator('.settings-compact').is_visible():page.locator('.settings-compact').select_option(key)
+ else:page.locator('#settings-tab-'+key).click()
 root=Path(__file__).resolve().parents[2]
 php=os.environ.get('ORBIS_PHP') or shutil.which('php') or 'php'
 lib=os.environ.get('ORBIS_PHP_LIB',os.environ.get('LD_LIBRARY_PATH',''))
@@ -40,10 +43,10 @@ with tempfile.TemporaryDirectory(dir=out) as tmp:
    assert len(snapshot['notes'])==1 and snapshot['notes'][0]['title']=='Fixture note' and snapshot['notes'][0]['body'].endswith('[Prévia abreviada]')
    assert len(json.dumps(snapshot).encode())<900000 and token not in json.dumps(snapshot) and 'DO NOT CACHE' not in json.dumps(snapshot)
    print('PASS authenticated bounded native snapshot, active scope, no chat/files/token/deleted records')
-   mobile.locator('#menu').click();mobile.locator('#settings').click();mobile.get_by_text('Personalizar aparência',exact=True).click()
+   mobile.locator('#menu').click();mobile.locator('#settings').click();settings_topic(mobile,'appearance')
    mobile.get_by_label('Tema',exact=True).select_option('sepia');mobile.get_by_label('Fonte',exact=True).select_option('sans');mobile.get_by_label('Tamanho do texto',exact=True).select_option('large')
    assert mobile.locator('html').get_attribute('data-theme')=='sepia' and 'system-ui' in mobile.locator('body').evaluate('(e)=>getComputedStyle(e).fontFamily')
-   mobile.get_by_text('Aplicar',exact=True).click();mobile.reload();mobile.locator('#app').wait_for(state='visible')
+   mobile.locator('#dialog-close').click();mobile.reload();mobile.locator('#app').wait_for(state='visible')
    assert mobile.locator('html').get_attribute('data-theme')=='sepia' and mobile.locator('html').get_attribute('data-size')=='large'
    mobile.close()
    page=b.new_page(viewport={'width':1440,'height':900})
@@ -59,7 +62,7 @@ with tempfile.TemporaryDirectory(dir=out) as tmp:
    assert page.locator('#page option[value=online]').evaluate('(n)=>n.disabled'),page.locator('#page option[value=online]').evaluate('(n)=>n.outerHTML')
    assert not page.locator('#page option[value=local]').evaluate('(n)=>n.disabled')
    local_fail[0]=3
-   page.locator('#settings').click();page.get_by_text('Gerar código de pareamento',exact=True).click()
+   page.locator('#settings').click();settings_topic(page,'sync');page.get_by_text('Gerar código de pareamento',exact=True).click()
    page.get_by_text('O servidor local não respondeu.',exact=False).wait_for()
    local_fail[0]=1
    page.get_by_text('Tentar novamente',exact=True).click()
@@ -67,19 +70,19 @@ with tempfile.TemporaryDirectory(dir=out) as tmp:
    assert page.locator('.pairing-code').input_value().endswith('|'+token)
    assert page.locator('.pairing-qr').evaluate("(c)=>c.width>100&&c.getContext('2d').getImageData(0,0,c.width,c.height).data.some((v,i)=>i%4===0&&v<35)")
    page.get_by_role('button',name='Fechar',exact=True).first.click()
-   page.locator('#settings').click();page.get_by_text('Personalizar aparência',exact=True).click()
+   page.locator('#settings').click();settings_topic(page,'appearance')
    page.get_by_label('Tema',exact=True).select_option('light');page.get_by_label('Cor de destaque',exact=True).select_option('purple');page.get_by_label('Fonte',exact=True).select_option('serif');page.get_by_label('Tamanho do texto',exact=True).select_option('large')
    assert page.locator('html').get_attribute('data-theme')=='light'
    assert page.locator('body').evaluate('(e)=>getComputedStyle(e).backgroundColor')!='rgb(27, 34, 39)'
    page.screenshot(path=str(out/'orbis-theme-light.png'))
-   page.get_by_text('Cancelar',exact=True).click();page.wait_for_timeout(100);assert page.locator('html').get_attribute('data-theme')=='graphite'
-   page.locator('#settings').click();page.get_by_text('Personalizar aparência',exact=True).click()
+   assert page.locator('#dialog-submit').is_hidden();page.locator('#dialog-close').click();page.wait_for_timeout(100);assert page.locator('html').get_attribute('data-theme')=='light'
+   page.locator('#settings').click();settings_topic(page,'appearance')
    page.get_by_label('Tema',exact=True).select_option('black');page.get_by_label('Cor de destaque',exact=True).select_option('amber');page.get_by_label('Fonte',exact=True).select_option('sans');page.get_by_label('Tamanho do texto',exact=True).select_option('large')
-   page.get_by_text('Aplicar',exact=True).click();page.reload();page.locator('#app').wait_for(state='visible')
+   page.locator('#dialog-close').click();page.reload();page.locator('#app').wait_for(state='visible')
    assert page.locator('html').get_attribute('data-theme')=='black' and page.locator('html').get_attribute('data-font')=='sans' and page.locator('html').get_attribute('data-size')=='large'
-   page.locator('#settings').click();page.get_by_text('Personalizar aparência',exact=True).click();page.get_by_text('Restaurar aparência padrão',exact=True).click();page.get_by_text('Aplicar',exact=True).click()
+   page.locator('#settings').click();settings_topic(page,'appearance');page.get_by_text('Restaurar aparência padrão',exact=True).click();page.locator('#dialog-close').click()
    assert page.locator('html').get_attribute('data-theme')=='graphite'
-   print('PASS themes, accents, typography, live preview, cancel, reset, desktop/mobile persistence')
+   print('PASS themes, accents, typography, instant auto-apply, close, reset, desktop/mobile persistence')
    backup_requests=[]
    def backup_route(route):
     assert route.request.headers.get('x-orbis-local')=='1'
@@ -91,7 +94,7 @@ with tempfile.TemporaryDirectory(dir=out) as tmp:
     assert route.request.headers.get('x-orbis-local')=='1' and route.request.method=='POST'
     route.fulfill(json={'folder':'G:/Meu Drive/Orbis'})
    page.route('**/orbis/backup',backup_route);page.route('**/orbis/backup/select',select_route)
-   page.locator('#settings').click();page.get_by_text('Criar backup',exact=True).click();page.get_by_role('heading',name='Backup do workspace').wait_for()
+   page.locator('#settings').click();settings_topic(page,'workspace');page.get_by_text('Criar backup',exact=True).click();page.get_by_role('heading',name='Backup do workspace').wait_for()
    page.get_by_text('Escolher pasta…',exact=True).click();page.wait_for_timeout(100)
    assert page.get_by_label('Pasta existente no computador').input_value()=='G:/Meu Drive/Orbis'
    page.get_by_text('Criar backup',exact=True).click();assert not backup_requests and page.evaluate("localStorage.getItem('orbis_backup_folder_v1')") is None
@@ -99,7 +102,7 @@ with tempfile.TemporaryDirectory(dir=out) as tmp:
    assert backup_requests==[{'folder':'G:/Meu Drive/Orbis','confirm':True}] and page.evaluate("localStorage.getItem('orbis_backup_folder_v1')")=='G:/Meu Drive/Orbis'
    page.get_by_role('button',name='Fechar',exact=True).first.click()
    print('PASS manual Drive-folder backup UI and explicit consent, no writes before approval')
-   page.locator('#settings').click()
+   page.locator('#settings').click();settings_topic(page,'sync')
    stops=[]
    def stop_route(route):
     stops.append((route.request.method,route.request.headers.get('x-orbis-local')))
