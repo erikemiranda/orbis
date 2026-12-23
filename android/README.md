@@ -1,4 +1,4 @@
-# Orbis — Android 1.1.6
+# Orbis — Android 1.1.7
 
 Package independente: `com.orbisdesk.workspace`, Android 8.0+ (API 26). O perfil pessoal e os espaços locais podem ser usados sem computador. Para entrar em um projeto compartilhado, o computador anfitrião é o servidor; não há hospedagem ou conta pública necessária. Não usa conta ou chave de assinatura de outro aplicativo.
 
@@ -56,3 +56,7 @@ SHA-256: `a75fb7c321623b611633b9b5bca6f0847b64f25f7178fa1321e453d57862053c`.
 ## Navegador rápido e rascunhos protegidos
 O navegador rápido usa uma Activity em processo e perfil WebView separados, sem a ponte, dados privados ou credenciais do workspace. Requer Android 9 (API 28); aceita HTTPS com verificação TLS, bloqueia destinos privados comuns, downloads e permissões. Os rascunhos de notas conectadas são criptografados e limitados ao escopo verificado da sessão. A nova interface web depende da atualização do host.
 O perfil pessoal permite foto selecionada de até 20 MiB; apenas uma nova miniatura JPEG 128×128 é armazenada/enviada. Os registros locais não são mesclados automaticamente a projetos compartilhados.
+
+
+### 1.1.7
+Compatibilidade do shell com a interface de mídia e PDF contínuo, servida pelo host autorizado.

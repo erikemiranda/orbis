@@ -5,8 +5,8 @@
 <meta name="color-scheme" content="dark"><meta name="robots" content="noindex,nofollow,noarchive"><meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; media-src blob:; connect-src 'self'; font-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'; worker-src 'self' blob:">
 <title>Orbis · Seu espaço de trabalho</title>
-<link rel="stylesheet" href="style.css?v=ui-refinements-20261223-final"><link rel="icon" type="image/svg+xml" href="monogram.svg">
-<script src="sha256.js" defer></script><script src="qrcode.js" defer></script><script src="app.js?v=ui-refinements-20261223-final" defer></script>
+<link rel="stylesheet" href="style.css?v=media-pdf-20261223"><link rel="icon" type="image/svg+xml" href="monogram.svg">
+<script src="sha256.js" defer></script><script src="qrcode.js" defer></script><script src="app.js?v=media-pdf-20261223" defer></script>
 </head><body>
 <section id="gate" class="gate">
 <div class="gate-card">
@@ -24,7 +24,7 @@
 <div class="sidebar-bottom"><button id="my-profile" class="my-profile" aria-label="Editar meu perfil"></button><button id="storage-mini" class="storage-mini"></button><div class="sidebar-footer"><button id="settings" class="subtle">Configurações <span>⚙</span></button><button id="logout" class="subtle">Sair <span>↗</span></button></div></div>
 </aside>
 <main>
-<header class="topbar"><button id="menu" class="icon mobile-only" aria-label="Abrir navegação">☰</button><div class="crumb"><span id="crumb-space"></span><span>/</span><strong id="crumb-view"></strong></div><div class="top-spacer"></div><span id="sync" class="sync" role="status"><i></i> Sincronizando</span><button id="desktop-version" class="version-status" hidden title="Atualizações do Windows"></button><button id="layout-presets" class="icon layout-preset-top" title="Perfis de tela" aria-label="Perfis de tela">▦</button><button id="dock-reset" class="icon" title="Voltar para um painel" aria-label="Voltar para um painel" hidden>▣</button><button id="refresh" class="icon" aria-label="Atualizar" title="Atualizar">↻</button></header>
+<header class="topbar"><button id="menu" class="icon mobile-only" aria-label="Abrir navegação">☰</button><div class="crumb"><span id="crumb-space"></span><span>/</span><strong id="crumb-view"></strong></div><div class="top-spacer"></div><span id="sync" class="sync" role="status"><i></i> Sincronizando</span><button id="desktop-version" class="version-status" hidden title="Atualizações do Windows"></button><select id="layout-presets" class="layout-preset-top layout-preset-select" title="Perfis de tela" aria-label="Perfis de tela"><option value="" selected disabled hidden>▦ Perfis de tela</option><option value="new">Novo Perfil</option><option value="manage">Gerenciar perfis…</option></select><button id="dock-reset" class="icon" title="Voltar para um painel" aria-label="Voltar para um painel" hidden>▣</button><button id="refresh" class="icon" aria-label="Atualizar" title="Atualizar">↻</button></header>
 <div id="warning" class="warning" hidden></div>
 <section id="page" class="page" aria-live="off"></section>
 </main>

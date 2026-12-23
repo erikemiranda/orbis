@@ -158,3 +158,30 @@ html, body { overflow-x: hidden; }
  .manager-chart { max-width:100%; overflow:auto; }
  .manager-member { overflow-wrap:anywhere; }
 }
+/* Portrait touch dock: retain the real split axes (right/left/top/bottom),
+   keep narrow tool panes usable, and preserve the original tablet layout. */
+@media (max-width:999px) and (orientation:portrait) {
+  #page.dock-root.multi { display:flex; flex-direction:column; gap:0; overflow-x:hidden; overflow-y:auto; align-items:stretch; }
+  #page.dock-root.multi > .dock-branch { min-height:var(--dock-stack-min,240px); flex:1 0 auto; }
+  #page.dock-root.multi .dock-branch { display:grid; min-width:0; width:100%; }
+  #page.dock-root.multi .dock-x { grid-template-columns:minmax(0,calc(var(--dock-ratio) - 14px)) 28px minmax(0,1fr); grid-template-rows:minmax(0,1fr); }
+  #page.dock-root.multi .dock-y { grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,calc(var(--dock-ratio) - 16px)) 32px minmax(0,1fr); }
+  #page.dock-root.multi .dock-panel { width:100%; min-width:0; min-height:0; }
+  #page.dock-root.multi .dock-body { overflow-x:auto; overflow-y:auto; overscroll-behavior:contain; }
+  #page.dock-root.multi .dock-divider { display:block; touch-action:none; background:var(--panel); position:relative; z-index:3; user-select:none; min-width:0; min-height:0; }
+  #page.dock-root.multi .dock-x > .dock-divider { width:28px; height:100%; cursor:col-resize; }
+  #page.dock-root.multi .dock-y > .dock-divider { width:100%; height:32px; cursor:row-resize; }
+  #page.dock-root.multi .dock-divider::before { content:''; position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); border-radius:3px; opacity:.85; pointer-events:none; z-index:1; }
+  #page.dock-root.multi .dock-x > .dock-divider::before { width:7px; height:34px; border-left:2px solid var(--muted); border-right:2px solid var(--muted); }
+  #page.dock-root.multi .dock-y > .dock-divider::before { width:34px; height:7px; border-top:2px solid var(--muted); border-bottom:2px solid var(--muted); }
+  #page.dock-root.multi .dock-divider::after { pointer-events:none; }
+  #page.dock-root.multi .dock-divider.resizing::after,#page.dock-root.multi .dock-divider:focus-visible::after { opacity:1; }
+  @container(max-width:150px) {
+    .dock-panel > .dock-header { padding:0 2px; gap:2px; }
+    .dock-panel > .dock-header .dock-control { min-width:20px; width:20px; height:28px; padding:0; }
+    .dock-panel > .dock-header .dock-title { min-width:12px; gap:2px; }
+    .dock-panel > .dock-header .dock-title > span:last-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .dock-panel > .dock-header .top-spacer { min-width:0; }
+    .dock-panel > .dock-body { padding:6px 5px 9px!important; }
+  }
+}
