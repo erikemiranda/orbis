@@ -1,4 +1,5 @@
 # frozen_string_literal: true
+require_relative 'native_i18n'
 require 'fileutils'
 require 'tmpdir'
 require_relative 'window_geometry'
@@ -28,22 +29,22 @@ module WorkspaceNative
     # One close gate (DockFrame owns EVT_CLOSE). Avoid disposing caches or
     # saving inactive metadata until after a vetoable close is accepted.
     def can_close?
-      warn "CLOSE gate detached=#{@detached} busy=#{@busy} dirty=#{@notes_dirty} cascading=#{@all_windows_closing}" if ENV["DOCK_TRACE"]
+      warn WorkspaceNative::I18n.mark("CLOSE gate detached=#{@detached} busy=#{@busy} dirty=#{@notes_dirty} cascading=#{@all_windows_closing}","CLOSE gate detached={0} busy={1} dirty={2} cascading={3}") if ENV["DOCK_TRACE"]
       return true if @all_windows_closing||@session_revoked
       if @detached
         return false if @busy||@voice||!allowed_to_change?
-        return false if (!@chat_draft.to_s.empty?||!Array(@chat_files).empty?)&&!confirm('Há uma mensagem não enviada. Descartar o rascunho e fechar esta janela?')
+        return false if (!@chat_draft.to_s.empty?||!Array(@chat_files).empty?)&&!confirm(WorkspaceNative::I18n.mark('Há uma mensagem não enviada. Descartar o rascunho e fechar esta janela?',"Há uma mensagem não enviada. Descartar o rascunho e fechar esta janela?"))
         @window_layout_closed=true
         return true
       end
       siblings=DockFrame.instances.select{|f|!f.equal?(self)&&native_window_alive?(f)}
-      warn "CLOSE siblings #{siblings.map{|f|[f.instance_variable_get(:@detached),f.instance_variable_get(:@busy),f.instance_variable_get(:@notes_dirty)]}.inspect}" if ENV["DOCK_TRACE"]
+      warn WorkspaceNative::I18n.mark("CLOSE siblings #{siblings.map{|f|[f.instance_variable_get(:@detached),f.instance_variable_get(:@busy),f.instance_variable_get(:@notes_dirty)]}.inspect}","CLOSE siblings {0}") if ENV["DOCK_TRACE"]
       if @busy||@voice||siblings.any?{|f|f.instance_variable_get(:@busy)||f.instance_variable_get(:@voice)}
-        set_status_text('Aguarde a sincronização ou termine a gravação antes de sair.')
+        set_status_text(WorkspaceNative::I18n.mark('Aguarde a sincronização ou termine a gravação antes de sair.',"Aguarde a sincronização ou termine a gravação antes de sair."))
         return false
       end
       return false unless ([self]+siblings).all?{|f|f.allowed_to_change?}
-      if ([self]+siblings).any?{|f|!f.instance_variable_get(:@chat_draft).to_s.empty?||!Array(f.instance_variable_get(:@chat_files)).empty?}&&!confirm('Há mensagens não enviadas. Descartá-las e fechar todas as janelas?')
+      if ([self]+siblings).any?{|f|!f.instance_variable_get(:@chat_draft).to_s.empty?||!Array(f.instance_variable_get(:@chat_files)).empty?}&&!confirm(WorkspaceNative::I18n.mark('Há mensagens não enviadas. Descartá-las e fechar todas as janelas?',"Há mensagens não enviadas. Descartá-las e fechar todas as janelas?"))
         return false
       end
       ([self]+siblings).each{|f|f.instance_variable_set(:@notes_dirty,false)}
@@ -55,7 +56,7 @@ module WorkspaceNative
       true
     end
     def after_close_accepted
-      warn "CLOSE accepted detached=#{@detached}" if ENV["DOCK_TRACE"]
+      warn WorkspaceNative::I18n.mark("CLOSE accepted detached=#{@detached}","CLOSE accepted detached={0}") if ENV["DOCK_TRACE"]
       if @pending_team_mode&&!@detached&&@api.orbis?
         profile=File.dirname(File.dirname(@pref_file));WorkspaceNative::SessionPreference.set_team_mode(profile,@pending_team_mode)
       end
@@ -130,7 +131,7 @@ module WorkspaceNative
       # Keep just the filename wildcard and pass the actual parent as base.
       dir=File.dirname(@pref_file)
       restored=0
-      Dir.glob('detached-*.json',base:dir).sort.each do |entry|
+      Dir.glob(WorkspaceNative::I18n.mark('detached-*.json',"detached-*.json"),base:dir).sort.each do |entry|
         break if restored>=12
         file=File.join(dir,entry)
         frame=nil
@@ -144,7 +145,7 @@ module WorkspaceNative
           frame.restore_window_geometry(state);frame.show(true);frame.maximize(true) if state['maximized'];frame.layout;frame.save_layout
           restored+=1
         rescue StandardError=>e
-          warn "Restore detached: #{e.class}: #{e.message}"
+          warn WorkspaceNative::I18n.mark("Restore detached: #{e.class}: #{e.message}","Restore detached: {0}: {1}")
           frame&.destroy if native_window_alive?(frame)
         end
       end
@@ -206,12 +207,12 @@ module WorkspaceNative
       # chat) are independent already. The guard is bypassed when the note
       # module implements note_editor_open_elsewhere?.
       if view=='notes'&&!respond_to?(:note_editor_open_elsewhere?)&&DockFrame.instances.any?{|f|native_window_alive?(f)&&f.layout_model.leaves.include?('notes')&&f.instance_variable_get(:@api).equal?(@api)&&f.instance_variable_get(:@space)==@space}
-        Wx.message_box('Para proteger os rascunhos, finalize a edição de Notas na outra janela antes de criar uma nova.',@brand,Wx::OK|Wx::ICON_INFORMATION,self)
+        Wx.message_box(WorkspaceNative::I18n.mark('Para proteger os rascunhos, finalize a edição de Notas na outra janela antes de criar uma nova.',"Para proteger os rascunhos, finalize a edição de Notas na outra janela antes de criar uma nova."),@brand,Wx::OK|Wx::ICON_INFORMATION,self)
         return
       end
       live=DockFrame.instances.count{|f|native_window_alive?(f)&&f.instance_variable_get(:@detached)&&f.instance_variable_get(:@api).equal?(@api)}
       if live>=12
-        set_status_text('Limite de 12 janelas adicionais. Feche uma para criar outra.')
+        set_status_text(WorkspaceNative::I18n.mark('Limite de 12 janelas adicionais. Feche uma para criar outra.',"Limite de 12 janelas adicionais. Feche uma para criar outra."))
         return
       end
       unless bounds
@@ -236,9 +237,9 @@ module WorkspaceNative
     def spawn_tool_window(view,bounds,payload)
       dir=File.dirname(@pref_file||File.join(Dir.tmpdir,'workspace-layout.json'));FileUtils.mkdir_p(dir)
       id=uid
-      preference=File.join(dir,"detached-#{id}.json")
+      preference=File.join(dir,WorkspaceNative::I18n.mark("detached-#{id}.json","detached-{0}.json"))
       File.write(preference,JSON.generate({'tree'=>{'view'=>view},'focus'=>view}))
-      debug=@debug_file ? @debug_file+".detached-#{id}.json" : nil
+      debug=@debug_file ? @debug_file+WorkspaceNative::I18n.mark(".detached-#{id}.json",".detached-{0}.json") : nil
       frame=nil
       begin
         frame=WorkspaceFrame.new(@api,Marshal.load(Marshal.dump(@session)),preferences:preference,debug_file:debug,initial_space:@space,detached:true)

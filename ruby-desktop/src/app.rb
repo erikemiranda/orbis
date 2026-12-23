@@ -1,4 +1,5 @@
 # frozen_string_literal: true
+require_relative 'native_i18n'
 require 'rbconfig'
 require 'fileutils'
 require 'fiddle'
@@ -7,7 +8,7 @@ require 'fiddle'
 if RbConfig::CONFIG['host_os'] =~ /mingw|mswin/
   begin
     shell32=Fiddle.dlopen('shell32.dll')
-    app_id=(ENV.fetch('ORBIS_FLAVOR','mirandesk')=='orbis' ? 'ErikeMiranda.Orbis.Ruby' : 'ErikeMiranda.Mirandesk.Ruby').encode('UTF-16LE').b+"\0\0"
+    app_id=(ENV.fetch('ORBIS_FLAVOR','mirandesk')=='orbis' ? WorkspaceNative::I18n.mark('ErikeMiranda.Orbis.Ruby',"ErikeMiranda.Orbis.Ruby") : WorkspaceNative::I18n.mark('ErikeMiranda.Mirandesk.Ruby',"ErikeMiranda.Mirandesk.Ruby")).encode(WorkspaceNative::I18n.mark('UTF-16LE',"UTF-16LE")).b+"\0\0"
     Fiddle::Function.new(shell32['SetCurrentProcessExplicitAppUserModelID'],[Fiddle::TYPE_VOIDP],Fiddle::TYPE_INT).call(Fiddle::Pointer[app_id])
   rescue StandardError
   end
@@ -37,17 +38,18 @@ if RbConfig::CONFIG['host_os'] =~ /mingw|mswin/
     gdi=Fiddle.dlopen('gdi32.dll');register=Fiddle::Function.new(gdi['AddFontResourceExW'],[Fiddle::TYPE_VOIDP,Fiddle::TYPE_INT,Fiddle::TYPE_VOIDP],Fiddle::TYPE_INT)
     fonts.each do |font|
       next unless File.file?(font)
-      path=font.encode('UTF-16LE').b+"\0\0";register.call(Fiddle::Pointer[path],0x10,0)
+      path=font.encode(WorkspaceNative::I18n.mark('UTF-16LE',"UTF-16LE")).b+"\0\0";register.call(Fiddle::Pointer[path],0x10,0)
     end
   rescue StandardError
   end
 end
 flavor=ENV.fetch('ORBIS_FLAVOR','mirandesk')
-brand=flavor=='orbis' ? 'Orbis' : 'Mirandesk'
+brand=flavor=='orbis' ? WorkspaceNative::I18n.mark('Orbis',"Orbis") : WorkspaceNative::I18n.mark('Mirandesk',"Mirandesk")
 root=ENV['ORBIS_APP_ROOT']||File.dirname(__FILE__)
 logo=File.join(root,'assets',flavor+'-logo.png');ENV['WORKSPACE_LOGO']=logo if File.file?(logo)
 profile=File.join(ENV['LOCALAPPDATA'] || File.join(Dir.home,'.local','share'),brand)
 pref=File.join(profile,'RubyUI','layout.json')
+WorkspaceNative::I18n.setup(flavor=='orbis',pref)
 Wx::App.run do
   set_appearance(Wx::App::Appearance::Dark) if respond_to?(:set_appearance)
   set_exit_on_frame_delete(false)
@@ -70,7 +72,7 @@ Wx::App.run do
         end
       end
       unless api&&session
-        dlg=Wx::PasswordEntryDialog.new(nil,'Use o código de acesso do workspace privado.','Mirandesk')
+        dlg=Wx::PasswordEntryDialog.new(nil,WorkspaceNative::I18n.mark('Use o código de acesso do workspace privado.',"Use o código de acesso do workspace privado."),WorkspaceNative::I18n.mark('Mirandesk',"Mirandesk"))
         WorkspaceNative::DockFrame.apply_mirandesk_icon(dlg)
         if dlg.show_modal!=Wx::ID_OK
           dlg.destroy;exit
@@ -78,7 +80,7 @@ Wx::App.run do
         code=dlg.get_value.strip;dlg.destroy
         api=WorkspaceApi.new(base:MIRANDESK_ENDPOINT,token:code,flavor:'mirandesk')
         session=api.request('session')
-        if SecretStore.available?&&Wx.message_box('Lembrar acesso neste Windows de forma criptografada?','Mirandesk',Wx::YES_NO|Wx::ICON_QUESTION)==Wx::YES
+        if SecretStore.available?&&Wx.message_box(WorkspaceNative::I18n.mark('Lembrar acesso neste Windows de forma criptografada?',"Lembrar acesso neste Windows de forma criptografada?"),WorkspaceNative::I18n.mark('Mirandesk',"Mirandesk"),Wx::YES_NO|Wx::ICON_QUESTION)==Wx::YES
           WorkspaceNative::SessionPreference.remember(profile,SecretStore.encrypt(code))
         end
       end
@@ -96,7 +98,7 @@ Wx::App.run do
     frame.layout
     frame.refresh
     frame.restore_detached_windows
-    frame.set_status_text(api.startup_notice) if api.respond_to?(:startup_notice)&&api.startup_notice
+    frame.set_status_text(WorkspaceNative::I18n.known(api.startup_notice)) if api.respond_to?(:startup_notice)&&api.startup_notice
     set_exit_on_frame_delete(true)
     frame.call_after do
       unless frame.being_deleted?
@@ -108,7 +110,7 @@ Wx::App.run do
     end
     true # wxWidgets OnInit must return true to enter its main loop.
   rescue StandardError=>e
-    warn "Startup: #{e.class} at #{Array(e.backtrace).first}"
-    Wx.message_box(e.message,brand,Wx::OK|Wx::ICON_ERROR);exit 1
+    warn WorkspaceNative::I18n.mark("Startup: #{e.class} at #{Array(e.backtrace).first}","Startup: {0} at {1}")
+    Wx.message_box(WorkspaceNative::I18n.known(e.message),brand,Wx::OK|Wx::ICON_ERROR);exit 1
   end
 end

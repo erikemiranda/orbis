@@ -1,4 +1,5 @@
 # frozen_string_literal: true
+require_relative 'native_i18n'
 require 'rbconfig'
 require 'base64'
 require 'tmpdir'
@@ -74,7 +75,7 @@ module WorkspaceNative
     def run(args,env={})
       log=File.join(@dir,'renderer.log')
       pid=@lock.synchronize do
-        raise 'Leitura cancelada.' if @cancelled
+        raise WorkspaceNative::I18n.mark('Leitura cancelada.',"Leitura cancelada.") if @cancelled
         @pid=Process.spawn(env,*args,in:File::NULL,out:log,err:[:child,:out],close_others:true)
       end
       status=nil
@@ -87,15 +88,15 @@ module WorkspaceNative
           if result;status=result.last;break;end
           if cancelled?||Process.clock_gettime(Process::CLOCK_MONOTONIC)>=deadline
             Process.kill('KILL',pid) rescue nil;Process.wait(pid) rescue nil
-            raise 'O renderizador foi cancelado ou excedeu o tempo limite.'
+            raise WorkspaceNative::I18n.mark('O renderizador foi cancelado ou excedeu o tempo limite.',"O renderizador foi cancelado ou excedeu o tempo limite.")
           end
           sleep(0.04)
         end
       ensure
         @lock.synchronize{@pid=nil}
       end
-      raise 'Não foi possível renderizar a página. O PDF pode estar protegido, danificado ou o leitor indisponível.' unless status&.success?&&!cancelled?
-      (File.binread(log,64*1024)||''.b).force_encoding('UTF-8').scrub
+      raise WorkspaceNative::I18n.mark('Não foi possível renderizar a página. O PDF pode estar protegido, danificado ou o leitor indisponível.',"Não foi possível renderizar a página. O PDF pode estar protegido, danificado ou o leitor indisponível.") unless status&.success?&&!cancelled?
+      (File.binread(log,64*1024)||''.b).force_encoding(WorkspaceNative::I18n.mark('UTF-8',"UTF-8")).scrub
     ensure
       File.delete(log) if log&&File.file?(log)
     end
@@ -117,15 +118,15 @@ module WorkspaceNative
       hits
     end
     def render(file,page,max_side)
-      raise 'Leitura cancelada.' if cancelled?
-      raise 'Arquivo não é um PDF válido.' unless File.file?(file)&&File.binread(file,1024).include?('%PDF-')
+      raise WorkspaceNative::I18n.mark('Leitura cancelada.',"Leitura cancelada.") if cancelled?
+      raise WorkspaceNative::I18n.mark('Arquivo não é um PDF válido.',"Arquivo não é um PDF válido.") unless File.file?(file)&&File.binread(file,1024).include?(WorkspaceNative::I18n.mark('%PDF-',"%PDF-"))
       page=page.to_i;max_side=max_side.to_i.clamp(400,2400);image=File.join(@dir,'page.png')
       File.delete(image) if File.file?(image)
       if windows?
-        ps=File.join(ENV.fetch('SystemRoot','C:/Windows'),'System32','WindowsPowerShell','v1.0','powershell.exe')
-        raise 'Leitor nativo do Windows indisponível.' unless File.file?(ps)
-        code=Base64.strict_encode64(WINDOWS_RENDER.encode('UTF-16LE'))
-        result=run([ps,'-NoLogo','-NoProfile','-NonInteractive','-WindowStyle','Hidden','-EncodedCommand',code],{
+        ps=File.join(ENV.fetch('SystemRoot',WorkspaceNative::I18n.mark('C:/Windows',"C:/Windows")),WorkspaceNative::I18n.mark('System32',"System32"),'WindowsPowerShell','v1.0','powershell.exe')
+        raise WorkspaceNative::I18n.mark('Leitor nativo do Windows indisponível.',"Leitor nativo do Windows indisponível.") unless File.file?(ps)
+        code=Base64.strict_encode64(WINDOWS_RENDER.encode(WorkspaceNative::I18n.mark('UTF-16LE',"UTF-16LE")))
+        result=run([ps,WorkspaceNative::I18n.mark('-NoLogo',"-NoLogo"),WorkspaceNative::I18n.mark('-NoProfile',"-NoProfile"),WorkspaceNative::I18n.mark('-NonInteractive',"-NonInteractive"),WorkspaceNative::I18n.mark('-WindowStyle',"-WindowStyle"),WorkspaceNative::I18n.mark('Hidden',"Hidden"),WorkspaceNative::I18n.mark('-EncodedCommand',"-EncodedCommand"),code],{
           'WORKSPACE_PDF_FILE'=>File.expand_path(file).tr('/',92.chr),'WORKSPACE_PDF_PAGE'=>page.to_s,
           'WORKSPACE_PDF_SIZE'=>max_side.to_s,'WORKSPACE_PDF_IMAGE'=>File.expand_path(image).tr('/',92.chr)})
         count=result.lines.map(&:strip).reverse.find{|line|line.match?(/\A[1-9][0-9]*\z/)}.to_i
@@ -135,10 +136,10 @@ module WorkspaceNative
           info=run(['pdfinfo',file],{'LC_ALL'=>'C'});@pdf_page_count=info[/^Pages:\s+(\d+)/,1].to_i
         end
         count=@pdf_page_count
-        raise 'Número de página inválido.' unless page.between?(1,count)
+        raise WorkspaceNative::I18n.mark('Número de página inválido.',"Número de página inválido.") unless page.between?(1,count)
         run(['pdftoppm','-f',page.to_s,'-l',page.to_s,'-singlefile','-scale-to',max_side.to_s,'-png',file,image.delete_suffix('.png')],{'LC_ALL'=>'C'})
       end
-      raise 'Renderização de PDF inválida.' unless count>0&&page.between?(1,count)&&File.file?(image)&&File.size(image).between?(8,32_000_000)&&File.binread(image,8)=="\x89PNG\r\n\x1a\n".b
+      raise WorkspaceNative::I18n.mark('Renderização de PDF inválida.',"Renderização de PDF inválida.") unless count>0&&page.between?(1,count)&&File.file?(image)&&File.size(image).between?(8,32_000_000)&&File.binread(image,8)==WorkspaceNative::I18n.mark("\x89PNG\r\n\x1a\n","\\x89PNG\\r\n\\x1a\n").b
       {path:image,pages:count}
     end
   end
@@ -199,20 +200,20 @@ module WorkspaceNative
     def open_pdf_reader(file)
       return if @session_revoked
       entry=item('files',file['id'])
-      return set_status_text('Este arquivo não está mais disponível.') unless entry&&entry['deletedAt'].to_s.empty?&&pdf_file?(entry)
-      return Wx.message_box('PDF acima de 128 MiB. Baixe o original para abrir no leitor do sistema.',@brand,Wx::OK|Wx::ICON_INFORMATION,self) unless entry['bytes'].to_i.between?(1,128*1024*1024)
+      return set_status_text(WorkspaceNative::I18n.mark('Este arquivo não está mais disponível.',"Este arquivo não está mais disponível.")) unless entry&&entry['deletedAt'].to_s.empty?&&pdf_file?(entry)
+      return Wx.message_box(WorkspaceNative::I18n.mark('PDF acima de 128 MiB. Baixe o original para abrir no leitor do sistema.',"PDF acima de 128 MiB. Baixe o original para abrir no leitor do sistema."),@brand,Wx::OK|Wx::ICON_INFORMATION,self) unless entry['bytes'].to_i.between?(1,128*1024*1024)
       begin
         require 'pdf/reader'
       rescue LoadError
       end
       sp=@space;dir=Dir.mktmpdir('workspace-pdf-');local=File.join(dir,'verified.pdf')
       rasterizer=NativePdfRasterizer.new(dir);results=Queue.new;search_results=Queue.new;worker=nil;search_worker=nil;auth_worker=nil;auth_results=Queue.new;closed=false;page=1;pages=0;aspect=0.707;mode='fit-width';columns=1;layout=nil;cache={};failed={};pending=nil;thumb_cache={};thumb_failed={};thumb_visible=true;next_auth=Time.now+5;generation=0;last_scroll=nil;focus_page=1
-      zooms=[25,50,75,100,125,150,200];modes=['fit-width','fit-height']+zooms;mode_labels=['Ajustar à largura','Ajustar à altura']+zooms.map{|z|"#{z}%"};cache_limit=12;cache_bytes_limit=80*1024*1024;thumb_limit=32;thumb_h=132
+      zooms=[25,50,75,100,125,150,200];modes=['fit-width','fit-height']+zooms;mode_labels=[WorkspaceNative::I18n.mark('Ajustar à largura',"Ajustar à largura"),WorkspaceNative::I18n.mark('Ajustar à altura',"Ajustar à altura")]+zooms.map{|z|"#{z}%"};cache_limit=12;cache_bytes_limit=80*1024*1024;thumb_limit=32;thumb_h=132
       @modal_depth+=1
-      d=Wx::Dialog.new(self,Wx::ID_ANY,"PDF · #{entry['filename']}",size:[920,820],style:Wx::DEFAULT_DIALOG_STYLE|Wx::RESIZE_BORDER)
+      d=Wx::Dialog.new(self,Wx::ID_ANY,WorkspaceNative::I18n.mark("PDF · #{entry['filename']}","PDF · {0}"),size:[920,820],style:Wx::DEFAULT_DIALOG_STYLE|Wx::RESIZE_BORDER)
       d.set_background_colour(@bg);outer=Wx::BoxSizer.new(Wx::VERTICAL);d.set_sizer(outer)
       outer.add(colored_label(d,entry['filename'].to_s,large:true),0,Wx::EXPAND|Wx::ALL,14)
-      controls=wrap_sizer;status=small_label(d,'Baixando PDF verificado…',@fg,points:10)
+      controls=wrap_sizer;status=small_label(d,WorkspaceNative::I18n.mark('Baixando PDF verificado…',"Baixando PDF verificado…"),@fg,points:10)
       previous=next_page=zoom=spread=goto=search_button=search_box=search_list=nil
       search_hits=[]
       sc=Wx::ScrolledWindow.new(d,Wx::ID_ANY,style:Wx::HSCROLL|Wx::VSCROLL|Wx::BORDER_SIMPLE);sc.set_background_colour(@surface);sc.set_scroll_rate(PdfPageLayout::RATE,PdfPageLayout::RATE)
@@ -257,8 +258,8 @@ module WorkspaceNative
         previous_page=page;page=(focus_page&&layout.row(focus_page)==layout.row(first)) ? focus_page : first
         focus_page=page
         last=[first+columns-1,pages].min
-        descr=first==last ? "Página #{first} de #{pages}" : "Páginas #{first}–#{last} de #{pages}"
-        status.set_label("#{descr} · #{mode_labels[modes.index(mode)]} · Rolagem contínua")
+        descr=first==last ? WorkspaceNative::I18n.mark("Página #{first} de #{pages}","Página {0} de {1}") : WorkspaceNative::I18n.mark("Páginas #{first}–#{last} de #{pages}","Páginas {0}–{1} de {2}")
+        status.set_label(WorkspaceNative::I18n.mark("#{descr} · #{mode_labels[modes.index(mode)]} · Rolagem contínua","{0} · {1} · Rolagem contínua"))
         if thumb_visible&&native_window_alive?(thumb)
           ty=(page-1)*thumb_h;th=thumb.get_client_size.height
           thumb.scroll(0,(ty/PdfPageLayout::RATE.to_f).floor) if page!=previous_page&&(ty<thumb_y.call||ty+thumb_h>thumb_y.call+th)
@@ -303,12 +304,12 @@ module WorkspaceNative
               if (item=cache[n])
                 bmp=item[:bitmap];dc.draw_bitmap(bmp,x+(w-bmp.get_width)/2,y+(h-bmp.get_height)/2,true)
               else
-                label=failed[n] ? "Página #{n} · falha ao renderizar" : "Página #{n} · carregando…"
+                label=failed[n] ? WorkspaceNative::I18n.mark("Página #{n} · falha ao renderizar","Página {0} · falha ao renderizar") : WorkspaceNative::I18n.mark("Página #{n} · carregando…","Página {0} · carregando…")
                 dc.draw_text(label,x+12,y+12)
               end
             end
           else
-            dc.draw_text('Baixando PDF verificado…',20,20)
+            dc.draw_text(WorkspaceNative::I18n.mark('Baixando PDF verificado…',"Baixando PDF verificado…"),20,20)
           end
         end
       end
@@ -328,10 +329,10 @@ module WorkspaceNative
           end
         end
       end
-      previous=button(d,'‹ Anterior',enabled:false){jump.call([layout.page_for_y(xy.call[1])-columns,1].max)};controls.add(previous,0,Wx::RIGHT|Wx::BOTTOM,6)
-      next_page=button(d,'Próxima ›',enabled:false){jump.call([layout.page_for_y(xy.call[1])+columns,pages].min)};controls.add(next_page,0,Wx::RIGHT|Wx::BOTTOM,6)
+      previous=button(d,WorkspaceNative::I18n.mark('‹ Anterior',"‹ Anterior"),enabled:false){jump.call([layout.page_for_y(xy.call[1])-columns,1].max)};controls.add(previous,0,Wx::RIGHT|Wx::BOTTOM,6)
+      next_page=button(d,WorkspaceNative::I18n.mark('Próxima ›',"Próxima ›"),enabled:false){jump.call([layout.page_for_y(xy.call[1])+columns,pages].min)};controls.add(next_page,0,Wx::RIGHT|Wx::BOTTOM,6)
       zoom=choice_control(d,Wx::ID_ANY,choices:mode_labels);zoom.set_selection(0);zoom.set_min_size([156,32]);zoom.enable(false);zoom.evt_choice(zoom.get_id){mode=modes[zoom.get_selection];reflow.call};controls.add(zoom,0,Wx::RIGHT|Wx::BOTTOM,6)
-      zoom.set_tool_tip('Ctrl + / Ctrl - · Ctrl 0 ajusta à largura')
+      zoom.set_tool_tip(WorkspaceNative::I18n.mark('Ctrl + / Ctrl - · Ctrl 0 ajusta à largura',"Ctrl + / Ctrl - · Ctrl 0 ajusta à largura"))
       d.evt_char_hook do |event|
         command=ViewerZoom.command(event)
         if command&&layout&&zoom.is_enabled
@@ -340,29 +341,29 @@ module WorkspaceNative
           if target;mode=target;zoom.set_selection(modes.index(target));reflow.call;end
         else;event.skip;end
       end
-      spread=choice_control(d,Wx::ID_ANY,choices:['Uma página por linha','Duas páginas lado a lado']);spread.set_selection(0);spread.set_min_size([196,32]);spread.enable(false);spread.evt_choice(spread.get_id){columns=spread.get_selection+1;reflow.call(focus_page||page)};controls.add(spread,0,Wx::RIGHT|Wx::BOTTOM,6)
-      goto=button(d,'Ir para página',enabled:false) do
-        f=form('Ir para página',[['page','Número da página (1–'+pages.to_s+')',page.to_s,'']]);next unless f
+      spread=choice_control(d,Wx::ID_ANY,choices:[WorkspaceNative::I18n.mark('Uma página por linha',"Uma página por linha"),WorkspaceNative::I18n.mark('Duas páginas lado a lado',"Duas páginas lado a lado")]);spread.set_selection(0);spread.set_min_size([196,32]);spread.enable(false);spread.evt_choice(spread.get_id){columns=spread.get_selection+1;reflow.call(focus_page||page)};controls.add(spread,0,Wx::RIGHT|Wx::BOTTOM,6)
+      goto=button(d,WorkspaceNative::I18n.mark('Ir para página',"Ir para página"),enabled:false) do
+        f=form(WorkspaceNative::I18n.mark('Ir para página',"Ir para página"),[['page',WorkspaceNative::I18n.mark('Número da página (1–',"Número da página (1–")+pages.to_s+')',page.to_s,'']]);next unless f
         target=f['page'].to_s.strip;jump.call(target.to_i) if target.match?(/\A\d+\z/)&&target.to_i.between?(1,pages)
       end
       controls.add(goto,0,Wx::RIGHT|Wx::BOTTOM,6)
-      toggle_thumb=button(d,'Miniaturas ▾') do
-        thumb_visible=!thumb_visible;thumb.show(thumb_visible);toggle_thumb.set_label(thumb_visible ? 'Miniaturas ▾' : 'Miniaturas ▸');d.layout;reflow.call(focus_page||page);draw_status.call
+      toggle_thumb=button(d,WorkspaceNative::I18n.mark('Miniaturas ▾',"Miniaturas ▾")) do
+        thumb_visible=!thumb_visible;thumb.show(thumb_visible);toggle_thumb.set_label(thumb_visible ? WorkspaceNative::I18n.mark('Miniaturas ▾',"Miniaturas ▾") : WorkspaceNative::I18n.mark('Miniaturas ▸',"Miniaturas ▸"));d.layout;reflow.call(focus_page||page);draw_status.call
       end
-      controls.add(toggle_thumb,0,Wx::RIGHT|Wx::BOTTOM,6);controls.add(button(d,'↓ Baixar original'){save_file(entry)},0,Wx::RIGHT|Wx::BOTTOM,6);controls.add(viewer_expand_button(d),0,Wx::RIGHT|Wx::BOTTOM,6);controls.add(button(d,'Fechar'){d.end_modal(Wx::ID_CANCEL)},0,Wx::BOTTOM,6)
+      controls.add(toggle_thumb,0,Wx::RIGHT|Wx::BOTTOM,6);controls.add(button(d,WorkspaceNative::I18n.mark('↓ Baixar original',"↓ Baixar original")){save_file(entry)},0,Wx::RIGHT|Wx::BOTTOM,6);controls.add(viewer_expand_button(d),0,Wx::RIGHT|Wx::BOTTOM,6);controls.add(button(d,WorkspaceNative::I18n.mark('Fechar',"Fechar")){d.end_modal(Wx::ID_CANCEL)},0,Wx::BOTTOM,6)
       outer.add(controls,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT,12)
-      search_row=Wx::BoxSizer.new(Wx::HORIZONTAL);search_box=text(d,'Buscar no PDF','');search_box.set_hint('Buscar texto no PDF…');search_box.set_min_size([180,34]);search_box.enable(false)
-      search_state=small_label(d,'Busca de texto local; PDFs digitalizados exigem OCR.',points:8)
+      search_row=Wx::BoxSizer.new(Wx::HORIZONTAL);search_box=text(d,WorkspaceNative::I18n.mark('Buscar no PDF',"Buscar no PDF"),'');search_box.set_hint(WorkspaceNative::I18n.mark('Buscar texto no PDF…',"Buscar texto no PDF…"));search_box.set_min_size([180,34]);search_box.enable(false)
+      search_state=small_label(d,WorkspaceNative::I18n.mark('Busca de texto local; PDFs digitalizados exigem OCR.',"Busca de texto local; PDFs digitalizados exigem OCR."),points:8)
       start_search=-> do
         next if search_worker&.alive?||!File.file?(local)||@session_revoked
         query=search_box.get_value.to_s.strip;next if query.empty?
-        search_button.enable(false);search_state.set_label('Procurando nas páginas…')
+        search_button.enable(false);search_state.set_label(WorkspaceNative::I18n.mark('Procurando nas páginas…',"Procurando nas páginas…"))
         search_worker=Thread.new do
           begin;search_results<<[:ok,rasterizer.search(local,query)] unless rasterizer.cancelled?
           rescue StandardError,LoadError=>e;search_results<<[:error,e] unless rasterizer.cancelled?;end
         end
       end
-      search_button=button(d,'Buscar',enabled:false){start_search.call};search_row.add(search_box,1,Wx::EXPAND|Wx::RIGHT,6);search_row.add(search_button,0,Wx::ALIGN_CENTER_VERTICAL)
+      search_button=button(d,WorkspaceNative::I18n.mark('Buscar',"Buscar"),enabled:false){start_search.call};search_row.add(search_box,1,Wx::EXPAND|Wx::RIGHT,6);search_row.add(search_button,0,Wx::ALIGN_CENTER_VERTICAL)
       search_box.evt_key_down{|e|if e.get_key_code==Wx::K_RETURN&&search_button.is_enabled;start_search.call;else;e.skip;end}
       outer.add(search_row,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::BOTTOM,12);outer.add(search_state,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::BOTTOM,12)
       search_list=Wx::ListBox.new(d,Wx::ID_ANY,choices:[]);search_list.set_min_size([-1,104]);search_list.hide
@@ -387,8 +388,8 @@ module WorkspaceNative
         rescue ThreadError;end
         begin
           kind,value=search_results.pop(true);search_button.enable(true);search_hits=kind==:ok ? value : [];search_list.clear
-          search_hits.each{|hit|search_list.append("Página #{hit['page']} · #{hit['text']}")};search_list.show(!search_hits.empty?)
-          search_state.set_label(kind==:ok ? (search_hits.empty? ? 'Nenhum texto correspondente. PDFs digitalizados exigem OCR.' : "#{search_hits.length} página(s) encontrada(s)#{search_hits.length==500 ? ' · limite de 500 resultados' : ''}. Selecione para abrir.") : 'Busca de texto indisponível para este PDF.')
+          search_hits.each{|hit|search_list.append(WorkspaceNative::I18n.mark("Página #{hit['page']} · #{hit['text']}","Página {0} · {1}"))};search_list.show(!search_hits.empty?)
+          search_state.set_label(kind==:ok ? (search_hits.empty? ? WorkspaceNative::I18n.mark('Nenhum texto correspondente. PDFs digitalizados exigem OCR.',"Nenhum texto correspondente. PDFs digitalizados exigem OCR.") : WorkspaceNative::I18n.mark("#{search_hits.length} página(s) encontrada(s)#{search_hits.length==500 ? WorkspaceNative::I18n.mark(' · limite de 500 resultados'," · limite de 500 resultados") : ''}. Selecione para abrir.","{0} página(s) encontrada(s){1}. Selecione para abrir.")) : WorkspaceNative::I18n.mark('Busca de texto indisponível para este PDF.',"Busca de texto indisponível para este PDF."))
           @debug_pdf_search={'count'=>search_hits.length,'pages'=>search_hits.map{|hit|hit['page']}} if @debug_file
           d.layout;write_debug if @debug_file
         rescue ThreadError;end
@@ -399,7 +400,7 @@ module WorkspaceNative
             if image.is_ok
               if pages==0
                 if result[:pages]>PdfPageLayout::MAX_PAGES
-                  status.set_label('PDF acima de 100.000 páginas. Baixe o original para abrir no leitor do sistema.')
+                  status.set_label(WorkspaceNative::I18n.mark('PDF acima de 100.000 páginas. Baixe o original para abrir no leitor do sistema.',"PDF acima de 100.000 páginas. Baixe o original para abrir no leitor do sistema."))
                   next
                 end
                 pages=result[:pages];aspect=image.get_width.to_f/image.get_height;thumb.set_virtual_size([138,pages*thumb_h]);reflow.call(1);gen=generation
@@ -419,7 +420,7 @@ module WorkspaceNative
               end
             else
               lane==:thumb ? thumb_failed[target]=true : failed[target]=true
-              status.set_label('Não foi possível abrir o bitmap da página.') if pages==0
+              status.set_label(WorkspaceNative::I18n.mark('Não foi possível abrir o bitmap da página.',"Não foi possível abrir o bitmap da página.")) if pages==0
             end
           else
             if result.is_a?(WorkspaceApi::Error)&&[401,403].include?(result.status);cache.clear;d.end_modal(Wx::ID_CANCEL);next;end

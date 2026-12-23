@@ -12,16 +12,18 @@ import java.util.concurrent.*;
 /** On-device QR decoding, no frame storage, no network, no external activity. */
 @SuppressWarnings("deprecation")
 public final class QrScanActivity extends Activity implements SurfaceHolder.Callback {
+ private String tr(String value){return AppLocale.text(this,value);}
+
  static final String CODE="orbis_pair_code";
  private final ExecutorService scan=Executors.newSingleThreadExecutor();
  private Camera camera;private boolean active,ending;private SurfaceView preview;private TextView status;
  @Override public void onCreate(Bundle b){
   super.onCreate(b);getWindow().setFlags(WindowManager.LayoutParams.FLAG_SECURE,WindowManager.LayoutParams.FLAG_SECURE);getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
   LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(0xff24282d);
-  TextView title=new TextView(this);title.setText("ORBIS · Escanear QR");title.setTextColor(0xff8fe3ca);title.setTextSize(20);title.setGravity(Gravity.CENTER);root.addView(title,new LinearLayout.LayoutParams(-1,dp(52)));
+  TextView title=new TextView(this);title.setText(tr("ORBIS · Escanear QR"));title.setTextColor(0xff8fe3ca);title.setTextSize(20);title.setGravity(Gravity.CENTER);root.addView(title,new LinearLayout.LayoutParams(-1,dp(52)));
   preview=new SurfaceView(this);root.addView(preview,new LinearLayout.LayoutParams(-1,0,1));preview.getHolder().addCallback(this);
-  status=new TextView(this);status.setText("Aponte para o QR Code do computador.");status.setTextColor(0xffe8eef0);status.setTextSize(15);status.setGravity(Gravity.CENTER);root.addView(status,new LinearLayout.LayoutParams(-1,dp(70)));
-  Button cancel=new Button(this);cancel.setText("Cancelar");cancel.setAllCaps(false);cancel.setOnClickListener(v->{ending=true;finish();});root.addView(cancel,new LinearLayout.LayoutParams(-1,dp(48)));setContentView(root);
+  status=new TextView(this);status.setText(tr("Aponte para o QR Code do computador."));status.setTextColor(0xffe8eef0);status.setTextSize(15);status.setGravity(Gravity.CENTER);root.addView(status,new LinearLayout.LayoutParams(-1,dp(70)));
+  Button cancel=new Button(this);cancel.setText(tr("Cancelar"));cancel.setAllCaps(false);cancel.setOnClickListener(v->{ending=true;finish();});root.addView(cancel,new LinearLayout.LayoutParams(-1,dp(48)));setContentView(root);
  }
  private int dp(int n){return (int)(n*getResources().getDisplayMetrics().density+.5f);}
  @Override protected void onResume(){super.onResume();active=true;start();}
@@ -40,7 +42,7 @@ public final class QrScanActivity extends Activity implements SurfaceHolder.Call
    List<String> modes=p.getSupportedFocusModes();if(modes.contains(Camera.Parameters.FOCUS_MODE_CONTINUOUS_PICTURE))p.setFocusMode(Camera.Parameters.FOCUS_MODE_CONTINUOUS_PICTURE);
    else if(modes.contains(Camera.Parameters.FOCUS_MODE_CONTINUOUS_VIDEO))p.setFocusMode(Camera.Parameters.FOCUS_MODE_CONTINUOUS_VIDEO);
    camera.setParameters(p);camera.startPreview();next(camera);
-  }catch(Exception e){stop();status.setText("Câmera indisponível. Volte e cole o código de sincronização.");}
+  }catch(Exception e){stop();status.setText(tr("Câmera indisponível. Volte e cole o código de sincronização."));}
  }
  private void stop(){Camera old=camera;camera=null;if(old!=null){try{old.setPreviewCallback(null);old.stopPreview();}catch(Exception ignored){}old.release();}}
  private void next(Camera expected){
@@ -57,6 +59,6 @@ public final class QrScanActivity extends Activity implements SurfaceHolder.Call
     final String result=code;
     runOnUiThread(()->{if(ending||camera!=expected||!active)return;if(!result.isEmpty()){ending=true;stop();Intent i=new Intent().putExtra(CODE,result);setResult(RESULT_OK,i);finish();}else next(expected);});
    });
-  });}catch(Exception e){stop();status.setText("Não foi possível ler o QR. Volte e cole o código.");}
+  });}catch(Exception e){stop();status.setText(tr("Não foi possível ler o QR. Volte e cole o código."));}
  }
 }

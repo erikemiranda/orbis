@@ -1,0 +1,32 @@
+<resources>
+ <string name="calendar_widget_description">Calendrier et délais de votre espace Orbis</string>
+ <string name="chat_widget_description">Raccourci privé vers votre chat Orbis</string>
+ <string name="ui_089a9c7d8737fad2">4 jours marqués</string>
+ <string name="ui_3065736f54f656cf">Personnel ›</string>
+ <string name="ui_334ead6cbe1d6183">JEU</string>
+ <string name="ui_4b6aa0e66e98e6b7">TÂCHES</string>
+ <string name="ui_5033d54b23b37629">DIM</string>
+ <string name="ui_58beb6ebe2d798b8">CALENDRIER</string>
+ <string name="ui_5f7f04cad57e74fc">MAR</string>
+ <string name="ui_630633a2e1e407bb">Ouvrir le chat ↗</string>
+ <string name="ui_6a4f4e0a704121a2">Connectez-vous dans Orbis</string>
+ <string name="ui_71a11ac26448cd8e">Ouvrir le chat privé</string>
+ <string name="ui_730708618eb7b50f">SAM</string>
+ <string name="ui_7b0f259d1ae72751">Actualiser les tâches</string>
+ <string name="ui_8107ad0113b1beae">Sélectionner un espace ›</string>
+ <string name="ui_8f5ba05fd302072d">LUN</string>
+ <string name="ui_98df98ad7e73194b">Nouvelle tâche</string>
+ <string name="ui_a17b82b47e97455a">Actualiser l’espace</string>
+ <string name="ui_a221862c1b5e2663">Ouvrir le calendrier</string>
+ <string name="ui_b4bed028f83ea70b">VEN</string>
+ <string name="ui_c2c5dcc6679dbbe6">Terminer la tâche</string>
+ <string name="ui_c5b41dd5b5de7e5a">Actualiser le calendrier</string>
+ <string name="ui_d8f65e96e482a37e">CHAT</string>
+ <string name="ui_df01a6bc042ee529">DÉCEMBRE 2026</string>
+ <string name="ui_e8ffdbfd890a52d7">Appuyez sur ↻ pour synchroniser</string>
+ <string name="ui_f398d494943601e4">MER</string>
+ <string name="widget_calendar_label">Orbis · Calendrier</string>
+ <string name="widget_chat_label">Orbis · Chat</string>
+ <string name="widget_description">Tâches en suspens depuis votre espace Orbis</string>
+ <string name="widget_task_label">Orbis · Tâches</string>
+</resources>

@@ -13,7 +13,8 @@ final class WidgetTask {
  String date(){return due.isEmpty()?start:due;}
  String time(){return due.isEmpty()?startTime:dueTime;}
  int bucket(LocalDate today){String d=date();if(d.isEmpty())return 3;int c=d.compareTo(today.toString());return c<0?0:c==0?1:2;}
- String detail(LocalDate today){String d=date();int b=bucket(today);String label=b==0?"Atrasada":b==1?"Hoje":b==2?LocalDate.parse(d).format(DateTimeFormatter.ofPattern("dd/MM")):"Sem prazo";return label+(time().isEmpty()?"":" "+time())+(project.isEmpty()?"":" · "+project);}
+ String detail(LocalDate today){return detail(today,new java.util.Locale("pt","BR"),v->v);}
+ String detail(LocalDate today,java.util.Locale locale,java.util.function.Function<String,String> tr){String d=date();int b=bucket(today);String label=b==0?tr.apply("Atrasada"):b==1?tr.apply("Hoje"):b==2?LocalDate.parse(d).format(DateTimeFormatter.ofPattern("en".equals(locale.getLanguage())?"MM/dd":"dd/MM",locale)):tr.apply("Sem prazo");return label+(time().isEmpty()?"":" "+time())+(project.isEmpty()?"":" · "+project);}
  static Comparator<WidgetTask> sorter(LocalDate today){return Comparator.comparingInt((WidgetTask t)->t.bucket(today)).thenComparing(WidgetTask::date).thenComparing(t->t.time().isEmpty()?"24:00":t.time()).thenComparingInt(t->"high".equals(t.priority)?0:1).thenComparingDouble(t->t.order).thenComparing(t->t.id);}
  static String deepLink(String space,String task,boolean add){
   return deepLink("tasks",space,task,add);

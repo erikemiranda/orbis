@@ -1,4 +1,5 @@
 # frozen_string_literal: true
+require_relative 'native_i18n'
 require 'tmpdir'
 require 'fileutils'
 require_relative 'avatar_photo'
@@ -14,33 +15,33 @@ module WorkspaceNative
     def image_file?(file);IMAGE_MIME.include?(file['mime'].to_s.downcase)||IMAGE_EXT.include?(File.extname(file['filename'].to_s).downcase);end
     def video_file?(file);mime=file['mime'].to_s.downcase;return false if mime.start_with?('audio/');VIDEO_MIME.include?(mime)||((mime.empty?||mime=='application/octet-stream')&&VIDEO_EXT.include?(File.extname(file['filename'].to_s).downcase));end
     def media_open_label(file)
-      return 'Abrir PDF' if pdf_file?(file)
-      return 'Abrir imagem' if image_file?(file)
-      return 'Ouvir áudio' if respond_to?(:audio_file?,true)&&audio_file?(file)
-      return 'Ver vídeo' if video_file?(file)
+      return WorkspaceNative::I18n.mark('Abrir PDF',"Abrir PDF") if pdf_file?(file)
+      return WorkspaceNative::I18n.mark('Abrir imagem',"Abrir imagem") if image_file?(file)
+      return WorkspaceNative::I18n.mark('Ouvir áudio',"Ouvir áudio") if respond_to?(:audio_file?,true)&&audio_file?(file)
+      return WorkspaceNative::I18n.mark('Ver vídeo',"Ver vídeo") if video_file?(file)
       nil
     end
-    def media_open_action?(label);['Abrir PDF','Abrir imagem','Ver vídeo','Ouvir áudio','Detalhes'].include?(label);end
+    def media_open_action?(label);[WorkspaceNative::I18n.mark('Abrir PDF',"Abrir PDF"),WorkspaceNative::I18n.mark('Abrir imagem',"Abrir imagem"),WorkspaceNative::I18n.mark('Ver vídeo',"Ver vídeo"),WorkspaceNative::I18n.mark('Ouvir áudio',"Ouvir áudio"),WorkspaceNative::I18n.mark('Detalhes',"Detalhes")].include?(label);end
     def viewer_expand_button(dlg)
       original=nil;control=nil
-      control=button(dlg,'Ampliar',{primary:false}) do
+      control=button(dlg,WorkspaceNative::I18n.mark('Ampliar',"Ampliar"),{primary:false}) do
         if original
-          dlg.set_size(original);original=nil;control.set_label('Ampliar')
+          dlg.set_size(original);original=nil;control.set_label(WorkspaceNative::I18n.mark('Ampliar',"Ampliar"))
         else
           original=dlg.get_screen_rect;center=Wx::Point.new(original.x+original.width/2,original.y+original.height/2);monitor=Wx::Display.get_from_point(center);monitor=0 if monitor<0
-          area=Wx::Display.new(monitor).get_client_area;dlg.set_size(area.x+6,area.y+6,[area.width-12,1].max,[area.height-12,1].max);control.set_label('Reduzir')
+          area=Wx::Display.new(monitor).get_client_area;dlg.set_size(area.x+6,area.y+6,[area.width-12,1].max,[area.height-12,1].max);control.set_label(WorkspaceNative::I18n.mark('Reduzir',"Reduzir"))
         end
         dlg.layout;dlg.refresh
       end
-      control.set_tool_tip('Ampliar ou reduzir a janela do leitor');control
+      control.set_tool_tip(WorkspaceNative::I18n.mark('Ampliar ou reduzir a janela do leitor',"Ampliar ou reduzir a janela do leitor"));control
     end
     def open_original_file(file)
       case media_open_label(file)
-      when 'Abrir PDF';open_pdf_reader(file)
-      when 'Abrir imagem';open_image_viewer(file)
-      when 'Ver vídeo';open_video_player(file)
-      when 'Ouvir áudio';open_audio_player(file)
-      else;Wx.message_box('Não há um visualizador interno para este formato. Use Baixar original se precisar exportá-lo.',@brand,Wx::OK|Wx::ICON_INFORMATION,self)
+      when WorkspaceNative::I18n.mark('Abrir PDF',"Abrir PDF");open_pdf_reader(file)
+      when WorkspaceNative::I18n.mark('Abrir imagem',"Abrir imagem");open_image_viewer(file)
+      when WorkspaceNative::I18n.mark('Ver vídeo',"Ver vídeo");open_video_player(file)
+      when WorkspaceNative::I18n.mark('Ouvir áudio',"Ouvir áudio");open_audio_player(file)
+      else;Wx.message_box(WorkspaceNative::I18n.mark('Não há um visualizador interno para este formato. Use Baixar original se precisar exportá-lo.',"Não há um visualizador interno para este formato. Use Baixar original se precisar exportá-lo."),@brand,Wx::OK|Wx::ICON_INFORMATION,self)
       end
     end
     def media_entry(file,predicate,limit)
@@ -48,7 +49,7 @@ module WorkspaceNative
       entry=item('files',file['id'])
       return nil unless entry&&entry['deletedAt'].to_s.empty?&&send(predicate,entry)
       unless entry['bytes'].to_i.between?(1,limit)
-        Wx.message_box("Arquivo acima de #{limit/(1024*1024)} MiB. Baixe o original para abrir no leitor do sistema.",@brand,Wx::OK|Wx::ICON_INFORMATION,self);return nil
+        Wx.message_box(WorkspaceNative::I18n.mark("Arquivo acima de #{limit/(1024*1024)} MiB. Baixe o original para abrir no leitor do sistema.","Arquivo acima de {0} MiB. Baixe o original para abrir no leitor do sistema."),@brand,Wx::OK|Wx::ICON_INFORMATION,self);return nil
       end
       entry
     end
@@ -77,7 +78,7 @@ module WorkspaceNative
     # Bounded local raster dimensions before any codec is asked to decode.
     def native_image_dimensions(path)
       data=File.binread(path,MAX_IMAGE+1)
-      raise 'Imagem acima do limite.' if data.bytesize>MAX_IMAGE
+      raise WorkspaceNative::I18n.mark('Imagem acima do limite.',"Imagem acima do limite.") if data.bytesize>MAX_IMAGE
       parsed=AvatarPhoto.dimensions(data);return parsed if parsed
       if data.start_with?('GIF87a','GIF89a')&&data.bytesize>=10
         return [:gif,*data.byteslice(6,4).unpack('vv')]
@@ -93,7 +94,7 @@ module WorkspaceNative
         when 'VP8X'
           w=data.byteslice(24,3).bytes.each_with_index.sum{|v,i|v<<(8*i)}+1;h=data.byteslice(27,3).bytes.each_with_index.sum{|v,i|v<<(8*i)}+1
           return [:webp,w,h]
-        when 'VP8 '
+        when WorkspaceNative::I18n.mark('VP8 ',"VP8 ")
           return [:webp,*data.byteslice(26,4).unpack('vv').map{|v|v&0x3fff}] if data.byteslice(23,3)=="\x9d\x01\x2a".b
         when 'VP8L'
           if data.getbyte(20)==0x2f
@@ -106,8 +107,8 @@ module WorkspaceNative
     def verified_video_container?(path)
       sample=File.binread(path,64);return false unless sample
       (sample.bytesize>=12&&%w[ftyp moov mdat wide free].include?(sample.byteslice(4,4)))||
-        (sample.start_with?('RIFF')&&sample.byteslice(8,4)=='AVI ')||
-        sample.start_with?("\x1a\x45\xdf\xa3".b,"\x00\x00\x01\xba".b,"\x00\x00\x01\xb3".b,"\x30\x26\xb2\x75\x8e\x66\xcf\x11".b)
+        (sample.start_with?('RIFF')&&sample.byteslice(8,4)==WorkspaceNative::I18n.mark('AVI ',"AVI "))||
+        sample.start_with?(WorkspaceNative::I18n.mark("\x1a\x45\xdf\xa3","\\x1a\\x45\\xdf\\xa3").b,WorkspaceNative::I18n.mark("\x00\x00\x01\xba","\\x00\\x00\\x01\\xba").b,WorkspaceNative::I18n.mark("\x00\x00\x01\xb3","\\x00\\x00\\x01\\xb3").b,WorkspaceNative::I18n.mark("\x30\x26\xb2\x75\x8e\x66\xcf\x11","\\x30\\x26\\xb2\\x75\\x8e\\x66\\xcf\\x11").b)
     end
     def open_image_viewer(file)
       entry=media_entry(file,:image_file?,MAX_IMAGE);return unless entry
@@ -115,10 +116,10 @@ module WorkspaceNative
       entries=[entry] unless entries.any?{|f|f['id']==entry['id']};index=entries.index{|f|f['id']==entry['id']}||0
       work=Queue.new;auth=Queue.new;worker=nil;auth_worker=nil;next_auth=Time.now+5;picture=nil;displayed=nil;bitmap=nil;drag=nil;zoom_steps=[0,25,50,75,100,150,200,300,400];zoom_idx=0;closed=false
       @modal_depth+=1
-      dlg=Wx::Dialog.new(self,Wx::ID_ANY,'Visualizador de imagens',size:[980,810],style:Wx::DEFAULT_DIALOG_STYLE|Wx::RESIZE_BORDER);dlg.set_background_colour(@bg);outer=Wx::BoxSizer.new(Wx::VERTICAL);dlg.set_sizer(outer)
+      dlg=Wx::Dialog.new(self,Wx::ID_ANY,WorkspaceNative::I18n.mark('Visualizador de imagens',"Visualizador de imagens"),size:[980,810],style:Wx::DEFAULT_DIALOG_STYLE|Wx::RESIZE_BORDER);dlg.set_background_colour(@bg);outer=Wx::BoxSizer.new(Wx::VERTICAL);dlg.set_sizer(outer)
       title=colored_label(dlg,entry['filename'].to_s,large:true);outer.add(title,0,Wx::EXPAND|Wx::ALL,12)
       controls=wrap_sizer;previous=following=zoom=download=nil
-      status=small_label(dlg,'Baixando imagem verificada…',@fg,points:9)
+      status=small_label(dlg,WorkspaceNative::I18n.mark('Baixando imagem verificada…',"Baixando imagem verificada…"),@fg,points:9)
       sc=Wx::ScrolledWindow.new(dlg,Wx::ID_ANY,style:Wx::HSCROLL|Wx::VSCROLL|Wx::BORDER_SIMPLE);sc.set_background_colour(Wx::Colour.new('#111111'));sc.set_scroll_rate(12,12);canvas=Wx::BoxSizer.new(Wx::VERTICAL);sc.set_sizer(canvas)
       bind_pan=->(widget) do
         widget.evt_left_down do |e|
@@ -144,7 +145,7 @@ module WorkspaceNative
         old_view=sc.get_view_start;vx,vy=old_view.respond_to?(:x) ? [old_view.x,old_view.y] : old_view;displayed=[dw,dh]
         canvas.clear(true);preview=dw==w&&dh==h ? picture : picture.scale(dw,dh);bitmap=Wx::StaticBitmap.new(sc,Wx::ID_ANY,Wx::Bitmap.new(preview));canvas.add(bitmap,0,Wx::ALIGN_CENTER_HORIZONTAL|Wx::ALL,10);bind_pan.call(bitmap)
         sc.layout;sc.fit_inside;sc.scroll(zoom_idx==0 ? 0 : vx,zoom_idx==0 ? 0 : vy)
-        status.set_label("#{index+1}/#{entries.length} · #{w}×#{h} px · #{(ratio*100).round}%")
+        status.set_label(WorkspaceNative::I18n.mark("#{index+1}/#{entries.length} · #{w}×#{h} px · #{(ratio*100).round}%","{0}/{1} · {2}×{3} px · {4}%"))
         @debug_image_viewer={'index'=>index,'total'=>entries.length,'width'=>w,'height'=>h,'shownWidth'=>dw,'shownHeight'=>dh,'zoom'=>zoom_steps[zoom_idx],'filename'=>entry['filename'],'viewport'=>[sc.get_client_size.width,sc.get_client_size.height],'scroll'=>[0,0]} if @debug_file
         write_debug if @debug_file
       end
@@ -154,23 +155,23 @@ module WorkspaceNative
         next if worker&.alive?||closed||target<0||target>=entries.length
         index=target;entry=entries[index];picture=nil;displayed=nil;zoom_idx=0;zoom.set_selection(0)
         canvas.clear(true);sc.layout;sc.fit_inside;sc.scroll(0,0)
-        title.set_label(entry['filename'].to_s);status.set_label('Baixando imagem verificada…');[previous,following,zoom,download].each{|b|b.enable(false)}
+        title.set_label(entry['filename'].to_s);status.set_label(WorkspaceNative::I18n.mark('Baixando imagem verificada…',"Baixando imagem verificada…"));[previous,following,zoom,download].each{|b|b.enable(false)}
         captured=entry;target_path=File.join(dir,'image-raster')
         worker=Thread.new do
           begin
             File.delete(target_path) if File.file?(target_path)
             @api.download(space,captured,target_path)
             type,w,h=native_image_dimensions(target_path)
-            raise 'Formato de imagem não suportado ou dimensões acima do limite (24 MP).' unless type&&w.between?(1,12000)&&h.between?(1,12000)&&w*h<=24_000_000
+            raise WorkspaceNative::I18n.mark('Formato de imagem não suportado ou dimensões acima do limite (24 MP).',"Formato de imagem não suportado ou dimensões acima do limite (24 MP).") unless type&&w.between?(1,12000)&&h.between?(1,12000)&&w*h<=24_000_000
             work<<[:ok,target_path,type,w,h]
           rescue StandardError=>e;work<<[:error,e];end
         end
       end
-      previous=button(dlg,'‹ Anterior',enabled:false){load_image.call(index-1)};controls.add(previous,0,Wx::RIGHT|Wx::BOTTOM,6)
-      following=button(dlg,'Próxima ›',enabled:false){load_image.call(index+1)};controls.add(following,0,Wx::RIGHT|Wx::BOTTOM,6)
-      zoom=choice_control(dlg,Wx::ID_ANY,choices:['Ajustar à janela']+zoom_steps.drop(1).map{|z|"#{z}%"});zoom.set_selection(0);zoom.set_min_size([155,34]);zoom.enable(false);controls.add(zoom,0,Wx::RIGHT|Wx::BOTTOM,6)
+      previous=button(dlg,WorkspaceNative::I18n.mark('‹ Anterior',"‹ Anterior"),enabled:false){load_image.call(index-1)};controls.add(previous,0,Wx::RIGHT|Wx::BOTTOM,6)
+      following=button(dlg,WorkspaceNative::I18n.mark('Próxima ›',"Próxima ›"),enabled:false){load_image.call(index+1)};controls.add(following,0,Wx::RIGHT|Wx::BOTTOM,6)
+      zoom=choice_control(dlg,Wx::ID_ANY,choices:[WorkspaceNative::I18n.mark('Ajustar à janela',"Ajustar à janela")]+zoom_steps.drop(1).map{|z|"#{z}%"});zoom.set_selection(0);zoom.set_min_size([155,34]);zoom.enable(false);controls.add(zoom,0,Wx::RIGHT|Wx::BOTTOM,6)
       zoom.evt_choice(zoom.get_id){zoom_idx=zoom.get_selection;draw.call}
-      zoom.set_tool_tip('Ctrl + / Ctrl - · Ctrl 0 ajusta à janela')
+      zoom.set_tool_tip(WorkspaceNative::I18n.mark('Ctrl + / Ctrl - · Ctrl 0 ajusta à janela',"Ctrl + / Ctrl - · Ctrl 0 ajusta à janela"))
       dlg.evt_char_hook do |event|
         command=ViewerZoom.command(event)
         if command&&picture&&zoom.is_enabled
@@ -184,8 +185,8 @@ module WorkspaceNative
           zoom.set_selection(zoom_idx);draw.call
         else;event.skip;end
       end
-      download=button(dlg,'↓ Baixar original',enabled:false){save_file(entry)};controls.add(download,0,Wx::RIGHT|Wx::BOTTOM,6)
-      controls.add(viewer_expand_button(dlg),0,Wx::RIGHT|Wx::BOTTOM,6);controls.add(button(dlg,'Fechar'){dlg.end_modal(Wx::ID_CANCEL)},0,Wx::BOTTOM,6);outer.add(controls,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT,12);outer.add(status,0,Wx::EXPAND|Wx::ALL,12);outer.add(sc,1,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::BOTTOM,12)
+      download=button(dlg,WorkspaceNative::I18n.mark('↓ Baixar original',"↓ Baixar original"),enabled:false){save_file(entry)};controls.add(download,0,Wx::RIGHT|Wx::BOTTOM,6)
+      controls.add(viewer_expand_button(dlg),0,Wx::RIGHT|Wx::BOTTOM,6);controls.add(button(dlg,WorkspaceNative::I18n.mark('Fechar',"Fechar")){dlg.end_modal(Wx::ID_CANCEL)},0,Wx::BOTTOM,6);outer.add(controls,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT,12);outer.add(status,0,Wx::EXPAND|Wx::ALL,12);outer.add(sc,1,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::BOTTOM,12)
       @debug_image_controls={'zoom'=>zoom,'viewport'=>sc} if @debug_file
       timer=Wx::Timer.new(dlg);dlg.evt_timer(timer.get_id) do
         Thread.pass
@@ -205,7 +206,7 @@ module WorkspaceNative
           if picture.is_ok&&picture.get_width==w&&picture.get_height==h
             draw.call;zoom.enable(true)
           else
-            picture=nil;status.set_label('Não foi possível decodificar esta imagem.')
+            picture=nil;status.set_label(WorkspaceNative::I18n.mark('Não foi possível decodificar esta imagem.',"Não foi possível decodificar esta imagem."))
           end
         else
           e=res.first
@@ -228,18 +229,18 @@ module WorkspaceNative
     def open_video_player(file)
       entry=media_entry(file,:video_file?,MAX_VIDEO);return unless entry
       unless defined?(Wx::MediaCtrl)
-        Wx.message_box('Leitor multimídia indisponível no sistema. Baixe o vídeo original.',@brand,Wx::OK|Wx::ICON_INFORMATION,self);return
+        Wx.message_box(WorkspaceNative::I18n.mark('Leitor multimídia indisponível no sistema. Baixe o vídeo original.',"Leitor multimídia indisponível no sistema. Baixe o vídeo original."),@brand,Wx::OK|Wx::ICON_INFORMATION,self);return
       end
       space=@space;dir=Dir.mktmpdir('workspace-video-');work=Queue.new;auth=Queue.new;auth_worker=nil;next_auth=Time.now+5;ready=false;load_deadline=nil;media=nil;worker=nil;notice=nil
       @modal_depth+=1
-      dlg=Wx::Dialog.new(self,Wx::ID_ANY,'Player de vídeo',size:[950,690],style:Wx::DEFAULT_DIALOG_STYLE|Wx::RESIZE_BORDER);dlg.set_background_colour(@bg);outer=Wx::BoxSizer.new(Wx::VERTICAL);dlg.set_sizer(outer)
+      dlg=Wx::Dialog.new(self,Wx::ID_ANY,WorkspaceNative::I18n.mark('Player de vídeo',"Player de vídeo"),size:[950,690],style:Wx::DEFAULT_DIALOG_STYLE|Wx::RESIZE_BORDER);dlg.set_background_colour(@bg);outer=Wx::BoxSizer.new(Wx::VERTICAL);dlg.set_sizer(outer)
       outer.add(colored_label(dlg,entry['filename'].to_s,large:true),0,Wx::EXPAND|Wx::ALL,12)
       viewport=Wx::ScrolledWindow.new(dlg,Wx::ID_ANY,style:Wx::HSCROLL|Wx::VSCROLL|Wx::BORDER_SIMPLE)
       viewport.set_background_colour(Wx::Colour.new('#000000'));viewport.set_min_size([240,160]);viewport.set_scroll_rate(12,12)
       outer.add(viewport,1,Wx::EXPAND|Wx::ALL,12)
       media=Wx::MediaCtrl.new;created=media.create(viewport,Wx::ID_ANY,'',Wx::DEFAULT_POSITION,[320,180],Wx::MC_NO_AUTORESIZE)
       unless created
-        Wx.message_box('Codec ou leitor multimídia indisponível. Baixe o original.',@brand,Wx::OK|Wx::ICON_INFORMATION,self);return
+        Wx.message_box(WorkspaceNative::I18n.mark('Codec ou leitor multimídia indisponível. Baixe o original.',"Codec ou leitor multimídia indisponível. Baixe o original."),@brand,Wx::OK|Wx::ICON_INFORMATION,self);return
       end
       media.set_background_colour(Wx::Colour.new('#000000'))
       # 100% is fit-to-window, not native-pixel size; zooming from there
@@ -278,13 +279,13 @@ module WorkspaceNative
       bind_video_pan.call(viewport);bind_video_pan.call(media)
       viewport.evt_size{|e|e.skip;call_after{resize_video.call if native_window_alive?(viewport)}}
 
-      status=small_label(dlg,'Baixando vídeo verificado…',@fg,points:9);outer.add(status,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT,12)
+      status=small_label(dlg,WorkspaceNative::I18n.mark('Baixando vídeo verificado…',"Baixando vídeo verificado…"),@fg,points:9);outer.add(status,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT,12)
       slider=Wx::Slider.new(dlg,Wx::ID_ANY,0,0,1000);slider.enable(false);outer.add(slider,0,Wx::EXPAND|Wx::ALL,12)
       controls=wrap_sizer
-      play=button(dlg,'▶ Reproduzir',enabled:false){notice=media.play ? nil : 'O codec não conseguiu iniciar a reprodução.'};controls.add(play,0,Wx::RIGHT|Wx::BOTTOM,6)
-      pause=button(dlg,'Pausar',enabled:false){notice=media.pause ? nil : 'Não foi possível pausar o vídeo.'};controls.add(pause,0,Wx::RIGHT|Wx::BOTTOM,6)
-      stop=button(dlg,'Parar',enabled:false){notice=media.stop ? nil : 'Não foi possível parar o vídeo.'};controls.add(stop,0,Wx::RIGHT|Wx::BOTTOM,6)
-      zoom=choice_control(dlg,Wx::ID_ANY,choices:video_zooms.map{|z|z==100 ? 'Ajustar à janela' : "#{z}% da janela"});zoom.set_selection(video_zooms.index(100));zoom.enable(false);zoom.set_min_size([146,34]);zoom.set_tool_tip('Ctrl + / Ctrl - · Ctrl 0 ajusta à janela');controls.add(zoom,0,Wx::RIGHT|Wx::BOTTOM,6)
+      play=button(dlg,WorkspaceNative::I18n.mark('▶ Reproduzir',"▶ Reproduzir"),enabled:false){notice=media.play ? nil : WorkspaceNative::I18n.mark('O codec não conseguiu iniciar a reprodução.',"O codec não conseguiu iniciar a reprodução.")};controls.add(play,0,Wx::RIGHT|Wx::BOTTOM,6)
+      pause=button(dlg,WorkspaceNative::I18n.mark('Pausar',"Pausar"),enabled:false){notice=media.pause ? nil : WorkspaceNative::I18n.mark('Não foi possível pausar o vídeo.',"Não foi possível pausar o vídeo.")};controls.add(pause,0,Wx::RIGHT|Wx::BOTTOM,6)
+      stop=button(dlg,WorkspaceNative::I18n.mark('Parar',"Parar"),enabled:false){notice=media.stop ? nil : WorkspaceNative::I18n.mark('Não foi possível parar o vídeo.',"Não foi possível parar o vídeo.")};controls.add(stop,0,Wx::RIGHT|Wx::BOTTOM,6)
+      zoom=choice_control(dlg,Wx::ID_ANY,choices:video_zooms.map{|z|z==100 ? WorkspaceNative::I18n.mark('Ajustar à janela',"Ajustar à janela") : WorkspaceNative::I18n.mark("#{z}% da janela","{0}% da janela")});zoom.set_selection(video_zooms.index(100));zoom.enable(false);zoom.set_min_size([146,34]);zoom.set_tool_tip(WorkspaceNative::I18n.mark('Ctrl + / Ctrl - · Ctrl 0 ajusta à janela',"Ctrl + / Ctrl - · Ctrl 0 ajusta à janela"));controls.add(zoom,0,Wx::RIGHT|Wx::BOTTOM,6)
       zoom.evt_choice(zoom.get_id){video_zoom=video_zooms[zoom.get_selection];resize_video.call}
       dlg.evt_char_hook do |event|
         command=ViewerZoom.command(event)
@@ -293,16 +294,16 @@ module WorkspaceNative
           if target;video_zoom=target;zoom.set_selection(video_zooms.index(target));resize_video.call;end
         else;event.skip;end
       end
-      controls.add(small_label(dlg,'Volume'),0,Wx::ALIGN_CENTER_VERTICAL|Wx::RIGHT,6)
+      controls.add(small_label(dlg,WorkspaceNative::I18n.mark('Volume',"Volume")),0,Wx::ALIGN_CENTER_VERTICAL|Wx::RIGHT,6)
       volume=Wx::Slider.new(dlg,Wx::ID_ANY,70,0,100);volume.set_min_size([110,30]);volume.enable(false);controls.add(volume,0,Wx::RIGHT|Wx::BOTTOM,6)
-      controls.add(button(dlg,'↓ Baixar original'){save_file(entry)},0,Wx::RIGHT|Wx::BOTTOM,6);controls.add(viewer_expand_button(dlg),0,Wx::RIGHT|Wx::BOTTOM,6);controls.add(button(dlg,'Fechar'){dlg.end_modal(Wx::ID_CANCEL)},0,Wx::BOTTOM,6);outer.add(controls,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::BOTTOM,12)
-      slider.evt_slider(slider.get_id){notice=media.seek((media.length*slider.get_value/1000.0).round)>=0 ? nil : 'O formato não permite buscar posições.' if ready&&media.length>0}
-      volume.evt_slider(volume.get_id){notice=media.set_volume(volume.get_value/100.0) ? nil : 'O codec não permite controlar o volume.' if ready}
+      controls.add(button(dlg,WorkspaceNative::I18n.mark('↓ Baixar original',"↓ Baixar original")){save_file(entry)},0,Wx::RIGHT|Wx::BOTTOM,6);controls.add(viewer_expand_button(dlg),0,Wx::RIGHT|Wx::BOTTOM,6);controls.add(button(dlg,WorkspaceNative::I18n.mark('Fechar',"Fechar")){dlg.end_modal(Wx::ID_CANCEL)},0,Wx::BOTTOM,6);outer.add(controls,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::BOTTOM,12)
+      slider.evt_slider(slider.get_id){notice=media.seek((media.length*slider.get_value/1000.0).round)>=0 ? nil : WorkspaceNative::I18n.mark('O formato não permite buscar posições.',"O formato não permite buscar posições.") if ready&&media.length>0}
+      volume.evt_slider(volume.get_id){notice=media.set_volume(volume.get_value/100.0) ? nil : WorkspaceNative::I18n.mark('O codec não permite controlar o volume.',"O codec não permite controlar o volume.") if ready}
       dlg.evt_media_loaded(media.get_id) do
         ready=true;load_deadline=nil
         original=media.get_best_size;source_size=[original.width,original.height] if original.width>0&&original.height>0
         media.set_volume(volume.get_value/100.0);[slider,play,pause,stop,volume,zoom].each{|b|b.enable(true)}
-        status.set_label('Pronto. Pressione Reproduzir.');dlg.layout;resize_video.call
+        status.set_label(WorkspaceNative::I18n.mark('Pronto. Pressione Reproduzir.',"Pronto. Pressione Reproduzir."));dlg.layout;resize_video.call
       end
       @debug_video_controls={'seek'=>slider,'volume'=>volume,'media'=>media,'zoom'=>zoom,'viewport'=>viewport} if @debug_file
       timer=Wx::Timer.new(dlg);dlg.evt_timer(timer.get_id) do
@@ -317,15 +318,15 @@ module WorkspaceNative
         begin
           kind,result=work.pop(true)
           if kind==:ok
-            status.set_label('Abrindo vídeo local…');load_deadline=Time.now+20
-            unless media.load(result);load_deadline=nil;status.set_label('Formato ou codec indisponível. Baixe o original.');end
+            status.set_label(WorkspaceNative::I18n.mark('Abrindo vídeo local…',"Abrindo vídeo local…"));load_deadline=Time.now+20
+            unless media.load(result);load_deadline=nil;status.set_label(WorkspaceNative::I18n.mark('Formato ou codec indisponível. Baixe o original.',"Formato ou codec indisponível. Baixe o original."));end
           else
             if result.is_a?(WorkspaceApi::Error)&&[401,403].include?(result.status);dlg.end_modal(Wx::ID_CANCEL);next;end
             status.set_label(result.message.to_s[0,180])
           end
         rescue ThreadError;end
         if load_deadline&&Time.now>load_deadline
-          load_deadline=nil;status.set_label('O leitor nativo não conseguiu abrir este codec. Baixe o original.')
+          load_deadline=nil;status.set_label(WorkspaceNative::I18n.mark('O leitor nativo não conseguiu abrir este codec. Baixe o original.',"O leitor nativo não conseguiu abrir este codec. Baixe o original."))
         end
         if ready
           length=[media.length,0].max;position=[media.tell,0].max
@@ -335,10 +336,10 @@ module WorkspaceNative
           write_debug if @debug_file
         end
       end
-      suffix=File.extname(entry['filename'].to_s).downcase;suffix='.mp4' unless VIDEO_EXT.include?(suffix);local=File.join(dir,"video#{suffix}")
+      suffix=File.extname(entry['filename'].to_s).downcase;suffix='.mp4' unless VIDEO_EXT.include?(suffix);local=File.join(dir,WorkspaceNative::I18n.mark("video#{suffix}","video{0}"))
       worker=Thread.new do
         begin
-          @api.download(space,entry,local);raise 'Contêiner de vídeo não reconhecido.' unless verified_video_container?(local)
+          @api.download(space,entry,local);raise WorkspaceNative::I18n.mark('Contêiner de vídeo não reconhecido.',"Contêiner de vídeo não reconhecido.") unless verified_video_container?(local)
           work<<[:ok,local]
         rescue StandardError=>e;work<<[:error,e];end
       end

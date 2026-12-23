@@ -35,7 +35,7 @@ with sync_playwright() as pw:
  deleteChunks:id=>{for(let i=localStorage.length-1;i>=0;i--){let k=localStorage.key(i);if(k.startsWith('mock-part:'+id+':'))localStorage.removeItem(k)}},
  updateLegacyProfile:()=>true,exportFile:()=>true,connectComputer:()=>window.connectRequested=true,checkUpdate:()=>window.updateRequested=true,openBrowser:()=>true,closeLocal:()=>window.closeRequested=true
  };''')
- page.goto('https://orbis-local.invalid/index.html');page.locator('#app').wait_for(state='visible',timeout=15000);assert page.evaluate('isSecureContext&&!!crypto.subtle')
+ page.add_init_script("localStorage.setItem('orbis_locale_v1','pt')");page.goto('https://orbis-local.invalid/index.html');page.locator('#app').wait_for(state='visible',timeout=15000);assert page.evaluate('isSecureContext&&!!crypto.subtle')
  def close_dialog():
   if page.locator('#dialog').evaluate('(e)=>e.open'):
    page.locator('#dialog-close').click()

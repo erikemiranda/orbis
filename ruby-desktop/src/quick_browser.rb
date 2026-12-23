@@ -1,4 +1,5 @@
 # frozen_string_literal: true
+require_relative 'native_i18n'
 require 'rbconfig'
 module WorkspaceNative
   # This optional subprocess owns a separate browser profile. It receives no
@@ -18,8 +19,8 @@ module WorkspaceNative
       SAFE_ENV.each_with_object({}){|key,out|value=source[key];out[key]=value if value && !value.empty?}
     end
     def launch(brand)
-      raise 'O navegador interno requer Windows e o pacote WebView2.' unless installed?
-      raise 'Identidade do aplicativo inválida.' unless %w[Mirandesk Orbis].include?(brand)
+      raise WorkspaceNative::I18n.mark('O navegador interno requer Windows e o pacote WebView2.',"O navegador interno requer Windows e o pacote WebView2.") unless installed?
+      raise WorkspaceNative::I18n.mark('Identidade do aplicativo inválida.',"Identidade do aplicativo inválida.") unless %w[Mirandesk Orbis].include?(brand)
       base=directory
       exe=File.join(base,'QuickBrowser.exe')
       # Argument array semantics: no shell interpretation; only brand label.

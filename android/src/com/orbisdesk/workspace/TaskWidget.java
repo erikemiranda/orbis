@@ -167,24 +167,25 @@ public class TaskWidget extends AppWidgetProvider {
   AppWidgetManager mgr=AppWidgetManager.getInstance(c);String sp=selected(c,id),token=Secrets.get(c),k=kind(c,id);JSONObject data=cached(c,id,token);
   RemoteViews root=new RemoteViews(c.getPackageName(),"calendar".equals(k)?R.layout.calendar_widget:"chat".equals(k)?R.layout.chat_widget:R.layout.task_widget);
   PendingIntent open=link(c,id,sp,"",false);
+  root.setTextViewText(R.id.widget_heading,AppLocale.text(c,"chat".equals(k)?"CHAT":"calendar".equals(k)?"CALENDÁRIO":"TAREFAS"));root.setContentDescription(R.id.widget_refresh,AppLocale.text(c,"calendar".equals(k)?"Atualizar calendário":"chat".equals(k)?"Atualizar espaço":"Atualizar tarefas"));
   root.setOnClickPendingIntent(R.id.widget_heading,open);root.setOnClickPendingIntent(R.id.widget_space,configure(c,id));
   root.setOnClickPendingIntent(R.id.widget_refresh,event(c,id,REFRESH,sp,""));root.setOnClickPendingIntent(R.id.widget_status,open);
-  root.setTextViewText(R.id.widget_space,data==null?"Espaço do PC ›":"PC · "+data.optString("name")+" ›");
-  String status=override;int count=0;boolean writable=canWrite(data);
+  root.setTextViewText(R.id.widget_space,data==null?AppLocale.text(c,"Espaço do PC ›"):"PC · "+data.optString("name")+" ›");
+  String status=override==null?null:AppLocale.text(c,override);int count=0;boolean writable=canWrite(data);
   boolean recent=online||(override==null&&data!=null&&System.currentTimeMillis()-data.optLong("checked",0)<120000);
   if("chat".equals(k)){
-   root.setOnClickPendingIntent(R.id.chat_open,open);
-   if(status==null&&data!=null)status="Chat privado · abrir app";
+   root.setTextViewText(R.id.chat_open,AppLocale.text(c,"Abrir chat ↗"));root.setContentDescription(R.id.chat_open,AppLocale.text(c,"Abrir chat privado"));root.setOnClickPendingIntent(R.id.chat_open,open);
+   if(status==null&&data!=null)status=AppLocale.text(c,"Chat privado · abrir app");
   }else{
    root.setViewVisibility(R.id.widget_add,("calendar".equals(k)||writable)?View.VISIBLE:View.GONE);
-   root.setOnClickPendingIntent(R.id.widget_add,"calendar".equals(k)?open:link(c,id,sp,"",true));
+   root.setContentDescription(R.id.widget_add,AppLocale.text(c,"calendar".equals(k)?"Abrir calendário":"Nova tarefa"));root.setOnClickPendingIntent(R.id.widget_add,"calendar".equals(k)?open:link(c,id,sp,"",true));
    int height=mgr.getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT,220);
    int slots=Math.max(1,Math.min(10,(height-104)/48));
    LocalDate today=LocalDate.now();
    if("calendar".equals(k)){
-    WidgetMonth month=new WidgetMonth(today);root.setTextViewText(R.id.widget_heading,month.title());
+    WidgetMonth month=new WidgetMonth(today);root.setTextViewText(R.id.widget_heading,month.title(AppLocale.locale(c)));
     int width=mgr.getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH,220);boolean narrow=width<185;
-    float textSize=height<180?8f:width<185?10f:12f;String[] weekdays=narrow?new String[]{"D","S","T","Q","Q","S","S"}:new String[]{"DOM","SEG","TER","QUA","QUI","SEX","SÁB"};
+    float textSize=height<180?8f:width<185?10f:12f;String[] weekdays=AppLocale.weekdays(c,narrow);
     int[] weekdayIds={R.id.cal_weekday_0,R.id.cal_weekday_1,R.id.cal_weekday_2,R.id.cal_weekday_3,R.id.cal_weekday_4,R.id.cal_weekday_5,R.id.cal_weekday_6};for(int j=0;j<7;j++)root.setTextViewText(weekdayIds[j],weekdays[j]);
     JSONArray days=data!=null&&month.month.toString().equals(data.optString("month"))?data.optJSONArray("days"):null;
     if(days!=null&&days.length()==month.counts.length)for(int j=0;j<days.length();j++)month.counts[j]=Math.max(0,Math.min(9999,days.optInt(j,0)));else days=null;
@@ -193,9 +194,9 @@ public class TaskWidget extends AppWidgetProvider {
      String label=inside?String.valueOf(date.getDayOfMonth()):"";if(marks>0&&!narrow)label+="•";
      root.setTextViewText(cell,label);root.setTextViewTextSize(cell,android.util.TypedValue.COMPLEX_UNIT_SP,textSize);root.setTextColor(cell,current?0xff111111:marks>0?0xff8FE3CA:0xffE8EEF0);
      if(current)root.setInt(cell,"setBackgroundResource",R.drawable.widget_calendar_today);else root.setInt(cell,"setBackgroundResource",R.drawable.widget_calendar_cell);
-     root.setContentDescription(cell,inside?date.toString()+(current?", hoje":"")+(marks>0?", "+marks+" compromisso(s)":""):"Dia fora do mês");root.setOnClickPendingIntent(cell,open);
+     root.setContentDescription(cell,inside?date.format(java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.FULL).withLocale(AppLocale.locale(c)))+(current?AppLocale.text(c,", hoje"):"")+(marks>0?", "+marks+AppLocale.text(c," compromisso(s)"):""):AppLocale.text(c,"Dia fora do mês"));root.setOnClickPendingIntent(cell,open);
     }
-    count=month.total();if(status==null&&data!=null)status=days==null?"Atualize para marcar as datas":month.marked()==0?"Nenhuma data marcada":month.marked()+" dia(s) marcado(s)";
+    count=month.total();if(status==null&&data!=null)status=days==null?AppLocale.text(c,"Atualize para marcar as datas"):month.marked()==0?AppLocale.text(c,"Nenhuma data marcada"):month.marked()+AppLocale.text(c," dia(s) marcado(s)");
    }else{
     root.removeAllViews(R.id.widget_rows);
     ArrayList<WidgetTask> rows=new ArrayList<>();JSONArray tasks=data==null?null:data.optJSONArray("tasks");
@@ -203,16 +204,16 @@ public class TaskWidget extends AppWidgetProvider {
     rows.sort(WidgetTask.sorter(today));
     for(int j=0;j<Math.min(slots,rows.size());j++){
      WidgetTask t=rows.get(j);RemoteViews row=new RemoteViews(c.getPackageName(),R.layout.task_widget_row);
-     row.setTextViewText(R.id.row_title,t.title.isEmpty()?"Sem título":t.title);row.setTextViewText(R.id.row_due,t.detail(today));row.setTextViewText(R.id.row_check,writable&&recent?"□":"·");
-     row.setContentDescription(R.id.row_check,writable&&recent?"Concluir "+t.title:"Abrir "+t.title);
+     row.setTextViewText(R.id.row_title,t.title.isEmpty()?AppLocale.text(c,"Sem título"):t.title);row.setTextViewText(R.id.row_due,t.detail(today,AppLocale.locale(c),v->AppLocale.text(c,v)));row.setTextViewText(R.id.row_check,writable&&recent?"□":"·");
+     row.setContentDescription(R.id.row_check,writable&&recent?AppLocale.text(c,"Concluir ")+t.title:AppLocale.text(c,"Abrir ")+t.title);
      row.setOnClickPendingIntent(R.id.row_open,link(c,id,sp,t.id,false));
      row.setOnClickPendingIntent(R.id.row_check,writable&&recent?event(c,id,COMPLETE,sp,t.id):link(c,id,sp,t.id,false));root.addView(R.id.widget_rows,row);
     }
-    count=data==null?0:data.optInt("count",rows.size());if(status==null&&data!=null)status=rows.isEmpty()?"Nenhuma pendência":count+" pendente(s)"+(writable?"":" · só leitura");
+    count=data==null?0:data.optInt("count",rows.size());if(status==null&&data!=null)status=rows.isEmpty()?AppLocale.text(c,"Nenhuma pendência"):count+AppLocale.text(c," pendente(s)")+(writable?"":AppLocale.text(c," · só leitura"));
    }
   }
-  if(status==null)status=OriginPolicy.token(token)?"Sem dados · toque ↻ ou abra app":"Conecte no Orbis";
-  if(override==null&&data!=null&&!recent&&!"chat".equals(k))status+=" · última consulta";
+  if(status==null)status=OriginPolicy.token(token)?AppLocale.text(c,"Sem dados · toque ↻ ou abra app"):AppLocale.text(c,"Conecte no Orbis");
+  if(override==null&&data!=null&&!recent&&!"chat".equals(k))status+=AppLocale.text(c," · última consulta");
   root.setTextViewText(R.id.widget_status,status);mgr.updateAppWidget(id,root);
  }
 }

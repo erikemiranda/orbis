@@ -1,4 +1,5 @@
 # frozen_string_literal: true
+require_relative 'native_i18n'
 require 'json'
 require 'open3'
 require 'tmpdir'
@@ -31,7 +32,7 @@ module WorkspaceNative
         generation=Object.new;lock.synchronize{@generation=generation}
         queue=(@events||=Queue.new)
         Thread.new do
-          dir=Dir.mktmpdir('workspace-audio-');path=File.join(dir,"audio.#{ext}")
+          dir=Dir.mktmpdir('workspace-audio-');path=File.join(dir,WorkspaceNative::I18n.mark("audio.#{ext}","audio.{0}"))
           begin
             api.download(space,file,path)
             retained=lock.synchronize do
@@ -40,7 +41,7 @@ module WorkspaceNative
             FileUtils.remove_entry_secure(dir) unless retained
           rescue StandardError
             FileUtils.remove_entry_secure(dir) rescue nil
-            queue<<[generation,:error,'Não foi possível baixar e verificar o áudio.']
+            queue<<[generation,:error,WorkspaceNative::I18n.mark('Não foi possível baixar e verificar o áudio.',"Não foi possível baixar e verificar o áudio.")]
           end
         end
       end
@@ -64,7 +65,7 @@ module WorkspaceNative
         end
         Thread.new{begin;while err.read(4096);end;rescue IOError;ensure;err.close rescue nil;end}
       rescue StandardError
-        fail_player('Não foi possível abrir o decodificador de áudio.')
+        fail_player(WorkspaceNative::I18n.mark('Não foi possível abrir o decodificador de áudio.',"Não foi possível abrir o decodificador de áudio."))
       end
       def poll
         return unless @events
@@ -81,7 +82,7 @@ module WorkspaceNative
             end
             launch(args[0],args[1],gen)
           when :error;fail_player(args[0])
-          when :ended;fail_player('Decodificador encerrado.') unless @state[:error]
+          when :ended;fail_player(WorkspaceNative::I18n.mark('Decodificador encerrado.',"Decodificador encerrado.")) unless @state[:error]
           when :status
             row=args[0]
             if row['error'];fail_player(row['error'].to_s[0,160]);next;end
@@ -94,21 +95,21 @@ module WorkspaceNative
           end
         end
         if @state && @state[:loading] && Process.clock_gettime(Process::CLOCK_MONOTONIC)-@started>75
-          fail_player('Tempo limite ao preparar o áudio.')
+          fail_player(WorkspaceNative::I18n.mark('Tempo limite ao preparar o áudio.',"Tempo limite ao preparar o áudio."))
         end
       end
       def command(str)
         return unless @in && !@in.closed?
         @in.write(str+"\n");@in.flush
       rescue StandardError
-        fail_player('Decodificador indisponível.')
+        fail_player(WorkspaceNative::I18n.mark('Decodificador indisponível.',"Decodificador indisponível."))
       end
       def toggle
         command(@state[:playing] ? 'pause' : 'play') if @state && @state[:duration]
       end
       def seek(fraction)
         return unless @state && @state[:duration]
-        command(format('seek:%.4f',fraction.to_f.clamp(0,1)*@state[:duration]))
+        command(format(WorkspaceNative::I18n.mark('seek:%.4f',"seek:%.4f"),fraction.to_f.clamp(0,1)*@state[:duration]))
       end
       def fail_player(message)
         k,o=@key,@owner
@@ -127,7 +128,7 @@ module WorkspaceNative
         @key=nil;@state={};@owner=nil
         i,w,d=@in,@wait,@dir;@in=@wait=@dir=nil
         if i
-          begin;i.write("pause\nclose\n");i.flush;i.close;rescue StandardError;end
+          begin;i.write(WorkspaceNative::I18n.mark("pause\nclose\n","pause\nclose\n"));i.flush;i.close;rescue StandardError;end
         end
         @previous_wait=w if w
         if w || d
@@ -168,10 +169,10 @@ module WorkspaceNative
         end
         update_inline_audio
       end
-      play.set_min_size([33,32]);play.set_tool_tip('Reproduzir ou pausar áudio')
+      play.set_min_size([33,32]);play.set_tool_tip(WorkspaceNative::I18n.mark('Reproduzir ou pausar áudio',"Reproduzir ou pausar áudio"))
       line.add(play,0,Wx::ALIGN_CENTER_VERTICAL|Wx::RIGHT,6)
       body=Wx::BoxSizer.new(Wx::VERTICAL)
-      wave=Wx::Panel.new(outer);wave.set_min_size([92,29]);wave.set_background_colour(parent.get_background_colour);wave.set_tool_tip('Clique para avançar ou voltar no áudio')
+      wave=Wx::Panel.new(outer);wave.set_min_size([92,29]);wave.set_background_colour(parent.get_background_colour);wave.set_tool_tip(WorkspaceNative::I18n.mark('Clique para avançar ou voltar no áudio',"Clique para avançar ou voltar no áudio"))
       wave.evt_paint do
         state=AudioEngine.snapshot(key)
         wave.paint do |dc|
@@ -192,10 +193,10 @@ module WorkspaceNative
         next unless AudioEngine.key==key && AudioEngine.state[:duration]
         AudioEngine.seek(event.get_x.to_f/[wave.get_client_size.width-1,1].max)
       end
-      time=small_label(outer,'Áudio · clique para ouvir',points:8)
+      time=small_label(outer,WorkspaceNative::I18n.mark('Áudio · clique para ouvir',"Áudio · clique para ouvir"),points:8)
       body.add(wave,0,Wx::EXPAND);body.add(time,0,Wx::EXPAND);line.add(body,1,Wx::EXPAND)
       if expandable
-        expand=button(outer,'⛶',{primary:false,subtle:true}){open_audio_player(f,room,keep_playback:true)};expand.set_min_size([30,32]);expand.set_tool_tip('Ampliar áudio');line.add(expand,0,Wx::ALIGN_CENTER_VERTICAL|Wx::LEFT,4)
+        expand=button(outer,'⛶',{primary:false,subtle:true}){open_audio_player(f,room,keep_playback:true)};expand.set_min_size([30,32]);expand.set_tool_tip(WorkspaceNative::I18n.mark('Ampliar áudio',"Ampliar áudio"));line.add(expand,0,Wx::ALIGN_CENTER_VERTICAL|Wx::LEFT,4)
       end
       outer.set_sizer(line)
       cap=respond_to?(:tool_width) ? [tool_width('chat')-120,245].min : 245
@@ -211,7 +212,7 @@ module WorkspaceNative
         s=AudioEngine.snapshot(key)
         label=s[:loading] ? '…' : s[:playing] ? 'Ⅱ' : '▶'
         play.set_label(label) unless play.get_label==label
-        caption=if s[:loading];'Preparando áudio…';elsif s[:error];'Falha · tente novamente';elsif s[:duration];"#{audio_time(s[:position])} / #{audio_time(s[:duration])}";else;'Áudio · clique para ouvir';end
+        caption=if s[:loading];WorkspaceNative::I18n.mark('Preparando áudio…',"Preparando áudio…");elsif s[:error];WorkspaceNative::I18n.mark('Falha · tente novamente',"Falha · tente novamente");elsif s[:duration];"#{audio_time(s[:position])} / #{audio_time(s[:duration])}";else;WorkspaceNative::I18n.mark('Áudio · clique para ouvir',"Áudio · clique para ouvir");end
         time.set_label(caption) unless time.get_label==caption
         time.set_tool_tip(s[:error]||caption)
         wave.refresh
@@ -222,9 +223,9 @@ module WorkspaceNative
       return unless AudioEngine.available? && audio_file?(f)
       key=audio_key(f,room)
       if @audio_popup&&native_window_alive?(@audio_popup);@audio_popup.raise_window;return if @audio_popup_key==key;@audio_popup.close;end
-      d=Wx::Dialog.new(self,Wx::ID_ANY,keep_playback ? 'Áudio' : f['filename'].to_s,size:[520,210],style:Wx::DEFAULT_DIALOG_STYLE|Wx::RESIZE_BORDER);d.set_background_colour(@bg)
+      d=Wx::Dialog.new(self,Wx::ID_ANY,keep_playback ? WorkspaceNative::I18n.mark('Áudio',"Áudio") : f['filename'].to_s,size:[520,210],style:Wx::DEFAULT_DIALOG_STYLE|Wx::RESIZE_BORDER);d.set_background_colour(@bg)
       s=Wx::BoxSizer.new(Wx::VERTICAL);audio_player_row(d,s,f,room,expandable:false)
-      actions=Wx::BoxSizer.new(Wx::HORIZONTAL);actions.add_stretch_spacer;actions.add(viewer_expand_button(d),0,Wx::RIGHT,6);actions.add(button(d,'Fechar'){d.close},0);s.add(actions,0,Wx::EXPAND|Wx::ALL,12);d.set_sizer(s)
+      actions=Wx::BoxSizer.new(Wx::HORIZONTAL);actions.add_stretch_spacer;actions.add(viewer_expand_button(d),0,Wx::RIGHT,6);actions.add(button(d,WorkspaceNative::I18n.mark('Fechar',"Fechar")){d.close},0);s.add(actions,0,Wx::EXPAND|Wx::ALL,12);d.set_sizer(s)
       @audio_popup=d;@audio_popup_key=key
       d.evt_close{|e|AudioEngine.stop(self) if !keep_playback&&AudioEngine.key==key;@audio_popup=nil;@audio_popup_key=nil;d.destroy}
       d.center_on_parent;d.show

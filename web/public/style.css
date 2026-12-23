@@ -447,3 +447,5 @@ dialog{background:var(--tone-26343b);border-color:var(--tone-617d83);border-radi
 .kanban-pastel-swatch[data-pastel=aqua]{color:#24252a}
 .kanban-col[data-pastel=grey],.kanban-pastel-swatch[data-pastel=grey]{background:#d9dce1;border-color:#888;}
 .kanban-pastel-swatch[data-pastel=grey]{color:#24252a}
+
+.gate-language{display:flex;align-items:center;gap:10px;margin-top:12px}.gate-language select{flex:1;min-width:0}
