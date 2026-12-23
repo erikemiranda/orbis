@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 require_relative 'native_i18n'
+require_relative 'ui_motion'
 require 'wx/core'
 require 'wx/aui'
 require_relative 'layout'
@@ -81,12 +82,15 @@ module WorkspaceNative
       render_layout
       DockFrame.instances<<self
       evt_window_destroy do |e|
-        DockFrame.instances.delete(self) if e.get_event_object.equal?(self)
+        if e.get_event_object.equal?(self)
+          DockFrame.instances.delete(self)
+          destroy_dock_preview
+        end
         e.skip
       end
-      evt_move{|e|call_after{apply_responsive_sidebar if @last_narrow&&@sidebar_open_narrow};e.skip}
+      evt_move{|e|call_after{apply_responsive_sidebar if @last_narrow&&@sidebar_open_narrow;refresh_active_drag_geometry};e.skip}
       evt_size do |e|
-        e.skip;call_after{apply_responsive_sidebar;write_debug if @debug_file};responsive_layout_changed if respond_to?(:responsive_layout_changed)
+        e.skip;call_after{apply_responsive_sidebar;refresh_active_drag_geometry;write_debug if @debug_file};responsive_layout_changed if respond_to?(:responsive_layout_changed)
       end
       if Wx::PLATFORM=='WXMSW'&&respond_to?(:evt_dpi_changed)
         evt_dpi_changed do |e|
@@ -233,6 +237,11 @@ module WorkspaceNative
             grip_color=active ? icon_color : (@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis")&&respond_to?(:orbis_tone) ? orbis_tone(WorkspaceNative::I18n.mark('#a2b9bc',"#a2b9bc")) : Wx::Colour.new('#666666'))
             draw_grip(dc,[obj.get_client_size.width-29,18].max,(obj.get_client_size.height-10)/2,grip_color)
           elsif view
+            strength=obj.instance_variable_get(:@dock_settle_strength).to_f
+            if strength>0
+              dc.set_pen(Wx::TRANSPARENT_PEN);dc.set_brush(Wx::Brush.new(UIMotion.blend(base,Wx::Colour.new('#387CD8'),strength*0.28)))
+              dc.draw_rounded_rectangle(0,0,obj.get_client_size.width,obj.get_client_size.height,3)
+            end
             grip_color=@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis")&&respond_to?(:orbis_tone) ? orbis_tone(WorkspaceNative::I18n.mark('#a2b9bc',"#a2b9bc")) : Wx::Colour.new('#666666')
             draw_grip(dc,5,(obj.get_client_size.height-10)/2,grip_color)
             label=LABELS[view];tw,th=dc.get_text_extent(label);dc.draw_text(label,23,[(obj.get_client_size.height-th)/2,2].max)
@@ -362,8 +371,19 @@ module WorkspaceNative
       # Reparent the actual native pane; its editor and unsaved text survive docking.
       return if side=='center'&&target=='notes'&&!@layout_model.leaves.include?(view)&&!allowed_to_change?
       if side=='center'&&@layout_model.leaves.include?(view);focus_view(view);return;end
-      if @layout_model.split(view,target,side);render_layout
+      if @layout_model.split(view,target,side);render_layout;call_after{animate_dock_settle(view)}
       else;set_status_text(WorkspaceNative::I18n.mark('Não foi possível encaixar: no máximo quatro ferramentas por janela. Use Nova instância para repetir.',"Não foi possível encaixar: no máximo quatro ferramentas por janela. Use Nova instância para repetir."));end
+    end
+    def animate_dock_settle(view)
+      title=@pane_titles[view]
+      return unless UIMotion.enabled?&&native_window_alive?(title)&&@layout_model.leaves.include?(view)
+      # Damped elastic visual pulse only: the actual splitter geometry, native
+      # controls, focus, and hit targets are already committed and never bounce.
+      UIMotion.tween(title,0.30) do |t|
+        next unless native_window_alive?(title)
+        strength=(1-t)*(0.55+0.45*Math.cos(t*Math::PI*2).abs)
+        title.instance_variable_set(:@dock_settle_strength,strength);title.refresh
+      end
     end
     def close_view(view)
       render_layout if (view!='notes'||allowed_to_change?) && @layout_model.close(view)
@@ -545,6 +565,14 @@ module WorkspaceNative
       return [:detach,self,detached_bounds(point)] if respond_to?(:detach_view)
       nil
     end
+    def refresh_active_drag_geometry
+      DockFrame.instances.each do |frame|
+        info=frame.instance_variable_get(:@drag)
+        next unless info&&info[:started]&&native_window_alive?(frame)
+        info[:geometry]=frame.capture_dock_geometry;info[:signature]=nil
+        frame.update_pointer_drag(Wx.get_mouse_position)
+      end
+    end
     def capture_dock_geometry
       visible_dock_frames.map do |frame|
         leaves=frame.instance_variable_get(:@leaf_windows).map{|key,pane|[key,pane.get_screen_rect]}
@@ -644,6 +672,9 @@ module WorkspaceNative
           @dock_poll_timer=Wx::Timer.new(self)
           evt_timer(@dock_poll_timer.get_id) do
             if @drag
+              if Wx.get_key_state(Wx::K_ESCAPE)
+                end_pointer_drag(false);next
+              end
               if Process.clock_gettime(Process::CLOCK_MONOTONIC)-@drag[:last_motion]>0.12
                 # Global pointer APIs are only a fallback when native motion
                 # events cease, e.g. when an OS overlay takes capture.
@@ -704,55 +735,78 @@ module WorkspaceNative
       return hide_hint if w<4||h<4
       direction={'left'=>WorkspaceNative::I18n.mark('À ESQUERDA',"À ESQUERDA"),'right'=>WorkspaceNative::I18n.mark('À DIREITA',"À DIREITA"),'top'=>'ACIMA','bottom'=>'ABAIXO','center'=>WorkspaceNative::I18n.mark('ABRIR AQUI',"ABRIR AQUI")}[t[1]]
       scope=t[0]==WorkspaceLayout::ROOT_TARGET ? WorkspaceNative::I18n.mark(' · ÁREA INTEIRA'," · ÁREA INTEIRA") : ''
-      show_preview([x,y,w,h],"#{LABELS[drag_view]} · #{direction}#{scope}")
+      show_preview([x,y,w,h],"#{I18n.render(LABELS[drag_view])} · #{I18n.render(direction)}#{I18n.render(scope)}")
     end
     def show_preview(rect,label)
       x,y,w,h=rect
       @hint_label=label
       @hint_rect=rect
       warn(WorkspaceNative::I18n.mark("HINT start #{rect.inspect}","HINT start {0}")) if ENV['DOCK_TRACE_VERBOSE']
-      # An independent tool window on GTK avoids the parent raising above
-      # a transient during native mouse capture. MSW uses a floated owner.
+      # Reuse a native tool overlay across targets. The exact logical target
+      # remains @hint_rect; only the visual rectangle is interpolated.
       @hint_fallback&.hide
-      if Wx::PLATFORM=='WXGTK'&&@hint
-        old=@hint;old.hide;@hint=nil;@hint_panel=nil;call_after{old.destroy if native_window_alive?(old)}
-      end
+      unless native_window_alive?(@hint);@hint=nil;@hint_panel=nil;end
       unless @hint
         style=Wx::FRAME_NO_TASKBAR|Wx::FRAME_TOOL_WINDOW|Wx::STAY_ON_TOP|Wx::BORDER_NONE
         style|=Wx::FRAME_FLOAT_ON_PARENT unless Wx::PLATFORM=='WXGTK'
         @hint=Wx::Frame.new(Wx::PLATFORM=='WXGTK' ? nil : self,Wx::ID_ANY,'',style:style)
+        @hint.evt_char_hook do |event|
+          if event.get_key_code==Wx::K_ESCAPE
+            DockFrame.instances.each{|frame|frame.end_pointer_drag(false) if frame.instance_variable_get(:@drag)}
+          else;event.skip;end
+        end
         @hint_panel=Wx::Panel.new(@hint,Wx::ID_ANY)
         @hint_panel.set_background_colour(Wx::Colour.new('#2266C5'))
         s=Wx::BoxSizer.new(Wx::VERTICAL);s.add(@hint_panel,1,Wx::EXPAND);@hint.set_sizer(s)
-        @hint_panel.evt_paint do
-          @hint_panel.paint do |dc|
-            size=@hint_panel.get_client_size;ww=size.width;hh=size.height
+        panel=@hint_panel
+        panel.evt_paint do
+          panel.paint do |dc|
+            size=panel.get_client_size;ww=size.width;hh=size.height
             dc.set_background(Wx::Brush.new(Wx::Colour.new(WorkspaceNative::I18n.mark('#2569CE',"#2569CE"))));dc.clear
             dc.set_pen(Wx::Pen.new(Wx::Colour.new(WorkspaceNative::I18n.mark('#8FC7FF',"#8FC7FF")),3));dc.set_brush(Wx::TRANSPARENT_BRUSH);dc.draw_rectangle(2,2,[ww-4,1].max,[hh-4,1].max)
             dc.set_font(Wx::Font.new(12,Wx::FONTFAMILY_MODERN,Wx::FONTSTYLE_NORMAL,Wx::FONTWEIGHT_BOLD,false,@font_face));dc.set_text_foreground(Wx::Colour.new(WorkspaceNative::I18n.mark('#FFFFFF',"#FFFFFF")))
-            tw,th=dc.get_text_extent(@hint_label.to_s);dc.draw_text(@hint_label.to_s,[(ww-tw)/2,5].max,[(hh-th)/2,5].max)
+            tw,th=dc.get_text_extent(I18n.render(@hint_label).to_s);dc.draw_text(I18n.render(@hint_label).to_s,[(ww-tw)/2,5].max,[(hh-th)/2,5].max)
           end
         end
       end
-      warn WorkspaceNative::I18n.mark('HINT size',"HINT size") if ENV['DOCK_TRACE_VERBOSE'];@hint.set_size(x,y,w,h)
-      # A top-level tool frame works on MSW where PopupWindow may not paint or
-      # support transparency. Show without activation, keeping source capture.
-      unless @hint.is_shown
-        @hint.set_transparent(180) if @hint.can_set_transparent
-        warn WorkspaceNative::I18n.mark('HINT show',"HINT show") if ENV['DOCK_TRACE_VERBOSE'];@hint.show_without_activating
+      hint=@hint;panel=@hint_panel
+      visible=hint.is_shown
+      animate=UIMotion.enabled?
+      from=visible&&@hint_visual_rect ? @hint_visual_rect.dup : [x+8,y+8,[w-16,1].max,[h-16,1].max]
+      # Keep MSW opacity where supported; GTK without a compositor uses the
+      # same visible geometric transition and never needs a new popup.
+      transparent=hint.can_set_transparent
+      from_alpha=visible ? (@hint_alpha||180) : 105
+      if !visible
+        initial=animate ? from : rect
+        hint.set_size(*initial);@hint_visual_rect=initial.dup
+        @hint_alpha=animate ? 105 : 180;hint.set_transparent(@hint_alpha) if transparent
+        hint.show_without_activating
+        hint.raise_window if Wx::PLATFORM=='WXGTK'
       end
-      warn WorkspaceNative::I18n.mark('HINT raise',"HINT raise") if ENV['DOCK_TRACE_VERBOSE'];@hint.raise_window if Wx::PLATFORM=='WXGTK'
-      @hint.layout
-      @hint_panel.refresh
-      warn WorkspaceNative::I18n.mark('HINT update',"HINT update") if ENV['DOCK_TRACE_VERBOSE'];@hint_panel.update
-      warn WorkspaceNative::I18n.mark('HINT updated',"HINT updated") if ENV['DOCK_TRACE_VERBOSE'];set_status_text(label)
+      UIMotion.cancel(hint)
+      draw=->(t){
+        next unless native_window_alive?(hint)&&hint.equal?(@hint)&&@hint_rect==rect&&hint.is_shown
+        current=from.zip(rect).map{|f,to|(f+(to-f)*t).round};current[2]=[current[2],1].max;current[3]=[current[3],1].max
+        @hint_visual_rect=current
+        hint.set_size(*current);hint.layout
+        @hint_alpha=(from_alpha+(180-from_alpha)*t).round;hint.set_transparent(@hint_alpha) if transparent&&@hint_alpha!=(@hint_last_alpha||-1);@hint_last_alpha=@hint_alpha
+        panel.refresh
+        write_debug if t>=1.0&&@debug_file
+      }
+      if animate
+        UIMotion.tween(hint,0.12,&draw)
+      else
+        draw.call(1.0)
+      end
+      set_status_text(label)
       write_debug if @debug_file
     rescue StandardError=>e
       warn WorkspaceNative::I18n.mark("Dock hint: #{e.class}: #{e.message}","Dock hint: {0}: {1}") if @debug_file
       # A raised child panel is the opaque fallback when the native compositor
       # cannot host a layered window. Mouse capture remains on the drag source.
       begin
-        @hint&.hide
+        UIMotion.cancel(@hint);@hint&.hide
         @hint_fallback||=Wx::Panel.new(@workspace,Wx::ID_ANY)
         @hint_fallback.set_background_colour(Wx::Colour.new(WorkspaceNative::I18n.mark('#397BCB',"#397BCB")))
         p=@workspace.screen_to_client(Wx::Point.new(x,y))
@@ -768,9 +822,14 @@ module WorkspaceNative
       @hint_raise_at=now;@hint.raise_window;@hint_panel.refresh
     end
     def hide_hint
-      @hint&.hide
-      if Wx::PLATFORM=='WXGTK'&&@hint;old=@hint;@hint=nil;@hint_panel=nil;call_after{old.destroy if native_window_alive?(old)};end
-      @hint_fallback&.hide;@hint_rect=nil;@sync_label&.set_label(@last_sync_status||WorkspaceNative::I18n.mark('● Sincronizado',"● Sincronizado"));@topbar&.layout;write_debug if @debug_file
+      UIMotion.cancel(@hint)
+      @hint&.hide if native_window_alive?(@hint)
+      @hint_fallback&.hide;@hint_rect=nil;@hint_visual_rect=nil;@hint_last_alpha=nil
+      @sync_label&.set_label(@last_sync_status||WorkspaceNative::I18n.mark('● Sincronizado',"● Sincronizado"));@topbar&.layout;write_debug if @debug_file
+    end
+    def destroy_dock_preview
+      hint=@hint;@hint=nil;@hint_panel=nil;UIMotion.cancel(hint)
+      hint.destroy if native_window_alive?(hint)
     end
     def update_crumb
       @crumb&.set_label("#{active_space_name} / #{I18n.render(LABELS[@layout_model.focused])}")
@@ -796,7 +855,7 @@ module WorkspaceNative
       data=@layout_model.to_h.merge('nav'=>@nav.transform_values(&geo),'panels'=>@leaf_windows.transform_values(&geo),'splitters'=>@splitters.values.map(&geo),'workspaceRect'=>geo.call(@workspace))
       if @drag||@hint_rect
         old=JSON.parse(File.read(@debug_file)) rescue {}
-        old.merge!(data);if @hint_rect;old['hint']=@hint_rect;old['hintLabel']=@hint_label;else;old.delete('hint');old.delete('hintLabel');end
+        old.merge!(data);if @hint_rect;old['hint']=@hint_rect;old['hintLabel']=@hint_label;old['hintVisual']=@hint_visual_rect;old['hintObject']=@hint&.object_id;else;old.delete('hint');old.delete('hintLabel');old.delete('hintVisual');old.delete('hintObject');end
         File.write(@debug_file+'.tmp',JSON.generate(old));File.rename(@debug_file+'.tmp',@debug_file);return
       end
       if @kanban_debug_cards
@@ -823,7 +882,7 @@ module WorkspaceNative
       data['settingsButton']=geo.call(@debug_settings_button) if native_window_alive?(@debug_settings_button)&&@debug_settings_button.is_shown_on_screen
       data['exitButton']=geo.call(@debug_exit_button) if native_window_alive?(@debug_exit_button)&&@debug_exit_button.is_shown_on_screen
       data['settingsViewport']=geo.call(@debug_settings_scroll) if native_window_alive?(@debug_settings_scroll)&&@debug_settings_scroll.is_shown_on_screen
-      if @hint_rect;data['hint']=@hint_rect;data['hintLabel']=@hint_label;end
+      if @hint_rect;data['hint']=@hint_rect;data['hintLabel']=@hint_label;data['hintVisual']=@hint_visual_rect;data['hintObject']=@hint&.object_id;end
       if @markdown_preview&&native_window_alive?(@markdown_preview)&&native_window_alive?(@markdown_button);data['markdown']={'button'=>geo.call(@markdown_button),'visible'=>@markdown_preview.is_shown,'text'=>@markdown_preview.get_value};end
       data['windows']=visible_dock_frames.map{|frame|{'rect'=>geo.call(frame),'views'=>frame.layout_model.leaves,'debug'=>frame.instance_variable_get(:@debug_file)}}
       data['chatThumbnails']=@chat_thumbnail_count if defined?(@chat_thumbnail_count)

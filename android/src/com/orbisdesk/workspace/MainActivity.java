@@ -39,6 +39,7 @@ public final class MainActivity extends Activity {
  private ValueCallback<Uri[]> chooser;
  private PermissionRequest pendingPermission;
  private ProgressDialog progress;
+ private LinearLayout updateProgressCard;private TextView updateProgressTitle,updateProgressDetail;private ProgressBar updateProgressBar;private boolean pendingUpdateInstall;
  private Job currentJob;
  private PendingExport pendingExport;private boolean deferExport;
  private Uri pendingCompletedUri;private Api.Metadata pendingCompletedMeta;private String pendingCompletedMessage;
@@ -88,7 +89,7 @@ public final class MainActivity extends Activity {
   }
  }
 
- static final class Job {volatile boolean cancelled;volatile Future<?> future;}
+ static final class Job {volatile boolean cancelled;volatile Future<?> future;UpdateDownloadStats updateStats;Runnable updateTick;}
  static final class PendingExport {final File temp;final Api.Metadata meta;PendingExport(File t,Api.Metadata m){temp=t;meta=m;}}
  @Override public void onCreate(Bundle saved){
   super.onCreate(saved);localWorkspaceOpen=saved!=null&&saved.getBoolean("localWorkspaceOpen");IntentFilter revokeFilter=new IntentFilter(TaskWidget.ACCESS_REVOKED);if(Build.VERSION.SDK_INT>=33)registerReceiver(revokedReceiver,revokeFilter,Context.RECEIVER_NOT_EXPORTED);else registerReceiver(revokedReceiver,revokeFilter);getWindow().setStatusBarColor(BLACK);getWindow().setNavigationBarColor(BLACK);
@@ -104,6 +105,7 @@ public final class MainActivity extends Activity {
  @Override public void onStop(){updateGate.stop();if(releaseCheck!=null)releaseCheck.cancel(true);releaseEpoch=-1;releaseCheck=null;TaskWidget.schedule(this);super.onStop();}
  @Override public void onResume(){super.onResume();visible=true;refreshLanguageLabels();if(web!=null)web.onResume();if(!personalMode)checkPublicUpdate(false);
   String token=activeSession;if(token.isEmpty())token=Secrets.get(this);if(!personalMode&&verifiedPair!=null&&Secrets.pairing(this)==null){unpair();toast(tr("Seu acesso foi revogado. Gere um novo convite no computador."));return;}if(!personalMode&&verifiedPair!=null&&OriginPolicy.session(token))recheckForeground(verifiedPair);if(!personalMode){maybeOfferUpdate(false);TaskWidget.requestForeground(this);}
+  if(pendingUpdateInstall&&verifiedUpdate!=null){pendingUpdateInstall=false;installUpdate();}
   if(deferExport&&pendingExport!=null){PendingExport exp=pendingExport;pendingExport=null;deferExport=false;chooseDocument(exp);}
   if(pendingCompletedUri!=null){Uri uri=pendingCompletedUri;Api.Metadata m=pendingCompletedMeta;String message=pendingCompletedMessage;pendingCompletedUri=null;pendingCompletedMeta=null;pendingCompletedMessage=null;downloadComplete(uri,m,message);}
 
@@ -500,21 +502,45 @@ public final class MainActivity extends Activity {
   progress.setTitle(title);progress.setMessage(message);progress.setProgressStyle(ProgressDialog.STYLE_HORIZONTAL);progress.setMax(100);progress.setProgress(0);progress.setIndeterminate(true);progress.setCancelable(true);progress.setCanceledOnTouchOutside(false);progress.setButton(DialogInterface.BUTTON_NEGATIVE,tr("Cancelar"),(d,x)->cancel(j,true));progress.setOnCancelListener(d->cancel(j,true));
   progress.show();return j;
  }
+ private Job beginUpdate(PublicRelease release){
+  if(currentJob!=null){toast(tr("Aguarde a transferência atual."));return null;}
+  Job j=new Job();j.updateStats=new UpdateDownloadStats(release.bytes,SystemClock.elapsedRealtime());currentJob=j;verifiedUpdate=null;pendingUpdateInstall=false;
+  LinearLayout card=new LinearLayout(this);card.setOrientation(LinearLayout.VERTICAL);card.setPadding(d(12),d(10),d(12),d(8));card.setElevation(d(8));
+  android.graphics.drawable.GradientDrawable bg=new android.graphics.drawable.GradientDrawable();bg.setColor(BLACK);bg.setCornerRadius(d(8));bg.setStroke(d(1),ACCENT);card.setBackground(bg);
+  card.setClickable(false);card.setFocusable(false);
+  TextView title=text(tr("Atualização")+" · Orbis "+release.versionName,13,WHITE,true);title.setGravity(Gravity.START);card.addView(title,new LinearLayout.LayoutParams(-1,-2));
+  TextView detail=text("0% · 0 kbps",12,MUTED,false);detail.setGravity(Gravity.START);card.addView(detail,new LinearLayout.LayoutParams(-1,-2));
+  ProgressBar bar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);bar.setMax(100);bar.setProgress(0);bar.setIndeterminate(false);card.addView(bar,new LinearLayout.LayoutParams(-1,d(16)));
+  Button stop=new Button(this);stop.setText(tr("Cancelar"));stop.setAllCaps(false);LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(-2,d(48));sp.gravity=Gravity.END;card.addView(stop,sp);stop.setOnClickListener(v->cancel(j,true));
+  int available=getResources().getDisplayMetrics().widthPixels-root.getPaddingLeft()-root.getPaddingRight()-d(24);FrameLayout.LayoutParams frame=new FrameLayout.LayoutParams(Math.min(d(312),Math.max(d(140),available)),-2,Gravity.BOTTOM|Gravity.END);frame.setMargins(d(12),d(12),d(12),d(12));root.addView(card,frame);
+  updateProgressCard=card;updateProgressTitle=title;updateProgressDetail=detail;updateProgressBar=bar;
+  j.updateTick=new Runnable(){@Override public void run(){
+   if(destroyed||currentJob!=j||j.cancelled||updateProgressCard!=card)return;
+   UpdateDownloadStats.Sample sample=j.updateStats.sample(SystemClock.elapsedRealtime());
+   updateProgressBar.setProgress(sample.percent);
+   updateProgressTitle.setText((sample.received==sample.total?tr("Verificando APK…"):tr("Atualização"))+" · Orbis "+release.versionName);
+   updateProgressDetail.setText(String.format(AppLocale.locale(MainActivity.this),"%d%% · %.0f kbps",sample.percent,sample.kilobitsPerSecond));
+   ui.postDelayed(this,250);
+  }};
+  ui.postDelayed(j.updateTick,250);return j;
+ }
+ private void clearUpdateProgress(Job j){if(j.updateTick!=null){ui.removeCallbacks(j.updateTick);j.updateTick=null;}if(updateProgressCard!=null){root.removeView(updateProgressCard);updateProgressCard=null;updateProgressTitle=null;updateProgressDetail=null;updateProgressBar=null;}}
  private void cancel(Job j,boolean notify){
   j.cancelled=true;if(j.future!=null)j.future.cancel(true);
-  if(currentJob==j){currentJob=null;if(progress!=null){progress.dismiss();progress=null;}}
+  if(currentJob==j){currentJob=null;if(j.updateStats!=null)clearUpdateProgress(j);if(progress!=null){progress.dismiss();progress=null;}}
   if(notify)toast(tr("Transferência cancelada."));
  }
  private void report(Job j,long count,long all){
+  if(j.updateStats!=null){j.updateStats.received(count);return;}
   long now=SystemClock.elapsedRealtime();if(now-lastProgressAt<160&&count!=all)return;lastProgressAt=now;
   ui.post(()->{if(destroyed||currentJob!=j||j.cancelled||progress==null)return;
    progress.setIndeterminate(all<=0);if(all>0){progress.setMax(100);progress.setProgress((int)Math.min(100,count*100.0/all));}
    progress.setMessage(size(count)+" / "+size(all));
   });
  }
- private String size(long bytes){double gb=bytes/1073741824.0;if(gb>=1)return String.format(Locale.forLanguageTag("pt-BR"),"%.2f GB",gb);return String.format(Locale.forLanguageTag("pt-BR"),"%.1f MB",bytes/1048576.0);}
+ private String size(long bytes){double gb=bytes/1073741824.0;if(gb>=1)return String.format(AppLocale.locale(this),"%.2f GB",gb);return String.format(AppLocale.locale(this),"%.1f MB",bytes/1048576.0);}
  private void finishJob(Job j,Runnable next){
-  ui.post(()->{if(currentJob==j){currentJob=null;if(progress!=null){progress.dismiss();progress=null;}if(!destroyed&&!j.cancelled&&next!=null)next.run();}});
+  ui.post(()->{if(currentJob==j){currentJob=null;if(j.updateStats!=null)clearUpdateProgress(j);if(progress!=null){progress.dismiss();progress=null;}if(!destroyed&&!j.cancelled&&next!=null)next.run();}});
  }
  private void download(String space,String id,String filename,String token){
   if(!trusted||!visible||destroyed)return;
@@ -612,9 +638,9 @@ public final class MainActivity extends Activity {
   if(updateOffer!=null&&updateOffer.isShowing())return;
   if(!updateGate.offer(release.versionCode,manual))return;
   updateOffer=new AlertDialog.Builder(this).setTitle("Orbis "+release.versionName).setMessage(tr("Uma nova versão está disponível no GitHub público (")+size(release.bytes)+tr("). O APK será baixado somente se você escolher e verificado antes de abrir o instalador. Seus dados e acesso permanecem.")).setNegativeButton(tr("Agora não"),null).setPositiveButton(tr("Baixar atualização"),(dialog,b)->{
-   Job j=begin(tr("Atualização"),tr("Baixando APK público assinado…"));if(j==null)return;
+   Job j=beginUpdate(release);if(j==null)return;
    verifiedUpdate=null;
-   j.future=worker.submit(()->{try{Updates.fetch(this,release,(a,c)->report(j,a,c));if(j.cancelled)throw new InterruptedIOException();finishJob(j,()->{verifiedUpdate=release;installUpdate();});}catch(Exception e){finishJob(j,()->toast(e.getMessage()==null?tr("Atualização rejeitada"):tr(e.getMessage())));}});
+   j.future=worker.submit(()->{try{Updates.fetch(this,release,(a,c)->report(j,a,c));if(j.cancelled)throw new InterruptedIOException();finishJob(j,()->{verifiedUpdate=release;if(visible&&!isFinishing())installUpdate();else pendingUpdateInstall=true;});}catch(Exception e){finishJob(j,()->toast(e.getMessage()==null?tr("Atualização rejeitada"):tr(e.getMessage())));}});
   }).create();updateOffer.setOnDismissListener(d->updateOffer=null);updateOffer.show();
  }
  private void installUpdate(){

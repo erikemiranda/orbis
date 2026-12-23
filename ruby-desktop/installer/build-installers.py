@@ -128,7 +128,7 @@ def validate_tree(path: Path, flavor: str) -> list[tuple[str,int,str]]:
     if not expected_runtime.keys()<=files.keys():raise ValueError("verified runtime incomplete")
     if not expected_vendor.keys()<=files.keys():raise ValueError("verified vendor incomplete")
     if files[flavor+"-AI-Bridge.exe"][1]!=BRIDGE_PINS[flavor]:raise ValueError("AI bridge hash mismatch")
-    if flavor=="Orbis" and files["OrbisHost.exe"][1]!="9b7cc59fb3cbb830eeb5341a95cf579de54cadd1448c615aa6953613a0e293e1":raise ValueError("OrbisHost does not match verified headless 1.1.2 artifact")
+    if flavor=="Orbis" and files["OrbisHost.exe"][1]!="697a223aca82dfb3a11da5acf067e36388338f0b4ea8733174b9617cb3be1d6a":raise ValueError("OrbisHost does not match verified headless 1.1.2 artifact")
     audit=json.loads((path/"runtime-audit.json").read_text())
     if audit!={"peFiles":143,"missing":{},"browserModules":False,"verifiedBundledImportSymbols":25103,"missingBundledImportSymbols":[]}:raise ValueError("runtime audit does not match validated distribution")
     pkg=path/"package-manifest.json"

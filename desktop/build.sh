@@ -11,7 +11,7 @@ if [[ ! -f "$PHP_WIN_ZIP" ]]; then
  mv "$PHP_WIN_ZIP.tmp" "$PHP_WIN_ZIP"
 fi
 printf '%s  %s\n' "$PIN" "$PHP_WIN_ZIP" | sha256sum -c -
-export ORBIS_APK_VERSION="${ORBIS_APK_VERSION:-1.1.13}" ORBIS_APK_CODE="${ORBIS_APK_CODE:-10113}"
+export ORBIS_APK_VERSION="${ORBIS_APK_VERSION:-1.1.14}" ORBIS_APK_CODE="${ORBIS_APK_CODE:-10114}"
 python3 - "$PHP_WIN_ZIP" <<'PY'
 import sys, zipfile, pathlib, hashlib, json, os
 src=pathlib.Path(sys.argv[1])

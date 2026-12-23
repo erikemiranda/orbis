@@ -6,6 +6,7 @@ final class NativeStrings {
  static boolean valid(String code){return "en".equals(code)||"pt".equals(code)||"fr".equals(code)||"es".equals(code);}
  private static final Map<String,String[]> STRINGS=new HashMap<>();
  static {
+  STRINGS.put("Verificando APK…",new String[]{"Verifying APK…","Vérification de l’APK…","Verificando APK…"});
   STRINGS.put("\n\nPermissão do convite: ",new String[]{"\n\nInvitation permission: ","\n\nAutorisation de l’invitation : ","\n\nPermiso de la invitación: "});
   STRINGS.put("\nOriginal verificado por SHA-256.",new String[]{"\nOriginal verified by SHA-256.","\nOriginal vérifié par SHA-256.","\nOriginal verificado por SHA-256."});
   STRINGS.put("\nSomente leitura. Conecte o PC para editar e sincronizar novamente.",new String[]{"\nRead only. Connect the PC to edit and sync again.","\nLisez seulement. Connectez l'ordinateur pour modifier et synchroniser à nouveau.","\nSólo lectura. Conecte el PC para editar y sincronizar nuevamente."});

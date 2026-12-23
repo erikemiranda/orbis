@@ -5,8 +5,8 @@ require 'digest'
 require_relative 'update_download_state'
 module WorkspaceNative
   module UpdaterWorkspace
-    RUBY_VERSION_NAME='2.0.2'
-    RUBY_VERSION_CODE=20014
+    RUBY_VERSION_NAME='2.0.3'
+    RUBY_VERSION_CODE=20015
     MIRANDESK_VERSION_NAME='2.0.0-preview.10'
     MIRANDESK_VERSION_CODE=20010
     def ruby_version_name;@api.orbis? ? RUBY_VERSION_NAME : MIRANDESK_VERSION_NAME;end

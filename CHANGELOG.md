@@ -1,5 +1,12 @@
 # Orbis — Changelog
 
+## 2.0.3 estável e Android 1.1.14 — Encaixe suave
+- Indicador azul de destino de encaixe acompanha o novo alvo com transições breves de posição e opacidade; o layout é aplicado imediatamente, sem interromper o gesto.
+- O painel encaixado recebe acomodação elástica discreta na interface compartilhada; na interface Ruby nativa, o destaque do cabeçalho se acomoda suavemente sem mover os controles reais.
+- Movimento reduzido respeitado; gestos cancelados não podem criar painéis.
+- Android: atualização em cartão não modal no canto, percentual e kbps medidos, cancelamento e verificação antes de abrir instalador. A abertura do instalador aguarda o retorno ao aplicativo quando em segundo plano.
+- Inclui as correções de confirmação e transferência do Windows 2.0.2. Dados, layout e preferências anteriores preservados.
+
 ## 2.0.2 estável — Atualizador Windows
 - Confirmações nativas centralizadas na área da janela, sem camada translúcida separada que possa interceptar cliques; Escape e o botão Cancelar são seguros por padrão.
 - Download do instalador em painel de canto não modal com porcentagem real, velocidade medida em kbps e cancelamento. O instalador ainda é validado e requer confirmação antes de executar.

@@ -34,6 +34,14 @@ module WorkspaceNative
       timer=state[:timer];timer.stop;state[:start]=Process.clock_gettime(Process::CLOCK_MONOTONIC);state[:duration]=duration;state[:callback]=block
       block.call(0.0);timer.start(16);timer
     end
+    def cancel(window)
+      return unless alive?(window)
+      state=window.instance_variable_get(:@ui_motion_transition)
+      return unless state
+      state[:timer]&.stop;state[:callback]=nil
+    rescue StandardError
+      nil
+    end
     def fade_in(window)
       return unless enabled?&&RbConfig::CONFIG['host_os'].match?(/mingw|mswin/)&&alive?(window)&&window.respond_to?(:can_set_transparent)&&window.can_set_transparent&&window.is_shown_on_screen
       tween(window,0.14){|t|window.set_transparent((195+60*t).round)}

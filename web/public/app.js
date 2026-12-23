@@ -301,6 +301,8 @@
   async function changeSpace(sp){if(!sp||sp===S.space)return;if(S.offline){$('spaces').value=S.space;notify(T("Reconecte ao computador para trocar de espaço."));return}if(S.noteDirty){scheduleNoteDrafts(0);dockBodies.delete('notes')}if(S.upload&&!confirm(T("Há um envio em andamento. Pausar e trocar de espaço?"))){$('spaces').value=S.space;return}closePdfReader(true);S.upload?.controller?.abort();stopRecorder();resetChatMonitor();S.space=sp;managerReport=null;managerRequest=null;S.members=[];S.membersAt=0;restoreDock();S.lastRevision=-1;S.data=null;refreshBrandChrome();S.noteDirty=false;S.noteId='';S.boardId='';S.fileFolder='';S.chatFiles=[];S.chatDraft='';S.chatChannel='general';S.aiDraft='';S.aiManual='';S.aiContext={notes:new Set(),tasks:new Set(),files:new Set()};S.aiJob=null;revokeURLs();$('sidebar').classList.remove('open');await reload();render()}
   // A bounded binary split tree: one live instance of each tool, independent ratios.
   let dock={view:'home'},dockDrag='',dockResize=false,dockBodies=new Map(),dockHighlight=null,dockPress=false;
+  const dockMotionQuery=matchMedia('(prefers-reduced-motion: reduce)');
+  let dockSettle=null;
   const MAX_PANELS=4;
   const leafViews=n=>!n?[]:n.view?[n.view]:[...leafViews(n.a),...leafViews(n.b)];
   const dockKey=()=> 'orbis_dock_v1:'+S.space;
@@ -350,20 +352,60 @@
     if(!discardNoteIfNeeded(S.view))return;dock=replaceLeaf(dock,S.view,{view:v});S.view=v;saveDock();$('sidebar').classList.remove('open');updateChrome();render()}
   function closePanel(v){if(leafViews(dock).length<2||!discardNoteIfNeeded(v))return;dock=removeLeaf(dock,v);if(S.view===v)S.view=leafViews(dock)[0];dockBodies.delete(v);saveDock();updateChrome();render()}
   const ROOT_DOCK='@workspace';
-  function dockTool(v,target,side){if(!(viewAllowed(v))||!['left','right','top','bottom','center'].includes(side))return;const leaves=leafViews(dock),existing=leaves.includes(v),root=target===ROOT_DOCK;
+  function dockTool(v,target,side){cancelDockSettle();if(!(viewAllowed(v))||!['left','right','top','bottom','center'].includes(side))return;const leaves=leafViews(dock),existing=leaves.includes(v),root=target===ROOT_DOCK;
     if(root){if(side==='center'||existing&&leaves.length===1)return;if(!existing&&leaves.length>=MAX_PANELS){notify(T("Máximo de quatro painéis. Feche um para abrir outro."));return}const base=existing?removeLeaf(dock,v):dock;if(!base)return;const axis=['left','right'].includes(side)?'x':'y',first=['left','top'].includes(side);dock={axis,ratio:.5,a:first?{view:v}:base,b:first?base:{view:v}}}
     else {if(!leaves.includes(target)||v===target)return;if(side==='center'){if(existing){focusPanel(v,true);return}if(!discardNoteIfNeeded(target))return;dock=replaceLeaf(dock,target,{view:v})}
       else {if(!existing&&leaves.length>=MAX_PANELS){notify(T("Máximo de quatro painéis. Feche um para abrir outro."));return}if(existing)dock=removeLeaf(dock,v);let axis=['left','right'].includes(side)?'x':'y',first=['left','top'].includes(side),a={view:first?v:target},b={view:first?target:v};dock=replaceLeaf(dock,target,{axis,ratio:.5,a,b})}}
-    S.view=v;saveDock();$('sidebar').classList.remove('open');updateChrome();render()}
+    S.view=v;saveDock();$('sidebar').classList.remove('open');updateChrome();const epoch=S.viewEpoch;render();if(S.viewEpoch!==epoch)settleDockedPanel(v,side)}
   function resetDock(){if(leafViews(dock).length===1)return;if(S.view!=='notes'&&!discardNoteIfNeeded('notes'))return;dock={view:S.view};saveDock();updateChrome();render()}
   function dockPicker(target){let other=views.filter(v=>v[0]!==target&&viewAllowed(v[0])),tool=select(other.map(v=>[v[0],v[2]+(leafViews(dock).includes(v[0])?T(" (aberto)"):'')]));
     let side=select([['right',T("À direita do painel")],['left',T("À esquerda do painel")],['top',T("Acima do painel")],['bottom',T("Abaixo do painel")],['root-right',T("À direita do quadro inteiro")],['root-left',T("À esquerda do quadro inteiro")],['root-top',T("Acima do quadro inteiro")],['root-bottom',T("Abaixo do quadro inteiro")]],'right');tool.setAttribute('aria-label',T("Ferramenta"));side.setAttribute('aria-label',T("Posição"));
     dialog(T("Encaixar painel"),[field(T("Ferramenta"),tool),field(T("Posição"),side),el('p','muted tiny',T("Arraste até uma borda interna para dividir o painel, ou até a borda externa do quadro para encaixar em toda a área. Máximo de quatro painéis."))],()=>{const value=side.value;dockTool(tool.value,value.startsWith('root-')?ROOT_DOCK:target,value.startsWith('root-')?value.slice(5):value)},{submit:T("Encaixar")})}
   const DOCK_MIME='application/x-orbis-panel';
-  function clearDockHighlight(){if(dockHighlight){dockHighlight.classList.remove('show');if(dockHighlight.classList.contains('dock-root-overlay'))dockHighlight.remove()}dockHighlight=null}
-  function stopDockDrag(){clearDockHighlight();dockDrag='';document.documentElement.classList.remove('docking')}
-  function startDockDrag(v){dockDrag=v;document.documentElement.classList.add('docking')}
-  function dragSource(n,v,touchGrip=n){n.draggable=true;n.addEventListener('dragstart',e=>{startDockDrag(v);e.dataTransfer.setData(DOCK_MIME,v);e.dataTransfer.effectAllowed='move'});n.addEventListener('dragend',stopDockDrag);
+  function dockMotionEnabled(){return !dockMotionQuery.matches&&typeof Element.prototype.animate==='function'}
+  function cancelDockSettle(){if(!dockSettle)return;const current=dockSettle;dockSettle=null;current.animation.cancel();current.panel.style.removeProperty('will-change')}
+  function settleDockedPanel(view,side){
+    if(!dockMotionEnabled())return;cancelDockSettle();const panel=document.querySelector('.dock-panel[data-view="'+view+'"]');if(!panel)return;
+    // Only the presentation transforms briefly. The tree and panel dimensions were
+    // already committed, so no animation timer delays the actual docking operation.
+    panel.classList.remove('motion-enter');panel.style.willChange='transform';
+    const origin=({left:'left center',right:'right center',top:'center top',bottom:'center bottom',center:'center'})[side]||'center';
+    const horizontal=side==='left'||side==='right',first=horizontal?'scale(.982,.995)':'scale(.995,.982)',overshoot=horizontal?'scale(1.005,.997)':'scale(.997,1.005)';
+    const animation=panel.animate([{transform:first,transformOrigin:origin,offset:0,easing:'cubic-bezier(.16,.82,.3,1)'},{transform:overshoot,transformOrigin:origin,offset:.48,easing:'ease-out'},{transform:'scale(.999,1.001)',transformOrigin:origin,offset:.77,easing:'ease-out'},{transform:'scale(1)',transformOrigin:origin,offset:1}],{duration:205,fill:'none'});
+    const current={panel,animation};dockSettle=current;
+    animation.onfinish=()=>{if(dockSettle===current){dockSettle=null;panel.style.removeProperty('will-change')}};
+  }
+  function dropHintRect(hit){
+    const root=$('page').getBoundingClientRect(),r=hit.root?hit.rect:hit.panel.getBoundingClientRect(),side=hit.side,wide=side==='left'||side==='right',tall=side==='top'||side==='bottom';
+    const w=wide?r.width/2:r.width,h=tall?r.height/2:r.height,x=r.left+(side==='right'?r.width/2:0),y=r.top+(side==='bottom'?r.height/2:0);
+    // Clamp cosmetic overlay to the visible workspace, as the old nested overlay
+    // was clipped by its containing panel. Hit testing still sees actual geometry.
+    const left=Math.max(x,root.left,0),top=Math.max(y,root.top,0),right=Math.min(x+w,root.right,innerWidth),bottom=Math.min(y+h,root.bottom,innerHeight);
+    return {x:left,y:top,w:Math.max(0,right-left),h:Math.max(0,bottom-top)}
+  }
+  function dropHintLabel(hit){return hit.side==='center'?T("Abrir aqui"):({left:T("Encaixar à esquerda"),right:T("Encaixar à direita"),top:T("Encaixar acima"),bottom:T("Encaixar abaixo")})[hit.side]}
+  function clearDockHighlight(immediate=false){
+    const h=dockHighlight;if(!h||h.hiding&&!immediate)return;h.hiding=true;h.key='';
+    if(immediate||!dockMotionEnabled()){h.animations.forEach(a=>a.cancel());h.node.remove();dockHighlight=null;return}
+    // Freeze the composited rectangle and current opacity before cancelling its
+    // tween: leaving a target halfway through a tween never snaps or flashes.
+    const opacity=Number(getComputedStyle(h.node).opacity),r=h.surface.getBoundingClientRect(),l=h.label.getBoundingClientRect();
+    h.animations.forEach(a=>a.cancel());h.animations=[];
+    Object.assign(h.surface.style,{left:r.left+'px',top:r.top+'px',width:r.width+'px',height:r.height+'px'});
+    Object.assign(h.label.style,{left:(l.left+l.width/2)+'px',top:(l.top+l.height/2)+'px'});
+    h.node.style.opacity=String(opacity);const a=h.node.animate([{opacity},{opacity:0}],{duration:85,easing:'ease-out',fill:'forwards'});h.animations.push(a);
+    a.onfinish=()=>{if(dockHighlight===h&&h.hiding){h.node.remove();dockHighlight=null}};
+  }
+  function stopDockDrag(commit=false){clearDockHighlight(commit);dockDrag='';document.documentElement.classList.remove('docking')}
+  function startDockDrag(v){clearDockHighlight(true);cancelDockSettle();dockDrag=v;document.documentElement.classList.add('docking')}
+  dockMotionQuery.addEventListener?.('change',()=>{cancelDockSettle();if(dockMotionQuery.matches){if(dockHighlight?.hiding)clearDockHighlight(true);else if(dockHighlight){dockHighlight.animations.forEach(a=>a.cancel());dockHighlight.animations=[]}}});
+  // Immediate pointer/keyboard interaction cancels settle, keeping a rapid second
+  // drag, keyboard resize or click aligned to final panel geometry.
+  document.addEventListener('pointerdown',cancelDockSettle,true);
+  document.addEventListener('keydown',e=>{cancelDockSettle();if(e.key==='Escape'&&dockDrag)stopDockDrag(true)},true);
+  window.addEventListener('blur',()=>{if(dockDrag)stopDockDrag(true)});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden){stopDockDrag(true);cancelDockSettle()}});
+  function dragSource(n,v,touchGrip=n){n.draggable=true;n.addEventListener('dragstart',e=>{startDockDrag(v);e.dataTransfer.setData(DOCK_MIME,v);e.dataTransfer.effectAllowed='move'});n.addEventListener('dragend',()=>stopDockDrag());
     let swallow=0;n.addEventListener('click',e=>{if(Date.now()<swallow){e.preventDefault();e.stopImmediatePropagation()}},true);
     // Entire surface: tap opens; swipe vertically in sidebar scrolls; horizontal drag
     // or a brief hold can dock in any direction. Keep the grip as a visual hint only.
@@ -378,10 +420,11 @@
           if(kind==='dock'){startDockDrag(v);$('sidebar').classList.remove('open')}}
         ev.preventDefault();
         if(kind==='scroll'){scrollBox?.scrollBy({top:lastY-ev.clientY,behavior:'instant'});lastY=ev.clientY;return}
+        if(dockDrag!==v)return; // Escape, blur or visibility cancellation remains final for this gesture.
         const hit=dockHit(ev.clientX,ev.clientY,true);target=hit?.target||null;side=hit?.side||null;if(hit&&canDock(v,target,side))highlightDockHit(hit);else clearDockHighlight()
       }
       function finish(ev){if(ev.pointerId!==tid)return;clearTimeout(timer);dockPress=false;touchGrip.removeEventListener('pointermove',move);touchGrip.removeEventListener('pointerup',finish);touchGrip.removeEventListener('pointercancel',finish);touchGrip.removeEventListener('lostpointercapture',finish);
-        if(kind){ev.preventDefault();swallow=Date.now()+500}if(kind==='dock'){const hit=ev.type==='pointerup'?dockHit(ev.clientX,ev.clientY,true):null;stopDockDrag();if(hit&&canDock(v,hit.target,hit.side))dockTool(v,hit.target,hit.side)}}
+        if(kind){ev.preventDefault();swallow=Date.now()+500}if(kind==='dock'){const hit=ev.type==='pointerup'?dockHit(ev.clientX,ev.clientY,true):null;const allowed=dockDrag===v&&hit&&canDock(v,hit.target,hit.side);stopDockDrag(!!allowed);if(allowed)dockTool(v,hit.target,hit.side)}}
       touchGrip.addEventListener('pointermove',move);touchGrip.addEventListener('pointerup',finish);touchGrip.addEventListener('pointercancel',finish);touchGrip.addEventListener('lostpointercapture',finish)
     })
   }
@@ -394,11 +437,40 @@
     const bandX=Math.min(r.width*.16,touch?Math.max(27,Math.min(44,r.width*.045)):Math.max(16,Math.min(36,r.width*.04))),bandY=Math.min(r.height*.16,touch?Math.max(27,Math.min(44,r.height*.045)):Math.max(16,Math.min(36,r.height*.04)));const edges=[['left',(x-r.left)/Math.max(1,bandX)],['right',(r.right-x)/Math.max(1,bandX)],['top',(y-r.top)/Math.max(1,bandY)],['bottom',(r.bottom-y)/Math.max(1,bandY)]].sort((a,b)=>a[1]-b[1]);if(edges[0][1]<=1)return {target:ROOT_DOCK,side:edges[0][0],root:true,rect:r};
     const p=document.elementFromPoint(x,y)?.closest('.dock-panel');return p&&root.contains(p)?{target:p.dataset.view,side:dropSide(p,x,y),panel:p}:null
   }
-  function highlightDock(p,side){let o=p.querySelector(':scope > .dock-overlay');if(dockHighlight!==o)clearDockHighlight();dockHighlight=o;o.dataset.side=side;o.classList.add('show');o.textContent=side==='center'?T("Abrir aqui"):({left:T("Encaixar à esquerda"),right:T("Encaixar à direita"),top:T("Encaixar acima"),bottom:T("Encaixar abaixo")})[side]}
-  function highlightDockHit(hit){if(!hit.root){highlightDock(hit.panel,hit.side);return}let o=dockHighlight?.classList.contains('dock-root-overlay')?dockHighlight:null;if(!o){clearDockHighlight();o=box('dock-root-overlay');o.setAttribute('aria-hidden','true');document.body.append(o);dockHighlight=o}const r=hit.rect,side=hit.side,sideways=side==='left'||side==='right';o.dataset.side=side;o.style.left=(r.left+(side==='right'?r.width/2:0))+'px';o.style.top=(r.top+(side==='bottom'?r.height/2:0))+'px';o.style.width=(sideways?r.width/2:r.width)+'px';o.style.height=(sideways?r.height:r.height/2)+'px';o.replaceChildren(box('dock-root-label',el('strong','',T("Quadro inteiro")),el('span','',{left:T("Encaixar à esquerda"),right:T("Encaixar à direita"),top:T("Encaixar acima"),bottom:T("Encaixar abaixo")}[side])));o.classList.add('show')}
-  const dockRoot=$('page');dockRoot.addEventListener('dragover',e=>{if(!dockDrag||!e.dataTransfer?.types.includes(DOCK_MIME))return;e.stopPropagation();const hit=dockHit(e.clientX,e.clientY);if(!hit||!canDock(dockDrag,hit.target,hit.side)){clearDockHighlight();return}e.preventDefault();e.dataTransfer.dropEffect='move';highlightDockHit(hit)},true);
+  function highlightDockHit(hit){
+    const rect=dropHintRect(hit);if(rect.w<2||rect.h<2){clearDockHighlight();return}
+    const key=hit.target+':'+hit.side;let h=dockHighlight;
+    if(h&&!h.hiding&&h.key===key&&['x','y','w','h'].every(k=>Math.abs(h.rect[k]-rect[k])<.5))return;
+    let prev=null,priorOpacity=0,priorCenter=null;
+    if(h){
+      prev=h.surface.getBoundingClientRect();priorCenter=h.label.getBoundingClientRect();priorOpacity=Number(getComputedStyle(h.node).opacity);
+      h.animations.forEach(a=>a.cancel());h.animations=[];h.hiding=false;
+    }else{
+      const node=box('dock-motion-overlay'),surface=box('dock-motion-surface'),label=box('dock-motion-label');
+      node.setAttribute('aria-hidden','true');node.append(surface,label);document.body.append(node);
+      h={node,surface,label,animations:[],hiding:false,key:'',rect:null};dockHighlight=h;
+    }
+    const changed=h.key!==key||h.node.dataset.scope!==(hit.root?'workspace':'panel');h.key=key;h.rect=rect;
+    h.node.dataset.side=hit.side;h.node.dataset.target=hit.target;h.node.dataset.scope=hit.root?'workspace':'panel';
+    if(changed){h.label.replaceChildren(hit.root?box('dock-root-label',el('strong','',T("Quadro inteiro")),el('span','',dropHintLabel(hit))):el('span','dock-panel-label',dropHintLabel(hit)))}
+    const {x,y,w,height}= {x:rect.x,y:rect.y,w:rect.w,height:rect.h};Object.assign(h.surface.style,{left:x+'px',top:y+'px',width:w+'px',height:height+'px'});
+    Object.assign(h.label.style,{left:(x+w/2)+'px',top:(y+height/2)+'px',maxWidth:Math.max(1,w-12)+'px'});h.node.style.opacity='1';
+    if(!dockMotionEnabled())return;
+    // One rectangle, one label. On retarget, start from the currently visible
+    // composited position rather than a stale prior target; no per-move writes
+    // or restarting an animation when the destination is unchanged.
+    if(prev&&prev.width>0&&prev.height>0){
+      const transform='translate3d('+(prev.left-x)+'px,'+(prev.top-y)+'px,0) scale('+prev.width/w+','+prev.height/height+')';
+      h.animations.push(h.surface.animate([{transform},{transform:'none'}],{duration:115,easing:'cubic-bezier(.2,.8,.2,1)'}));
+      if(priorCenter){const dx=priorCenter.left+priorCenter.width/2-(x+w/2),dy=priorCenter.top+priorCenter.height/2-(y+height/2);h.animations.push(h.label.animate([{transform:'translate(-50%,-50%) translate3d('+dx+'px,'+dy+'px,0)'},{transform:'translate(-50%,-50%)'}],{duration:115,easing:'cubic-bezier(.2,.8,.2,1)'}))}
+    }else{
+      h.animations.push(h.surface.animate([{transform:'scale(.985)'},{transform:'none'}],{duration:100,easing:'ease-out'}));
+    }
+    if(priorOpacity<.999)h.animations.push(h.node.animate([{opacity:priorOpacity},{opacity:1}],{duration:90,easing:'ease-out'}));
+  }
+  const dockRoot=$('page');dockRoot.addEventListener('scroll',()=>{if(dockDrag)clearDockHighlight(true)},{passive:true});dockRoot.addEventListener('dragover',e=>{if(!dockDrag||!e.dataTransfer?.types.includes(DOCK_MIME))return;e.stopPropagation();const hit=dockHit(e.clientX,e.clientY);if(!hit||!canDock(dockDrag,hit.target,hit.side)){clearDockHighlight();return}e.preventDefault();e.dataTransfer.dropEffect='move';highlightDockHit(hit)},true);
   dockRoot.addEventListener('dragleave',e=>{if(!dockDrag||dockRoot.contains(e.relatedTarget))return;const r=dockRoot.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)clearDockHighlight()},true);
-  dockRoot.addEventListener('drop',e=>{if(!dockDrag||!e.dataTransfer?.types.includes(DOCK_MIME))return;e.preventDefault();e.stopPropagation();const source=dockDrag,hit=dockHit(e.clientX,e.clientY);stopDockDrag();if(hit&&canDock(source,hit.target,hit.side))dockTool(source,hit.target,hit.side)},true);
+  dockRoot.addEventListener('drop',e=>{if(!dockDrag||!e.dataTransfer?.types.includes(DOCK_MIME))return;e.preventDefault();e.stopPropagation();const source=dockDrag,hit=dockHit(e.clientX,e.clientY);const allowed=hit&&canDock(source,hit.target,hit.side);stopDockDrag(!!allowed);if(allowed)dockTool(source,hit.target,hit.side)},true);
   document.addEventListener('dragover',e=>{if(dockDrag&&!dockRoot.contains(e.target))clearDockHighlight()},true);
   const motionCard=(node,key)=>{node.dataset.motionKey=key;return node};
   let previousMotionSpace='';
@@ -409,7 +481,7 @@
       let header=box('dock-header',handle,box('top-spacer'),add,close),body=dockBodies.get(v)||box('page dock-body');body.dataset.view=v;
       let preserve=v==='notes'&&dockBodies.has(v)&&(S.noteDirty||body.contains(document.activeElement)&&document.activeElement?.matches('.note-title,.note-body'));
       if(!preserve){let top=body.scrollTop,left=body.scrollLeft;let innerScroll=[...body.querySelectorAll('.timeline-scroll,.kanban,.messages')].map(x=>[x.scrollLeft,x.scrollTop]);body.onkeydown=null;body.ondragover=null;body.ondrop=null;body.replaceChildren();try{const fn={home:renderHome,notes:renderNotes,tasks:renderTasks,kanban:renderKanban,calendar:renderCalendar,timeline:renderTimeline,chat:renderChat,files:renderFiles,graph:renderGraph,boards:renderBoards,ai:renderAI,team:renderTeam,manager:renderManager}[v];fn(body,epoch)}catch(e){console.error(e);body.append(empty(T("Não foi possível exibir esta tela."),e.message,btn(T("Atualizar"),guarded(reload),'outlined')))}requestAnimationFrame(()=>{body.scrollTop=top;body.scrollLeft=left;[...body.querySelectorAll('.timeline-scroll,.kanban,.messages')].forEach((x,i)=>{if(innerScroll[i]&& !x.classList.contains('messages'))[x.scrollLeft,x.scrollTop]=innerScroll[i]})})}
-      dockBodies.set(v,body);p.append(header,body,box('dock-overlay'));p.addEventListener('pointerdown',()=>focusPanel(v));p.addEventListener('focusin',()=>focusPanel(v));return p}
+      dockBodies.set(v,body);p.append(header,body);p.addEventListener('pointerdown',()=>focusPanel(v));p.addEventListener('focusin',()=>focusPanel(v));return p}
     let branch=box('dock-branch dock-'+n.axis),a=renderDockNode(n.a,epoch),b=renderDockNode(n.b,epoch),sep=box('dock-divider');sep.tabIndex=0;sep.setAttribute('role','separator');sep.setAttribute('aria-label',T("Redimensionar painéis"));sep.title=T("Arraste para redimensionar");branch.style.setProperty('--dock-stack-min',portraitDockHeight(n)+'px');
     const axis=()=>getComputedStyle(branch).getPropertyValue('--dock-visual-axis').trim()==='y'?'y':n.axis;
     const updateAxis=()=>sep.setAttribute('aria-orientation',axis()==='x'?'vertical':'horizontal');const apply=()=>{branch.style.setProperty('--dock-ratio',(n.ratio*100)+'%');sep.setAttribute('aria-valuenow',String(Math.round(n.ratio*100)));updateAxis()};sep.setAttribute('aria-valuemin','10');sep.setAttribute('aria-valuemax','90');apply();
@@ -419,12 +491,12 @@
     sep.onpointerdown=e=>{if(start||dockResize||dockDrag||dockPress||e.isPrimary===false||(e.pointerType!=='touch'&&e.button!==0))return;const ax=axis(),r=branch.getBoundingClientRect(),len=ax==='x'?r.width:r.height;if(!Number.isFinite(len)||len<1)return;e.preventDefault();e.stopPropagation();start={id:e.pointerId,ratio:n.ratio,axis:ax,len,pos:ax==='x'?e.clientX:e.clientY};dockResize=true;sep.classList.add('resizing');document.documentElement.classList.add('dock-resizing');window.addEventListener('pointermove',resize,{capture:true,passive:false});window.addEventListener('pointerup',finish,true);window.addEventListener('pointercancel',finish,true);window.addEventListener('blur',finish);sep.addEventListener('lostpointercapture',finish);try{sep.setPointerCapture(e.pointerId)}catch{}};
     sep.onkeydown=e=>{const ax=axis(),r=branch.getBoundingClientRect(),len=ax==='x'?r.width:r.height,delta=(ax==='x'?['ArrowLeft','ArrowRight']:['ArrowUp','ArrowDown']).indexOf(e.key);if(delta<0&&e.key!=='Home'&&e.key!=='End')return;e.preventDefault();n.ratio=bounded(e.key==='Home'?0:e.key==='End'?1:n.ratio+(delta===0?-.05:.05),ax,len);apply();saveDock()};sep.ondblclick=()=>{n.ratio=.5;apply();saveDock()};branch.append(a,sep,b);requestAnimationFrame(()=>{if(sep.isConnected)updateAxis()});return branch}
   function updateDockOrientations(){document.querySelectorAll('.dock-branch > .dock-divider').forEach(sep=>{const branch=sep.parentElement,ax=getComputedStyle(branch).getPropertyValue('--dock-visual-axis').trim()==='y'||branch.classList.contains('dock-y')?'y':'x';sep.setAttribute('aria-orientation',ax==='x'?'vertical':'horizontal')})}
-  window.addEventListener('resize',()=>{if(!dockResize)updateDockOrientations()},{passive:true});
+  window.addEventListener('resize',()=>{if(!dockResize)updateDockOrientations();cancelDockSettle();if(dockDrag)clearDockHighlight(true)},{passive:true});;
   function heading(title,desc,kicker,actions=[]){return box('headline',box('',el('div','eyebrow',kicker),el('h1','',title),el('p','',desc)),box('actions',...actions))}
   function subTabs(tabs,selected,fn){return box('subtabs',...tabs.map(t=>btn(t[1],()=>fn(t[0]),t[0]===selected?'active':'')))}
   function dialog(title,fields,save,opts={}){let d=$('dialog');if(pdfReaderCleanup&&!opts.pdfReader)closePdfReader();if(mediaViewer&&!opts.mediaReader)closeMediaViewer();d.classList.toggle('media-dialog',!!opts.mediaReader);d.classList.remove('media-expanded');d.classList.toggle('pdf-dialog',!!opts.pdfReader);d.classList.toggle('settings-dialog',!!opts.settings);$('dialog-title').textContent=title;$('dialog-kicker').textContent=opts.kicker||T("ORBIS / EDITAR");$('dialog-body').replaceChildren(...fields);$('dialog-status').textContent='';$('dialog-submit').textContent=opts.submit||T("Salvar");$('dialog-submit').hidden=!save;$('dialog-cancel').hidden=false;$('dialog-cancel').textContent=save?T("Cancelar"):T("Fechar");$('dialog-form').onsubmit=async e=>{e.preventDefault();if(!save){d.close();return}$('dialog-submit').disabled=true;try{let keep=await save();if(keep!==false)d.close()}catch(err){$('dialog-status').textContent=err.message||T("Falha ao salvar.")}finally{$('dialog-submit').disabled=false}};if(d.open)d.close();d.showModal();d.querySelector('[autofocus]')?.focus()}
   $('dialog-close').onclick=$('dialog-cancel').onclick=()=>{const d=$('dialog');if(d.classList.contains('media-dialog')){closeMediaViewer();if(activeInlineAudio?.root.closest('#dialog'))stopInlineAudio()}d.close()};
-  function render(){if(!owner()&&leafViews(dock).includes('manager')){dock=removeLeaf(dock,'manager')||{view:'home'};S.view=leafViews(dock)[0];dockBodies.delete('manager')}if(!$('app')||$('app').hidden||dockDrag||dockPress||dockResize)return;if(recording&&!recording.released){if(leafViews(dock).includes('chat')){S.pendingRender=true;return}stopRecorder()}S.rendering=true;S.pendingRender=false;let p=$('page');const epoch=++S.viewEpoch;
+  function render(){if(!owner()&&leafViews(dock).includes('manager')){dock=removeLeaf(dock,'manager')||{view:'home'};S.view=leafViews(dock)[0];dockBodies.delete('manager')}if(!$('app')||$('app').hidden||dockDrag||dockPress||dockResize)return;if(recording&&!recording.released){if(leafViews(dock).includes('chat')){S.pendingRender=true;return}stopRecorder()}cancelDockSettle();S.rendering=true;S.pendingRender=false;let p=$('page');const epoch=++S.viewEpoch;
     try{p.className='dock-root';if(!S.space){p.replaceChildren(box('page',heading(T("Seu espaço de trabalho."),T("Crie um espaço para começar."),'ORBIS'),empty(T("Nenhum espaço"),T("Use espaços independentes para projetos e trabalho."),owner()?btn(T("＋ Criar espaço"),newSpace,'primary'):null)));return}
       if(!S.data){p.replaceChildren(box('page',empty(T("Sincronizando…"),T("Aguarde um instante."))));return}
       for(let v of dockBodies.keys())if(!leafViews(dock).includes(v))dockBodies.delete(v);
@@ -913,13 +985,13 @@
       fields.push(box('card',el('h3','',T("Espaços de trabalho")),el('p','muted tiny',T("Só é possível remover um espaço não padrão e vazio. Nenhum arquivo será apagado automaticamente.")),btn(T("Remover espaço vazio"),()=>deleteSpaceDialog(),'outlined')));fields.push(box('card',el('h3','',T("Armazenamento")),el('p','muted tiny',T("Limite do aplicativo; não é a capacidade integral do seu disco.")),btn(T("Configurar cota"),quotaDialog,'outlined')));
       fields.push(box('card',el('h3','',T("IA local / ponte")),el('p','muted tiny',T("Crie um código exclusivo para a ponte Ollama que roda no seu PC. Não dá acesso aos espaços.")),btn(T("Criar código da ponte"),bridgeDialog,'outlined')));
     }
-    if(isHost())fields.push(box('card',el('h3','',T("Sincronização local")),el('p','muted tiny',T("Conecte o aplicativo Android pela mesma rede Wi-Fi. O computador guarda os dados e deve permanecer ligado com o Orbis aberto.")),btn(T("Gerar código de pareamento"),guarded(pairingDialog),'primary'),el('p','muted tiny',T("O servidor pode continuar em execução mesmo após fechar a janela. Para desligá-lo e desconectar o celular:")),btn(T("Encerrar servidor local"),guarded(stopLocalServer),'outlined'),el('p','muted tiny',T("Windows · Orbis 2.0.1"))));
+    if(isHost())fields.push(box('card',el('h3','',T("Sincronização local")),el('p','muted tiny',T("Conecte o aplicativo Android pela mesma rede Wi-Fi. O computador guarda os dados e deve permanecer ligado com o Orbis aberto.")),btn(T("Gerar código de pareamento"),guarded(pairingDialog),'primary'),el('p','muted tiny',T("O servidor pode continuar em execução mesmo após fechar a janela. Para desligá-lo e desconectar o celular:")),btn(T("Encerrar servidor local"),guarded(stopLocalServer),'outlined'),el('p','muted tiny',T("Windows · Orbis 2.0.3"))));
     if(isHost())fields.push(box('card',el('h3','',T("Armazenamento central / NAS")),el('p','muted tiny',T("Escolha a pasta ativa onde o anfitrião mantém os dados. Migração verificada, sem apagar o original.")),btn(T("Configurar armazenamento central"),guarded(()=>centralStorageDialog()),'outlined')));
     if(isHost())fields.push(box('card',el('h3','',T("Backup local / Google Drive")),el('p','muted tiny',T("Crie uma cópia manual em uma pasta do computador, inclusive uma pasta sincronizada pelo Google Drive.")),btn(T("Criar backup"),guarded(backupDialog),'outlined')));
     else if(window.MirandeskAndroid)fields.push(box('card',el('h3','',T("Sincronização local")),el('p','muted tiny',T("Conectado ao workspace do seu computador. Para sincronizar, o computador precisa estar ligado, com o Orbis aberto, e na mesma rede Wi-Fi. As últimas notas, tarefas e agenda sincronizadas podem ser consultadas offline; novas alterações precisam de conexão. Backups em pasta Google Drive são criados somente no computador.")),...(window.MirandeskAndroid.changePairing?[btn(T("Trocar de computador"),()=>window.MirandeskAndroid.changePairing(),'outlined')]:[])));
     if(isHost()&&localInstance.teamSaved)fields.push(box('card',el('h3','',T("Equipe vinculada")),btn(T("Reabrir equipe salva"),guarded(rejoinSavedTeam),'outlined'),btn(T("Desconectar equipe salva"),guarded(disconnectTeam),'danger')));
     if(localInstance.team)fields.push(box('card',el('h3','',T("Equipe remota")),el('p','muted tiny',T("Este espaço pertence ao anfitrião. Seus dados pessoais permanecem no Orbis local.")),btn(T("Voltar ao meu workspace"),returnLocal,'outlined')));
-    if(window.MirandeskAndroid)fields.push(box('card',el('h3','','Android'),el('p','muted tiny',T("Orbis 1.1.13 · edição local. O aplicativo verifica os lançamentos públicos ao abrir; nenhuma instalação automática.")),...(window.MirandeskAndroid.checkPublicUpdate||window.MirandeskAndroid.checkForUpdate?[btn(T("Verificar atualizações"),()=>{if(window.MirandeskAndroid.checkPublicUpdate)window.MirandeskAndroid.checkPublicUpdate();else window.MirandeskAndroid.checkForUpdate(S.token)},'primary')]:[])));
+    if(window.MirandeskAndroid)fields.push(box('card',el('h3','','Android'),el('p','muted tiny',T("Orbis 1.1.14 · edição local. O aplicativo verifica os lançamentos públicos ao abrir; nenhuma instalação automática.")),...(window.MirandeskAndroid.checkPublicUpdate||window.MirandeskAndroid.checkForUpdate?[btn(T("Verificar atualizações"),()=>{if(window.MirandeskAndroid.checkPublicUpdate)window.MirandeskAndroid.checkPublicUpdate();else window.MirandeskAndroid.checkForUpdate(S.token)},'primary')]:[])));
     fields.push(box('card',el('h3','',T("IA opcional")),el('p','muted tiny',T("Todo o restante do Orbis funciona sem usar IA.")),btn(T("Abrir chat de IA"),()=>{$('dialog').close();navigate('ai')},'outlined')));
     openSettingsTopics(fields,T("ORBIS / CONTROLE LOCAL"),'Orbis')
   }
