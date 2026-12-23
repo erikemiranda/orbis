@@ -1,0 +1,78 @@
+{
+  "DejaVu-LICENSE.txt": {
+    "bytes": 3859,
+    "sha256": "63d3ba759d12804c5b31a9d5940d855c1820d1f5999e6b0872eb1c7ff045fbc9"
+  },
+  "DejaVuMono-LICENSE.txt": {
+    "bytes": 3859,
+    "sha256": "63d3ba759d12804c5b31a9d5940d855c1820d1f5999e6b0872eb1c7ff045fbc9"
+  },
+  "DejaVuSans.ttf": {
+    "bytes": 759720,
+    "sha256": "57f73e11f51999432bf7ab22ce55b6f945d5eca1bf824404cfa9ec2e3718c84e"
+  },
+  "DejaVuSansMono.ttf": {
+    "bytes": 343140,
+    "sha256": "54bf827eb99404e8f430c330ad30f063334f637eba0109b6a18d4f566a8e9dd8"
+  },
+  "DejaVuSerif.ttf": {
+    "bytes": 380660,
+    "sha256": "8cb29f7db250ebb2551a6ce2c1e0bfd5a0eb520e9e233370db0493e82e1f36f7"
+  },
+  "IBMPlexSans-Bold.ttf": {
+    "bytes": 207396,
+    "sha256": "22f59d358e8b9b9fb38ac6ee26a7ea7263ffa1c89a9056c101acff5add91f5d6"
+  },
+  "IBMPlexSans-LICENSE.txt": {
+    "bytes": 4456,
+    "sha256": "7e6b2818edbd8f6a01ae80641cc8f16a51080d08fb4e532be3a0b6f74adb07da"
+  },
+  "IBMPlexSans-Regular.ttf": {
+    "bytes": 207768,
+    "sha256": "b47ebd72b5ce53b60f909033ff84d6fc12358cc147e2981f8c321ad3f36246b6"
+  },
+  "IBMPlexSans-SemiBold.ttf": {
+    "bytes": 209768,
+    "sha256": "c51119b25f4a296da2b66edf3201b9aa1735091ed7efc1fca0313346f3851a4d"
+  },
+  "Liberation-LICENSE.txt": {
+    "bytes": 5756,
+    "sha256": "f32df582a2aab128c07b2f7e36e7b928dc5f6bd82657b905c04f91459f9e5cf9"
+  },
+  "LiberationMono-Regular.ttf": {
+    "bytes": 319624,
+    "sha256": "5883330d94debd992952cd8f0571b225f478c2d797d3f36c7521b0a5c9bde0f2"
+  },
+  "LiberationSans-Regular.ttf": {
+    "bytes": 410820,
+    "sha256": "bade59d822652f76e6941aa87b40a87c13d1cc70db98ededb5011127efafd1d3"
+  },
+  "LiberationSerif-Regular.ttf": {
+    "bytes": 393692,
+    "sha256": "9caef765d2e891c10dd73658894f01e660fe0c1c83e0bda7d6edf561d8f623d4"
+  },
+  "Noto-LICENSE.txt": {
+    "bytes": 5208,
+    "sha256": "075f91382875da1c4b491f1facf2586f55448705133264d98ce15cab6211b125"
+  },
+  "NotoSans-Regular.ttf": {
+    "bytes": 512672,
+    "sha256": "89c3c497f618fdaa0b2d1e98fef93582f28c71debd2c4a8cdf41f190ced2909d"
+  },
+  "NotoSansMono-Regular.ttf": {
+    "bytes": 510612,
+    "sha256": "6b692c4b6d15ccf59f1c1fe8d11cb8a92f51960f3e9f1f523781755a3af7e29f"
+  },
+  "NotoSerif-Regular.ttf": {
+    "bytes": 588876,
+    "sha256": "9d7583b7dc9e812afd32a14280c5cac3160012efe50c8d08938f4fea266ff67f"
+  },
+  "OpenSans-LICENSE.txt": {
+    "bytes": 1031,
+    "sha256": "94d4b78643f99d7cfa872145b38da578299f401405ca5cba66a5c95bf13933b0"
+  },
+  "OpenSans-Regular.ttf": {
+    "bytes": 217360,
+    "sha256": "e64e508b2aa2880f907e470c4550980ec4c0694d103a43f36150ac3f93189bee"
+  }
+}
