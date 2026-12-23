@@ -30,7 +30,7 @@ VENDOR_LOCK = WORKSPACE / "ruby-desktop" / "vendor" / "VENDOR-MANIFEST.json"
 ROOT_SOURCE = {
  "app.rb", "api.rb", "dock_frame.rb", "layout.rb", "workspace.rb",
  "orbis_features.rb", "image_cache.rb", "pairing_qr.rb", "canvas_workspace.rb",
- "voice.rb", "secret_store.rb", "visual_workspace.rb", "ai_workspace.rb", "organization_workspace.rb", "updater_workspace.rb", "multiwindow.rb", "orbis_palette.rb", "session_preference.rb", "window_geometry.rb", "note_journal.rb", "layout_presets.rb", "quick_browser.rb", "pdf_reader_native.rb", "ui_motion.rb", "avatar_photo.rb", "native_i18n.rb", "native_i18n_catalog.rb", "auto_theme.rb", "inline_audio.rb", "media_viewer_native.rb", "viewer_zoom.rb",
+ "voice.rb", "secret_store.rb", "visual_workspace.rb", "ai_workspace.rb", "organization_workspace.rb", "updater_workspace.rb", "multiwindow.rb", "orbis_palette.rb", "session_preference.rb", "window_geometry.rb", "note_journal.rb", "layout_presets.rb", "quick_browser.rb", "pdf_reader_native.rb", "ui_motion.rb", "avatar_photo.rb", "native_i18n.rb", "native_i18n_catalog.rb", "auto_theme.rb", "update_download_state.rb", "inline_audio.rb", "media_viewer_native.rb", "viewer_zoom.rb",
 }
 BRIDGE_PINS={"Orbis":"44679e9c408978551cee7f578b5bf1aff64d13c4f6162379b8de92c78c65eb5f","Mirandesk":"9b10e4561577a903c85bfb77306f0ba5322ebaa57204f7b6ef2d30099709608a"}
 BROWSER_LOCK = RUBY_ROOT / "quick-browser" / "LOCK.json"

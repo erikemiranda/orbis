@@ -2,10 +2,11 @@
 require_relative 'native_i18n'
 require 'tmpdir'
 require 'digest'
+require_relative 'update_download_state'
 module WorkspaceNative
   module UpdaterWorkspace
-    RUBY_VERSION_NAME='2.0.1'
-    RUBY_VERSION_CODE=20013
+    RUBY_VERSION_NAME='2.0.2'
+    RUBY_VERSION_CODE=20014
     MIRANDESK_VERSION_NAME='2.0.0-preview.10'
     MIRANDESK_VERSION_CODE=20010
     def ruby_version_name;@api.orbis? ? RUBY_VERSION_NAME : MIRANDESK_VERSION_NAME;end
@@ -15,6 +16,7 @@ module WorkspaceNative
       super
       set_title("#{@brand} · #{ruby_version_name}")
       top=@topbar.get_sizer;if @api.orbis?;version=small_label(@topbar,ruby_version_name,points:8);top.add(version,0,Wx::ALIGN_CENTER_VERTICAL|Wx::ALL,7);end;refresh_btn=button(@topbar,'↻',{tab_style: :unselected}){refresh_state(true)};refresh_btn.set_min_size([28,28]);top.add(refresh_btn,0,Wx::ALIGN_CENTER_VERTICAL|Wx::RIGHT,22);@topbar.layout
+      evt_window_destroy{|e|if e.get_event_object.equal?(self);@update_download_state&.cancel;@update_progress_timer&.stop;end;e.skip}
       return if @debug_file
       @update_timer=Wx::Timer.new(self);evt_timer(@update_timer.get_id){@update_timer.stop;check_desktop_update};@update_timer.start(850,true)
     end
@@ -32,7 +34,7 @@ module WorkspaceNative
       end
     end
     def check_desktop_update(interactive=false)
-      return if @update_checking
+      return if @update_checking||@update_download_state
       @update_checking=true
       Thread.new do
         begin
@@ -72,22 +74,100 @@ module WorkspaceNative
       end
       asset.merge('versionName'=>version)
     end
-    def download_desktop_update(info)
-      return if @busy
-      path=File.join(Dir.tmpdir,WorkspaceNative::I18n.mark("#{@brand}-#{info['versionName']}-#{uid[0,8]}-Setup.exe","{0}-{1}-{2}-Setup.exe"))
-      async(WorkspaceNative::I18n.mark('Baixando instalador…',"Baixando instalador…"),-> {
-        sha=Digest::SHA256.new;size=0
-        File.open(path,'wb',0o600) do |out|
-          receive=->(r){r.read_body{|part|size+=part.bytesize;raise WorkspaceNative::I18n.mark('Tamanho inválido.',"Tamanho inválido.") if size>info['bytes'];sha.update(part);out.write(part)}}
-          @api.orbis? ? public_get(info['url'],&receive) : @api.request('ruby_desktop_exe',stream:true,&receive)
-        end
-        raise WorkspaceNative::I18n.mark('Instalador não validado. A versão anterior foi mantida.',"Instalador não validado. A versão anterior foi mantida.") unless size==info['bytes']&&sha.hexdigest==info['sha256']&&File.binread(path,2)=='MZ'
-        path
-      }) do |file|
-        if confirm(WorkspaceNative::I18n.mark('Instalador íntegro. Fechar o aplicativo e executar a atualização agora?',"Instalador íntegro. Fechar o aplicativo e executar a atualização agora?"))&&allowed_to_change?
-          Process.spawn(file,close_others:true);close
-        else;set_status_text(WorkspaceNative::I18n.mark("Instalador salvo: #{file}","Instalador salvo: {0}"));end
+    UPDATE_PROGRESS_TEXT={
+      'pt'=>['Baixando atualização','Verificando instalador…','Cancelando…','Cancelar','Download cancelado.'],
+      'en'=>['Downloading update','Verifying installer…','Cancelling…','Cancel','Download cancelled.'],
+      'fr'=>['Téléchargement de la mise à jour','Vérification du programme…','Annulation…','Annuler','Téléchargement annulé.'],
+      'es'=>['Descargando actualización','Verificando instalador…','Cancelando…','Cancelar','Descarga cancelada.']
+    }.freeze
+    def update_progress_text;UPDATE_PROGRESS_TEXT.fetch(@api.orbis? ? I18n.locale : 'pt',UPDATE_PROGRESS_TEXT['en']);end
+    def show_update_progress(state)
+      panel=Wx::Panel.new(@outer,Wx::ID_ANY,style:Wx::BORDER_SIMPLE)
+      panel.set_background_colour(@surface);panel.set_foreground_colour(@fg)
+      s=Wx::BoxSizer.new(Wx::VERTICAL)
+      title=colored_label(panel,update_progress_text[0]);s.add(title,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::TOP,8)
+      gauge=Wx::Gauge.new(panel,Wx::ID_ANY,100);gauge.set_min_size([-1,8]);s.add(gauge,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::TOP,8)
+      row=Wx::BoxSizer.new(Wx::HORIZONTAL);caption=small_label(panel,'0% · 0 kbps',@fg);row.add(caption,1,Wx::ALIGN_CENTER_VERTICAL)
+      cancel=Wx::Button.new(panel,Wx::ID_ANY,update_progress_text[3]);cancel.set_min_size([80,26]);cancel.evt_button(cancel.get_id){state.cancel;cancel.disable}
+      row.add(cancel,0,Wx::LEFT|Wx::ALIGN_CENTER_VERTICAL,4);s.add(row,0,Wx::EXPAND|Wx::ALL,8)
+      panel.set_sizer(s);@update_progress_panel=panel;@update_progress_widgets={title:title,gauge:gauge,caption:caption,cancel:cancel}
+      @update_progress_sample=[Process.clock_gettime(Process::CLOCK_MONOTONIC),0,0.0]
+      unless @update_progress_timer
+        @update_progress_timer=Wx::Timer.new(self)
+        evt_timer(@update_progress_timer.get_id){tick_update_progress}
       end
+      tick_update_progress;panel.show;panel.raise_window;@update_progress_timer.start(200)
+    end
+    def tick_update_progress
+      state=@update_download_state;return unless state&&native_window_alive?(@update_progress_panel)
+      state.cancel if @session_revoked
+      snap=state.snapshot;w=@update_progress_widgets;now=Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      last,prev,rate=@update_progress_sample;elapsed=now-last
+      if elapsed>=0.15
+        actual=(snap[:bytes]-prev)*8.0/1000/[elapsed,0.001].max
+        rate=rate.zero? ? actual : rate*0.65+actual*0.35
+        rate=0.0 if rate<0.5;@update_progress_sample=[now,snap[:bytes],rate]
+      end
+      percent=(100.0*snap[:bytes]/[snap[:total],1].max).floor.clamp(0,100)
+      w[:gauge].set_value(percent)
+      text=update_progress_text
+      w[:title].set_label(snap[:cancelled] ? text[2] : (snap[:phase]==:verify||snap[:phase]==:complete ? text[1] : text[0]))
+      w[:caption].set_label(format('%d%% · %d kbps',percent,rate.round));w[:cancel].enable(!snap[:cancelled]&&snap[:phase]!=:complete)
+      panel=@update_progress_panel;sz=@outer.get_client_size;pw=[300,[sz.width-12,100].max].min;ph=105
+      wanted=[[sz.width-pw-10,0].max,[sz.height-ph-10,0].max,pw,ph]
+      rect=panel.get_rect
+      panel.set_size(*wanted) unless [rect.x,rect.y,rect.width,rect.height]==wanted
+      panel.layout;panel.raise_window
+      return unless @update_download_result&&@modal_depth.to_i==0&&!@drag&&!@canvas_drag&&!@voice&&!@busy
+      result=@update_download_result;@update_download_result=nil
+      finish_update_progress(state,result)
+    end
+    def finish_update_progress(state,result)
+      @update_progress_timer&.stop
+      if native_window_alive?(@update_progress_panel);@update_progress_panel.hide;@update_progress_panel.destroy;end
+      @update_progress_panel=nil;@update_progress_widgets=nil;@update_download_state=nil
+      file,error=result
+      if @session_revoked
+        File.delete(file) if file&&File.file?(file) rescue nil
+        return
+      end
+      if state.snapshot[:cancelled]||error.is_a?(UpdateDownloadState::Cancelled)
+        File.delete(file) if file&&File.file?(file)
+        set_status_text(update_progress_text[4]);return
+      elsif error
+        set_status_text(I18n.known(error.message));Wx.message_box(I18n.known(error.message),@brand,Wx::OK|Wx::ICON_WARNING,self);return
+      end
+      if confirm(WorkspaceNative::I18n.mark('Instalador íntegro. Fechar o aplicativo e executar a atualização agora?',"Instalador íntegro. Fechar o aplicativo e executar a atualização agora?"))&&allowed_to_change?
+        Process.spawn(file,close_others:true);close
+      else;set_status_text(WorkspaceNative::I18n.mark("Instalador salvo: #{file}","Instalador salvo: {0}"));end
+    end
+    def download_desktop_update(info)
+      return if @update_download_state||@session_revoked
+      path=File.join(Dir.tmpdir,"#{@brand}-#{info['versionName']}-#{uid[0,8]}-Setup.exe")
+      partial=path+'.part';state=UpdateDownloadState.new(info['bytes']);@update_download_state=state
+      show_update_progress(state)
+      Thread.new do
+        result=nil
+        begin
+          sha=Digest::SHA256.new;size=0
+          File.open(partial,File::WRONLY|File::CREAT|File::EXCL,0o600) do |out|
+            receive=->(r){r.read_body{|part|state.check!;size+=part.bytesize;raise WorkspaceNative::I18n.mark('Tamanho inválido.',"Tamanho inválido.") if size>info['bytes'];out.write(part);sha.update(part);state.add(part.bytesize)}}
+            @api.orbis? ? public_get(info['url'],&receive) : @api.request('ruby_desktop_exe',stream:true,&receive)
+          end
+          state.check!;state.phase=:verify
+          raise WorkspaceNative::I18n.mark('Instalador não validado. A versão anterior foi mantida.',"Instalador não validado. A versão anterior foi mantida.") unless size==info['bytes']&&sha.hexdigest==info['sha256']&&File.binread(partial,2)=='MZ'
+          state.commit{File.rename(partial,path)};result=[path,nil]
+        rescue StandardError=>e
+          result=[nil,e]
+        ensure
+          File.delete(partial) if File.file?(partial) rescue nil
+        end
+        @queue<<proc{@update_download_result=result if @update_download_state.equal?(state)}
+      end
+    rescue StandardError
+      state&.cancel;@update_download_state=nil;@update_progress_timer&.stop
+      @update_progress_panel&.destroy if native_window_alive?(@update_progress_panel)
+      raise
     end
 
   end

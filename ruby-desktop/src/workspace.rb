@@ -283,27 +283,25 @@ module WorkspaceNative
     def close_view(view)
       super
     end
-    # A real owned native translucent window provides the web dialog's
-    # backdrop where the OS supports layered windows. Never capture or
-    # rasterize the workspace and don't obscure the dialog on other displays.
+    # Native modal ownership disables the workspace until dismissal. A second
+    # translucent owned top-level window can cover the dialog on Windows and
+    # consume its pointer input, especially on mixed-DPI monitor arrangements.
+    # Keep the dialog opaque and use wx's native modality, not a shade window.
     def show_workspace_modal(dialog)
-      shade=nil
-      if @modal_depth.to_i==1&&is_shown_on_screen
-        begin
-          rect=get_screen_rect
-          shade=Wx::Frame.new(self,Wx::ID_ANY,'',pos:[rect.x,rect.y],size:[rect.width,rect.height],style:Wx::FRAME_NO_TASKBAR|Wx::FRAME_TOOL_WINDOW|Wx::BORDER_NONE)
-          shade.set_background_colour(Wx::Colour.new('#000000'))
-          if shade.can_set_transparent&&shade.set_transparent(180)
-            shade.show_without_activating
-          else;shade.destroy;shade=nil;end
-        rescue StandardError
-          shade&.destroy if native_window_alive?(shade);shade=nil
-        end
-      end
-      dialog.call_after{UIMotion.fade_in(dialog)}
+      owner=dialog.get_parent
+      owner=self unless native_window_alive?(owner)
+      rect=owner.get_screen_rect
+      point=Wx::Point.new(rect.x+rect.width/2,rect.y+rect.height/2)
+      monitor=Wx::Display.get_from_point(point);monitor=0 if monitor<0
+      work=Wx::Display.new(monitor).get_client_area
+      size=dialog.get_size
+      x=(point.x-size.width/2).clamp(work.x,[work.x+work.width-size.width,work.x].max)
+      y=(point.y-size.height/2).clamp(work.y,[work.y+work.height-size.height,work.y].max)
+      dialog.move(x,y)
+      # ShowModal enters native modality and raises its owned dialog. A single
+      # deferred raise after the OS maps it covers MSW/GTK z-order differences.
+      dialog.call_after{dialog.raise_window if native_window_alive?(dialog)&&dialog.is_shown_on_screen&&dialog.is_modal}
       dialog.show_modal
-    ensure
-      if native_window_alive?(shade);shade.hide;shade.destroy;end
     end
     def confirm(text)
       warn WorkspaceNative::I18n.mark("CONFIRM dialog #{text}","CONFIRM dialog {0}") if ENV['DOCK_TRACE']
@@ -312,8 +310,19 @@ module WorkspaceNative
       d.set_background_colour(@bg);outer=Wx::BoxSizer.new(Wx::VERTICAL)
       label=colored_label(d,text);label.wrap(430);outer.add(label,1,Wx::EXPAND|Wx::ALL,20)
       actions=Wx::BoxSizer.new(Wx::HORIZONTAL);actions.add_stretch_spacer
-      cancel=button(d,WorkspaceNative::I18n.mark('Cancelar',"Cancelar"),{primary:false}){d.end_modal(Wx::ID_CANCEL)}
-      yes=button(d,WorkspaceNative::I18n.mark('Confirmar',"Confirmar"),{primary:true}){d.end_modal(Wx::ID_OK)}
+      cancel_label=WorkspaceNative::I18n.mark('Cancelar',"Cancelar")
+      yes_label=WorkspaceNative::I18n.mark('Confirmar',"Confirmar")
+      # Real dialog button IDs provide native keyboard traversal and safe
+      # Escape/default behavior. Cancel is focused and default (safe choice).
+      cancel=Wx::Button.new(d,Wx::ID_CANCEL,cancel_label)
+      yes=Wx::Button.new(d,Wx::ID_OK,yes_label)
+      [cancel,yes].each{|b|b.set_font(get_font);b.set_min_size([110,40])}
+      cancel.evt_button(Wx::ID_CANCEL){d.end_modal(Wx::ID_CANCEL)}
+      yes.evt_button(Wx::ID_OK){d.end_modal(Wx::ID_OK)}
+      cancel.set_default
+      if @debug_file
+        @debug_buttons||=[];@debug_buttons<<[cancel_label,cancel]<<[yes_label,yes]
+      end
       actions.add(cancel,0,Wx::ALL,8);actions.add(yes,0,Wx::ALL,8);outer.add(actions,0,Wx::EXPAND|Wx::RIGHT|Wx::BOTTOM,10)
       d.set_sizer(outer);d.evt_char_hook{|e|if e.get_key_code==Wx::K_ESCAPE;d.end_modal(Wx::ID_CANCEL);else;e.skip;end}
       cancel.set_focus

@@ -1,5 +1,11 @@
 # Orbis — Changelog
 
+## 2.0.2 estável — Atualizador Windows
+- Confirmações nativas centralizadas na área da janela, sem camada translúcida separada que possa interceptar cliques; Escape e o botão Cancelar são seguros por padrão.
+- Download do instalador em painel de canto não modal com porcentagem real, velocidade medida em kbps e cancelamento. O instalador ainda é validado e requer confirmação antes de executar.
+- Android 1.1.13 e seu manifesto permanecem inalterados.
+- Testes em wx/Linux com servidor e transferência sintéticos, incluindo hash inválido e cancelamento; teste Windows físico pendente.
+
 ## 2.0.1 estável e Android 1.1.13 — Idiomas e tema automático
 - Inglês como idioma inicial; português (Brasil), francês e espanhol selecionáveis nas configurações e persistidos localmente. Os rótulos e mensagens estáticos são localizados; textos, arquivos e nomes enviados pelos usuários não são traduzidos.
 - Tema automático opcional, desativado por padrão. Configure horários, tema diurno e tema noturno; a escolha manual é preservada e restaurada ao desativar.
