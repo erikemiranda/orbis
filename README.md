@@ -8,7 +8,7 @@
 
 Orbis brings notes, tasks, calendars, projects, files, conversations and visual references together in a modular workspace. Each installation has its own identity and storage. Use it on your own, connect devices over your local network when you choose, or collaborate in teams with project-specific permissions. No mandatory cloud account or AI provider.
 
-**[Download Windows 2.0.2](https://github.com/erikemiranda/orbis/releases/download/v2.0.2/Orbis-Setup.exe)** · **[Download Android 1.1.13](https://github.com/erikemiranda/orbis/releases/download/v1.1.13/Orbis-1.1.13.apk)** · [Release history](https://github.com/erikemiranda/orbis/releases)
+**[Download Windows 2.0.3](https://github.com/erikemiranda/orbis/releases/download/v2.0.3/Orbis-Setup.exe)** · **[Download Android 1.1.14](https://github.com/erikemiranda/orbis/releases/download/v1.1.14/Orbis-1.1.14.apk)** · [Release history](https://github.com/erikemiranda/orbis/releases)
 
 **[Illustrated User Manual (English PDF · 33 pages)](https://github.com/erikemiranda/orbis/releases/download/v2.0.1/Orbis-User-Manual-EN-2.0.1-1.1.13.pdf)**
 
