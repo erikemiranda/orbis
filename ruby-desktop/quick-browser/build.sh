@@ -12,6 +12,7 @@ SDK=build/sdk/lib/net462
 DOTNET=${DOTNET:-/tmp/orbis-dotnet10/dotnet}
 CSC=${CSC:-/tmp/orbis-dotnet10/sdk/10.0.405/Roslyn/bincore/csc.dll}
 "$DOTNET" "$CSC" /nologo /target:winexe /platform:x64 /optimize+ /deterministic+ /langversion:latest /out:payload/QuickBrowser.exe /nostdlib+ /r:"$REFS/mscorlib.dll" /r:"$REFS/System.dll" /r:"$REFS/System.Core.dll" /r:"$REFS/System.Drawing.dll" /r:"$REFS/System.Windows.Forms.dll" /r:"$SDK/Microsoft.Web.WebView2.Core.dll" /r:"$SDK/Microsoft.Web.WebView2.WinForms.dll" src/NetworkPolicy.cs src/QuickBrowser.cs
+"$DOTNET" "$CSC" /nologo /target:winexe /platform:x64 /optimize+ /deterministic+ /langversion:latest /out:payload/AudioEngine.exe /nostdlib+ /r:"$REFS/mscorlib.dll" /r:"$REFS/System.dll" /r:"$REFS/System.Core.dll" /r:"$REFS/System.Drawing.dll" /r:"$REFS/System.Windows.Forms.dll" /r:"$SDK/Microsoft.Web.WebView2.Core.dll" /r:"$SDK/Microsoft.Web.WebView2.WinForms.dll" src/AudioEngine.cs
 cp "$SDK/Microsoft.Web.WebView2.Core.dll" "$SDK/Microsoft.Web.WebView2.WinForms.dll" build/sdk/build/native/x64/WebView2Loader.dll payload/
 cp build/sdk/{LICENSE.txt,NOTICE.txt} payload/
 sha256sum payload/* > SHA256SUMS.txt

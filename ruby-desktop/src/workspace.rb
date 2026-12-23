@@ -10,6 +10,7 @@ require 'wx/aui'
 require_relative 'dock_frame'
 require_relative 'api'
 require_relative 'voice'
+require_relative 'inline_audio'
 require_relative 'image_cache'
 require_relative 'session_preference'
 require_relative 'note_journal'
@@ -18,6 +19,7 @@ require_relative 'quick_browser'
 module WorkspaceNative
   class WorkspaceFrame < DockFrame
     include NoteAutosave
+    include InlineAudio
     TASK_STATUS={'todo'=>'A fazer','doing'=>'Em andamento','done'=>'Concluído'}.freeze
     PRIORITIES={'high'=>'Alta','normal'=>'Normal','low'=>'Baixa'}.freeze
     RECURRENCES=%w[none daily weekly monthly].freeze
@@ -66,6 +68,7 @@ module WorkspaceNative
     end
     def tick
       return if @session_revoked
+      update_inline_audio
       if @voice&&@voice.elapsed>=NativeVoice::LIMIT;@voice.cancel;@voice=nil;set_status_text('Gravação cancelada: limite de 5 minutos.');end
       until @queue.empty?
         job=@queue.pop(true) rescue nil;guarded(&job) if job
@@ -205,6 +208,7 @@ module WorkspaceNative
       walk.call(self)
     end
     def purge_revoked_session
+      AudioEngine.stop(self)
       @session_revoked=true;@offline=true;@write=false;@is_owner=false
       @timer&.stop;@voice&.cancel;@voice=nil;@images&.dispose
       @pending_operations.clear;@queue.clear if @queue.respond_to?(:clear)
@@ -480,6 +484,7 @@ module WorkspaceNative
         return
       end
       snapshot_ratios;save_layout
+      AudioEngine.stop(self)
       @images.dispose;@images=ImageCache.new(@api,@queue);@space=id;@state={};@revision=-1;@folder='';@selected_note=nil;@pending_note_draft=nil;@note_draft_controls=nil;@board=nil;@channel=saved_chat_room(@pref_file,@space);@chat_draft='';@chat_files=[];@chat_scroll_by_room={}
       @ai_draft='';@ai_manual='';@ai_context={'notes'=>[],'tasks'=>[],'files'=>[]};@ai_job=nil;@ai_submit_pending=nil
       index=Array(@session['spaces']).index{|sp|sp['id']==id};@spaces.set_selection(index) if index
@@ -747,6 +752,7 @@ module WorkspaceNative
       async('Baixando original verificado…',-> {@api.download(sp,f,dest)}){set_status_text("Salvo: #{dest}")}
     ensure;d&.destroy;end
     def preview_attachment(f,img)
+      return open_image_viewer(f) if respond_to?(:image_file?)&&image_file?(f)
       d=Wx::Dialog.new(self,Wx::ID_ANY,f['filename'].to_s,size:[740,600],style:Wx::DEFAULT_DIALOG_STYLE|Wx::RESIZE_BORDER)
       d.set_background_colour(@bg)
       box=Wx::BoxSizer.new(Wx::VERTICAL);ratio=[680.0/img.get_width,470.0/img.get_height,1.0].min
@@ -756,21 +762,6 @@ module WorkspaceNative
       d.set_sizer(box);d.show_modal
     ensure
       d&.destroy
-    end
-    def play_attachment(f)
-      return unless NativeVoice.windows?
-      path=File.join(Dir.tmpdir,"workspace-audio-#{uid}#{File.extname(f['filename'].to_s)[0,8]}")
-      sp=@space
-      async('Baixando áudio original…',-> {@api.download(sp,f,path);path}) do |file|
-        player=nil;d=nil
-        begin
-          player=NativeAudio.new(file);d=Wx::Dialog.new(self,Wx::ID_ANY,'Áudio original',size:[500,170]);d.set_background_colour(@bg);v=Wx::BoxSizer.new(Wx::VERTICAL);v.add(colored_label(d,f['filename'].to_s),0,Wx::ALL,12)
-          toolbar(d,v,[['▶ Reproduzir',true,-> {player.play}],['Pausar',true,-> {player.pause}],['Parar',true,-> {player.stop}]])
-          d.set_sizer(v);player.play;d.show_modal
-        ensure
-          player&.close;File.delete(file) if File.file?(file);d&.destroy
-        end
-      end
     end
     def valid_chat_room_id?(room)
       room.is_a?(String)&&(room=='general'||room.match?(/\A[0-9a-f]{32}\z/i))
@@ -824,6 +815,7 @@ module WorkspaceNative
             next if c['id']==@channel
             if @busy||@voice;set_status_text('Conclua o envio ou gravação antes de trocar de sala.');next;end
             if (!@chat_draft.to_s.empty?||!@chat_files.empty?)&&!confirm('Descartar o rascunho e a seleção de anexos desta sala? Os arquivos originais permanecem salvos.');next;end
+            AudioEngine.stop(self)
             @channel=c['id'];@chat_draft='';@chat_files=[];save_layout;@tool_refreshers['chat'].call
           end
           @debug_chat_rooms[c['id']]=room_btn if @debug_file;room_btn.set_min_size([label.size*8+24,30]);rooms.add(room_btn,0,Wx::RIGHT|Wx::BOTTOM,6)
@@ -883,8 +875,10 @@ module WorkspaceNative
               cs.add(photo,0,Wx::LEFT|Wx::RIGHT|Wx::TOP,14)
             end
           end
-          cs.add(button(card,"↓ #{f['filename']} · #{fmt_bytes(f['bytes'])}"){save_file(f)},0,Wx::ALL,5)
-          cs.add(button(card,'▶ Ouvir áudio'){play_attachment(f)},0,Wx::ALL,5) if f['mime'].to_s.start_with?('audio/')&&NativeVoice.windows?
+          media_kind=audio_file?(f)||(respond_to?(:image_file?)&&image_file?(f))||(respond_to?(:video_file?)&&video_file?(f))
+          cs.add(button(card,media_kind ? "↓ Original · #{fmt_bytes(f['bytes'])}" : "↓ #{f['filename']} · #{fmt_bytes(f['bytes'])}"){save_file(f)},0,Wx::ALL,5)
+          audio_player_row(card,cs,f,room) if audio_file?(f)&&AudioEngine.available?
+          cs.add(button(card,'▶ Ver vídeo'){open_video_player(f)},0,Wx::ALL,5) if respond_to?(:video_file?)&&video_file?(f)
         end
         card.evt_right_down do |_|
           next unless @write&&sp==@space&&room==@channel&&(own||@is_owner)
@@ -922,7 +916,8 @@ module WorkspaceNative
         files=wrap_sizer
         @chat_files.dup.each do |id|
           f=item('files',id);next unless f&&(!@api.orbis?||(f['channelId']||'general')==room)
-          files.add(button(p,"#{f['filename']} ×"){ @chat_files.delete(id);@tool_refreshers['chat'].call },0,Wx::RIGHT|Wx::BOTTOM,6)
+          filename=audio_file?(f) ? 'Áudio' : (respond_to?(:image_file?)&&image_file?(f) ? 'Imagem' : (respond_to?(:video_file?)&&video_file?(f) ? 'Vídeo' : f['filename']))
+          files.add(button(p,"#{filename} ×"){ @chat_files.delete(id);@tool_refreshers['chat'].call },0,Wx::RIGHT|Wx::BOTTOM,6)
         end
         s.add(files,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT,margin);s.add_spacer(8)
       end
@@ -1244,7 +1239,7 @@ module WorkspaceNative
       header.add(tracked_label(d,'Configurações',25,tracking:-0.035,height:35),0,Wx::EXPAND)
       outer.add(header,0,Wx::EXPAND|Wx::TOP|Wx::LEFT|Wx::RIGHT,20);outer.add_spacer(9);separator(d,outer)
       center=Wx::BoxSizer.new(Wx::HORIZONTAL)
-      side=Wx::Panel.new(d);side.set_background_colour(@sidebar_bg);side.set_min_size([180,-1]);side_sizer=Wx::BoxSizer.new(Wx::VERTICAL);side.set_sizer(side_sizer)
+      side=Wx::Panel.new(d);side.set_background_colour(@sidebar_bg);side.set_min_size([120,-1]);side_sizer=Wx::BoxSizer.new(Wx::VERTICAL);side.set_sizer(side_sizer)
       menu=Wx::ScrolledWindow.new(side,Wx::ID_ANY,style:Wx::VSCROLL|Wx::BORDER_NONE);menu.set_background_colour(@sidebar_bg);menu.set_scroll_rate(0,12);nav=Wx::BoxSizer.new(Wx::VERTICAL);menu.set_sizer(nav);side_sizer.add(menu,1,Wx::EXPAND)
       divider=Wx::Panel.new(d);divider.set_background_colour(@line);divider.set_min_size([1,-1])
       center.add(side,0,Wx::EXPAND|Wx::RIGHT,8);center.add(divider,0,Wx::EXPAND|Wx::RIGHT,14)
@@ -1253,6 +1248,7 @@ module WorkspaceNative
       aliases={'Equipe e perfil'=>'Perfil e equipe','IA local / ponte'=>'IA e conexão','Permissões de espaço'=>'Permissões','Espaços de trabalho'=>'Espaços','Rede e armazenamento'=>'Rede e dados','Equipe vinculada'=>'Equipe vinculada','Equipe remota'=>'Equipe remota','Administração'=>'Administração'}
       idx=sections.index{|title,_,_|title==@settings_last_section}||0;render=nil;body_label=nil
       categories={}
+      icon_keys={'Atualizações'=>'settings-update','Equipe e perfil'=>'team','Aparência'=>'boards','Sessão'=>'settings-person','Permissões de espaço'=>'settings-access','Espaços de trabalho'=>'files','IA local / ponte'=>'ai','Administração'=>'manager','Rede e armazenamento'=>'graph','Equipe vinculada'=>'team','Equipe remota'=>'team','Armazenamento'=>'settings-storage','Navegador rápido'=>'settings-browser','Sobre'=>'settings-info','Perfis de tela'=>'kanban','Layouts salvos'=>'kanban'}
       reflow=-> {if native_window_alive?(sc);if body_label&&native_window_alive?(body_label);body_label.set_label(sections[idx][1]);body_label.wrap([sc.get_client_size.width-44,180].max);end;sc.layout;sc.fit_inside;write_debug if @debug_file;end}
       render=->(selected){
         idx=selected;@settings_last_section=sections[idx][0]
@@ -1263,10 +1259,13 @@ module WorkspaceNative
             parent=title=='Sobre' ? side : menu
             target=title=='Sobre' ? side_sizer : nav
             b=button(parent,label,{primary:i==idx,points:9}){call_after{render.call(i) if native_window_alive?(d)}}
-            b.set_min_size([165,42]);target.add(b,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::BOTTOM,6);categories[label]=b
+            key=i==0 ? 'home' : icon_keys.fetch(title,'notes')
+            b.set_settings_icon(->(dc,x,y,size,col){draw_tool_icon(dc,key,x,y,size,col)})
+            measured=(b.get_text_extent(label)[0] rescue label.length*8);b.set_min_size([[measured+50,126].max,42]);target.add(b,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::BOTTOM,6);categories[label]=b
           end
         end
-        categories.each_with_index{|(label,b),i|b.set_label((i==idx ? '› ' : '  ')+label);b.set_primary(i==idx)}
+        nav_width=[categories.values.map{|b|b.get_min_size.width}.max.to_i+22,140].max;side.set_min_size([[nav_width,[width-270,300].min].min,-1])
+        categories.each_with_index{|(label,b),i|b.set_label(label);b.set_primary(i==idx)}
         menu.layout;menu.fit_inside;side.layout
         v.clear(true);body_label=nil;@debug_theme_tiles=nil;title,description,entries=sections[idx]
         if title=='Aparência'&&@api.orbis?&&respond_to?(:render_appearance_settings)

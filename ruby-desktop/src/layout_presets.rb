@@ -110,9 +110,26 @@ module WorkspaceNative
     def add_sidebar_controls(s)
       super
       return if @detached
-      b=button(@sidebar,'▣ Layouts salvos',{primary:false,points:9}){layout_presets_dialog}
+      b=nil;b=button(@sidebar,'▣ Perfis de tela ▾',{primary:false,points:9}){layout_presets_dropdown(b)}
       b.set_min_size([-1,32]);b.set_tool_tip('Salve e recupere a disposição dos painéis e janelas.')
       s.add(b,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::TOP,18)
+    end
+
+    def layout_presets_dropdown(anchor)
+      return unless @pref_file&&!@space.to_s.empty?&&!@session_revoked
+      sp=@space;rows=layout_preset_store.list(sp);menu=Wx::Menu.new;actions={}
+      fresh=16500;menu.append(fresh,'Novo Perfil');actions[fresh]=-> {
+        name=layout_preset_name('','Novo Perfil');next unless name&&sp==@space&&!@session_revoked
+        frames=layout_preset_frames;layout_preset_store.create(sp,name,layout_preset_snapshot,frames.map(&:layout_preset_snapshot))
+        Wx.message_box('Perfil salvo neste dispositivo.',@brand,Wx::OK|Wx::ICON_INFORMATION,self)
+      }
+      menu.append_separator unless rows.empty?
+      rows.each_with_index{|row,i|id=16501+i;menu.append(id,row['name'].to_s.gsub('&','&&'));actions[id]=-> {recall_named_layout(sp,row['id'])}}
+      menu.append_separator;manage=16501+rows.size;menu.append(manage,'Gerenciar perfis…');actions[manage]=-> {layout_presets_dialog}
+      id=anchor.get_popup_menu_selection_from_user(menu,0,anchor.get_client_size.height)
+      guarded(&actions[id]) if actions[id]
+    ensure
+      menu=nil
     end
 
     def layout_preset_store

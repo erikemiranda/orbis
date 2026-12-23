@@ -54,16 +54,3 @@ class NativeVoice
     File.delete(@path) if File.exist?(@path);@started=nil
   end
 end
-class NativeAudio
-  def initialize(path)
-    @voice=NativeVoice.new;@alias="rubyplay#{SecureRandom.hex(8)}";@path=path
-    @voice.send_mci("open \"#{path.tr('/','\\')}\" alias #{@alias}")
-  end
-  def play;@voice.send_mci("play #{@alias}");end
-  def pause;@voice.send_mci("pause #{@alias}");end
-  def stop;@voice.send_mci("stop #{@alias}");@voice.send_mci("seek #{@alias} to start");end
-  def close
-    begin;@voice.send_mci("close #{@alias}");rescue StandardError;end
-    File.delete(@path) if File.file?(@path)
-  end
-end

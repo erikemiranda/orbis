@@ -57,19 +57,15 @@ with tempfile.TemporaryDirectory() as tmp:
             if room!='general':click(read(p)['chatRooms'][room]);wait(lambda:read(p).get('chatRoom')==room,'room selection')
           assert [read(p)['chatRoom'] for p in paths]==['general',room_a,room_b]
           # Actual button with the root, two child windows, and all three authorized rooms.
-          x('windowfocus',win);click(button(geo,'▣ Layouts salvos'))
-          wait(lambda:modal('Layouts salvos'),'layout dialog')
-          wait(lambda:button(geo,'Salvar organização atual'),'save layout button')
-          click(button(geo,'Salvar organização atual'))
-          wait(lambda:modal('Salvar organização'),'naming modal')
-          x('windowfocus',modal('Salvar organização')[0]);x('type','--clearmodifiers','Gestao exemplo');x('key','Return')
+          x('windowfocus',win);click(button(geo,'▣ Perfis de tela ▾'))
+          x('key','Home','Return');wait(lambda:modal('Novo Perfil'),'naming modal')
+          x('windowfocus',modal('Novo Perfil')[0]);x('type','--clearmodifiers','Gestao exemplo');x('key','Return')
           wait(lambda:len(list(d.glob('layout-presets-v1/*/*/*.preset')))==1,'persisted encrypted named layout')
-          x('windowfocus',modal('Layouts salvos')[0]);click(button(geo,'Fechar'));time.sleep(.5)
+          x('key','Return');time.sleep(.5)
           # Reconfigure root, close one detached, then recall via the same button.
           x('windowfocus',win);click(read()['nav']['tasks']);wait(lambda:read()['panels'].keys()=={'tasks'},'root changed')
           (d/'close-request').write_text('detached');wait(lambda:len(ids())==2,'closed detached Chat')
-          x('windowfocus',win);click(button(geo,'▣ Layouts salvos'));wait(lambda:modal('Layouts salvos'),'second layout dialog')
-          wait(lambda:button(geo,'Aplicar'),'apply preset button');click(button(geo,'Aplicar'))
+          x('windowfocus',win);click(button(geo,'▣ Perfis de tela ▾'));x('key','Home','Down','Return')
           wait(lambda:len(ids())==3 and read().get('chatRoom')=='general','restored main Chat and all 3 windows')
           def active_chat_rooms():
             paths=[geo]+list(d.glob('geometry.json.detached-*.json'))

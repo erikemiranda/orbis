@@ -62,7 +62,7 @@ with tempfile.TemporaryDirectory() as tmp:
      fill(read()['fileSearch'],'reader-fixture.pdf');wait_pred(lambda:'Abrir PDF' in read().get('fileRows',{}).get(pdf_id,{}),'PDF action')
      click(read()['fileRows'][pdf_id]['Abrir PDF'])
      for _ in range(120):
-      if read().get('pdfReader',{}).get('page')==1:break
+      if read().get('pdfReader',{}).get('page')==1 and read().get('pdfReader',{}).get('width',0)>0:break
       time.sleep(.15)
      else:raise AssertionError(('PDF first page',read()))
      initial=read()['pdfReader'];assert initial['pages']==2 and initial['width']>300 and initial['height']>300,initial
@@ -77,11 +77,10 @@ with tempfile.TemporaryDirectory() as tmp:
      results=read()['pdfControls']['results'];click([results[0]+15,results[1]+10,100,18]);wait_pred(lambda:read().get('pdfReader',{}).get('page')==2,'search result jump')
      print('PASS local text search jumps to exact matching page',flush=True)
      z=read()['pdfControls']['zoom'];click(z);x('key','End','Return')
-     wait_pred(lambda:read().get('pdfReader',{}).get('zoom')==200,'PDF zoom')
+     wait_pred(lambda:read().get('pdfReader',{}).get('zoom')==200 and max(read()['pdfReader'].get('width',0),read()['pdfReader'].get('height',0))>max(initial['width'],initial['height']),'PDF zoom')
      assert max(read()['pdfReader']['width'],read()['pdfReader']['height'])>max(initial['width'],initial['height'])
      print('PASS explicit fit-width default and zoom control',flush=True)
-     bclick('Fechar',True);time.sleep(.7)
-     assert not read().get('pdfReader')
+     bclick('Fechar',True);wait_pred(lambda:not read().get('pdfReader'),'close PDF')
      print('PASS close reader',flush=True)
      bclick('Grade');wait_pred(lambda:read().get('fileTiles',{}).get(pdf_id,{}).get('icon')=='PDF','PDF grid fallback')
      if flavor=='orbis':

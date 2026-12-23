@@ -1,5 +1,15 @@
 # Orbis — Changelog
 
+## 2.0.0-preview.8 — Windows
+- Chat com áudio inline, forma de onda, progresso e busca temporal; substitui MCI por decodificador local WebView2 isolado. Sem nome de arquivos de imagem/áudio/vídeo nas mensagens.
+- Visualizadores internos de imagem (ajuste, zoom, arraste, navegação) e vídeo (reprodução, pausa, busca, volume). Clicar no nome em Arquivos abre o visualizador; baixar é explícito.
+- PDF com rolagem vertical contínua e duas páginas, ajuste de altura/largura, miniaturas ativas por padrão e busca. Renderização e cache limitados, sem enviar registros a serviços externos.
+- Ícones de categorias e largura adaptável nas Configurações; menu suspenso de perfis com Novo Perfil e layouts nomeados.
+- Testes Linux/wx e Chromium com dados fictícios aprovados. Reprodução de mídia pelo runtime/codecs físicos Windows e Android ainda requer validação no dispositivo.
+
+## Android 1.1.7
+- Atualização do cliente conectado para a interface de leitores de áudio, vídeo, imagem e PDF contínuo e perfis de tela. Os arquivos seguem autenticados e verificados no aparelho.
+
 ## 2.0.0-preview.7 — Windows
 - Foco automático no título ao criar tarefa; painéis de chat, referências, notas e grafo aproveitam a altura disponível.
 - Arraste por toda a área do botão. Kanban responsivo quebra colunas em novas linhas, com repintura ao redimensionar.

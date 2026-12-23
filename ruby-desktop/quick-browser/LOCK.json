@@ -1,4 +1,8 @@
 {
+  "AudioEngine.exe": {
+    "bytes": 22016,
+    "sha256": "e21e2da796b26712b39bb3511524d404910b63269a61e2eca8ee62f7c096a1d0"
+  },
   "LICENSE.txt": {
     "bytes": 1487,
     "sha256": "0af8f1b807512aae39c2ac1aa4d0cae65cabecb6fd554b8439a5162a0d6eca55"

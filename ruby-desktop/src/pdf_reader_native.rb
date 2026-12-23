@@ -142,6 +142,52 @@ module WorkspaceNative
     end
   end
 
+  # Virtual page slots; only screen-visible and near-screen pages have
+  # bitmaps. Slots use the first page's aspect ratio, while each actual
+  # bitmap is centered and preserves its own aspect ratio (mixed sizes).
+  class PdfPageLayout
+    GAP=16
+    RATE=12
+    MAX_PAGES=100_000
+    attr_reader :columns,:pages,:slot_width,:slot_height,:row_height,:virtual_width,:virtual_height,:mode
+    def initialize(pages:,columns:,width:,height:,aspect:,mode:)
+      @pages=pages.to_i.clamp(1,MAX_PAGES);@columns=columns.to_i.clamp(1,2)
+      @width=[width.to_i,1].max;@height=[height.to_i,1].max;@mode=mode
+      aspect=aspect.to_f.clamp(0.15,6.0)
+      if mode=='fit-width'
+        w=[(@width-(@columns+1)*GAP)/@columns,64].max;h=w/aspect
+      elsif mode=='fit-height'
+        h=[@height-2*GAP,64].max;w=h*aspect
+      else
+        side=1040*mode.to_i/100.0
+        w=aspect>=1 ? side : side*aspect;h=aspect>=1 ? side/aspect : side
+      end
+      ratio=[1.0,2400.0/[w,h].max].min
+      @slot_width=[(w*ratio).round,64].max;@slot_height=[(h*ratio).round,64].max
+      @row_height=@slot_height+GAP;@rows=(@pages.to_f/@columns).ceil
+      @virtual_width=[@width,@columns*@slot_width+(@columns+1)*GAP].max
+      # Last page can reach the top even in fit-height or small zoom mode.
+      @virtual_height=[@rows*@row_height+GAP+[@height-@row_height,0].max,@height].max
+    end
+    def row(page);(page.to_i.clamp(1,@pages)-1)/@columns;end
+    def page_for_y(y);((y.to_i+RATE)/@row_height*@columns+1).clamp(1,@pages);end
+    def y_for_page(page);row(page)*@row_height;end
+    def rect(page)
+      i=page-1;left=(@virtual_width-(@columns*@slot_width+(@columns-1)*GAP))/2
+      [left+(i%@columns)*(@slot_width+GAP),GAP+(i/@columns)*@row_height,@slot_width,@slot_height]
+    end
+    def visible(y,height,overscan=0)
+      lower=[(y.to_i/@row_height)-overscan,0].max
+      upper=[((y.to_i+[height.to_i,1].max-1)/@row_height)+overscan,@rows-1].min
+      first=lower*@columns+1;last=[(upper+1)*@columns,@pages].min
+      first<=last ? (first..last).to_a : []
+    end
+    def key;[@pages,@columns,@slot_width,@slot_height,@virtual_width,@virtual_height,@mode];end
+    def render_size
+      mode.is_a?(Integer) ? (1040*mode/100.0).round.clamp(400,2400) : ([[slot_width,slot_height].max*1.4,900].max.round).clamp(400,2400)
+    end
+  end
+
   module NativePdfReader
     def pdf_file?(file)
       file['mime'].to_s.downcase=='application/pdf'||File.extname(file['filename'].to_s).downcase=='.pdf'
@@ -150,65 +196,151 @@ module WorkspaceNative
       pdf_file?(file) ? open_pdf_reader(file) : save_file(file)
     end
     def open_pdf_reader(file)
-      return if @session_revoked||@trash
+      return if @session_revoked
       entry=item('files',file['id'])
       return set_status_text('Este arquivo não está mais disponível.') unless entry&&entry['deletedAt'].to_s.empty?&&pdf_file?(entry)
       return Wx.message_box('PDF acima de 128 MiB. Baixe o original para abrir no leitor do sistema.',@brand,Wx::OK|Wx::ICON_INFORMATION,self) unless entry['bytes'].to_i.between?(1,128*1024*1024)
       begin
         require 'pdf/reader'
       rescue LoadError
-        # Page viewing works without text extraction; search reports unavailable.
       end
       sp=@space;dir=Dir.mktmpdir('workspace-pdf-');local=File.join(dir,'verified.pdf')
-      rasterizer=NativePdfRasterizer.new(dir);results=Queue.new;search_results=Queue.new;worker=nil;search_worker=nil;auth_worker=nil;auth_results=Queue.new;closed=false;page=1;pages=0;zoom_index=1;fit_width=true;page_image=nil;bitmap=nil;shown_width=nil;next_auth=Time.now+5
-      zooms=[75,100,125,150,200];base_size=1040
+      rasterizer=NativePdfRasterizer.new(dir);results=Queue.new;search_results=Queue.new;worker=nil;search_worker=nil;auth_worker=nil;auth_results=Queue.new;closed=false;page=1;pages=0;aspect=0.707;mode='fit-width';columns=1;layout=nil;cache={};failed={};pending=nil;thumb_cache={};thumb_failed={};thumb_visible=true;next_auth=Time.now+5;generation=0;last_scroll=nil;focus_page=1
+      zooms=[75,100,125,150,200];modes=['fit-width','fit-height']+zooms;mode_labels=['Ajustar à largura','Ajustar à altura']+zooms.map{|z|"#{z}%"};cache_limit=12;cache_bytes_limit=80*1024*1024;thumb_limit=32;thumb_h=132
       @modal_depth+=1
       d=Wx::Dialog.new(self,Wx::ID_ANY,"PDF · #{entry['filename']}",size:[920,820],style:Wx::DEFAULT_DIALOG_STYLE|Wx::RESIZE_BORDER)
       d.set_background_colour(@bg);outer=Wx::BoxSizer.new(Wx::VERTICAL);d.set_sizer(outer)
       outer.add(colored_label(d,entry['filename'].to_s,large:true),0,Wx::EXPAND|Wx::ALL,14)
-      controls=wrap_sizer
-      status=small_label(d,'Baixando PDF verificado…',@fg,points:10)
-      previous=next_page=zoom=goto=search_button=search_box=search_list=nil
+      controls=wrap_sizer;status=small_label(d,'Baixando PDF verificado…',@fg,points:10)
+      previous=next_page=zoom=spread=goto=search_button=search_box=search_list=nil
       search_hits=[]
-      sc=Wx::ScrolledWindow.new(d,Wx::ID_ANY,style:Wx::HSCROLL|Wx::VSCROLL|Wx::BORDER_SIMPLE);sc.set_background_colour(@surface);sc.set_scroll_rate(12,12);canvas=Wx::BoxSizer.new(Wx::VERTICAL);sc.set_sizer(canvas)
-      draw_page=-> do
-        next unless page_image&&native_window_alive?(sc)
-        desired=fit_width ? (sc.get_client_size.width-30).clamp(1,2400) : page_image.get_width
-        next if shown_width==desired&&native_window_alive?(bitmap)
-        shown_width=desired;height=[(page_image.get_height*desired.to_f/page_image.get_width).round,1].max
-        display=desired==page_image.get_width ? page_image : page_image.scale(desired,height)
-        canvas.clear(true);bitmap=Wx::StaticBitmap.new(sc,Wx::ID_ANY,Wx::Bitmap.new(display));canvas.add(bitmap,0,Wx::ALIGN_CENTER_HORIZONTAL|Wx::ALL,10)
-        sc.layout;sc.fit_inside;sc.scroll(0,0)
+      sc=Wx::ScrolledWindow.new(d,Wx::ID_ANY,style:Wx::HSCROLL|Wx::VSCROLL|Wx::BORDER_SIMPLE);sc.set_background_colour(@surface);sc.set_scroll_rate(PdfPageLayout::RATE,PdfPageLayout::RATE)
+      thumb=Wx::ScrolledWindow.new(d,Wx::ID_ANY,style:Wx::VSCROLL|Wx::BORDER_SIMPLE);thumb.set_background_colour(@bg);thumb.set_min_size([138,-1]);thumb.set_scroll_rate(0,PdfPageLayout::RATE)
+      thumb_y=-> do
+        pos=thumb.get_view_start_pixels;pos.respond_to?(:y) ? pos.y : pos[1]
       end
-      sc.evt_size{|event|event.skip;call_after{draw_page.call if fit_width&&native_window_alive?(sc)}}
-      render=->(target) do
+      thumb_pages=-> do
+        next [] unless thumb_visible&&pages>0
+        first=[thumb_y.call/thumb_h+1,1].max;last=[((thumb_y.call+thumb.get_client_size.height)/thumb_h)+1,pages].min
+        first<=last ? (first..last).to_a : []
+      end
+      make_thumb=->(number,image) do
+        iw,ih=image.get_width,image.get_height;factor=[94.0/iw,100.0/ih].min
+        tw,th=[(iw*factor).round,1].max,[(ih*factor).round,1].max
+        thumb_cache.delete(number);thumb_cache[number]=Wx::Bitmap.new(image.scale(tw,th))
+        while thumb_cache.size>thumb_limit
+          old=thumb_cache.keys.find{|n|!thumb_pages.call.include?(n)}||thumb_cache.keys.first;thumb_cache.delete(old)
+        end
+        thumb.refresh if thumb_visible
+      end
+      thumb.evt_paint do
+        thumb.paint do |dc|
+          thumb.prepare_dc(dc);dc.set_background(Wx::Brush.new(@bg));dc.clear;dc.set_font(get_font)
+          thumb_pages.call.each do |n|
+            y=(n-1)*thumb_h;selected=n==page;dc.set_pen(Wx::Pen.new(selected ? @accent : @line));dc.set_brush(Wx::Brush.new(@surface));dc.draw_rectangle(10,y+6,106,110)
+            if (bmp=thumb_cache[n]);dc.draw_bitmap(bmp,10+(106-bmp.get_width)/2,y+8+(100-bmp.get_height)/2,true);end
+            dc.set_text_foreground(selected ? @accent : @fg);label=n.to_s;w,h=dc.get_text_extent(label);dc.draw_text(label,63-w/2,y+116)
+          end
+        end
+      end
+      thumb.evt_scrollwin{|event|event.skip;call_after{thumb.refresh if native_window_alive?(thumb)&&!closed}}
+      thumb.evt_mousewheel{|event|event.skip;call_after{thumb.refresh if native_window_alive?(thumb)&&!closed}}
+      xy=-> do
+        p=sc.get_view_start_pixels
+        p.respond_to?(:x) ? [p.x,p.y] : p
+      end
+      visible=->(extra=0){layout ? layout.visible(xy.call[1],sc.get_client_size.height,extra) : [1]}
+      draw_status=-> do
+        next unless layout&&pages>0
+        y=xy.call[1];first=layout.page_for_y(y)
+        previous_page=page;page=(focus_page&&layout.row(focus_page)==layout.row(first)) ? focus_page : first
+        focus_page=page
+        last=[first+columns-1,pages].min
+        descr=first==last ? "Página #{first} de #{pages}" : "Páginas #{first}–#{last} de #{pages}"
+        status.set_label("#{descr} · #{mode_labels[modes.index(mode)]} · Rolagem contínua")
+        if thumb_visible&&native_window_alive?(thumb)
+          ty=(page-1)*thumb_h;th=thumb.get_client_size.height
+          thumb.scroll(0,(ty/PdfPageLayout::RATE.to_f).floor) if page!=previous_page&&(ty<thumb_y.call||ty+thumb_h>thumb_y.call+th)
+          thumb.refresh
+        end
+        previous.enable(first>1);next_page.enable(last<pages);goto.enable(pages>1)
+        if @debug_file
+          shown=cache[page]||cache[first]||cache[visible.call.first]
+          @debug_pdf_reader={'page'=>page,'pages'=>pages,'zoom'=>mode,'columns'=>columns,'visible'=>visible.call,'cached'=>cache.keys.sort,'cacheCount'=>cache.size,'thumbnailCount'=>thumb_cache.size,'thumbnailVisible'=>thumb_visible,'thumbnailPages'=>thumb_pages.call,'thumbnailCached'=>thumb_cache.keys.sort,'cacheBytes'=>cache.values.sum{|v|v[:bytes]},'scroll'=>xy.call,'slotWidth'=>layout.slot_width,'slotHeight'=>layout.slot_height,'viewport'=>[sc.get_client_size.width,sc.get_client_size.height],'width'=>shown ? shown[:source_width] : 0,'height'=>shown ? shown[:source_height] : 0}
+          write_debug
+        end
+      end
+      reflow=->(target=nil) do
+        next unless pages>0&&native_window_alive?(sc)
+        old=layout;old_y=xy.call[1];anchor=target||focus_page||1
+        size=sc.get_client_size
+        fresh=PdfPageLayout.new(pages:pages,columns:columns,width:size.width,height:size.height,aspect:aspect,mode:mode)
+        next if old&&old.key==fresh.key&&target.nil?
+        if !old||[old.slot_width,old.slot_height,old.render_size]!=[fresh.slot_width,fresh.slot_height,fresh.render_size]
+          generation+=1;cache.clear;failed.clear
+        end
+        layout=fresh;focus_page=anchor
+        offset=target||!old ? 0 : ((old_y-old.y_for_page(anchor)).to_f/old.row_height*layout.row_height).round.clamp(0,layout.row_height-1)
+        sc.set_virtual_size([layout.virtual_width,layout.virtual_height])
+        sc.scroll(0,((layout.y_for_page(anchor)+offset)/PdfPageLayout::RATE.to_f).ceil)
+        sc.refresh;draw_status.call
+      end
+      jump=->(target) do
+        next unless layout&&target.to_i.between?(1,pages)
+        focus_page=target;sc.scroll(0,(layout.y_for_page(target)/PdfPageLayout::RATE.to_f).ceil);sc.refresh;draw_status.call
+      end
+      thumb.evt_left_up do |e|
+        number=(thumb_y.call+e.y)/thumb_h+1;jump.call(number) if number.between?(1,pages)
+      end
+      sc.evt_paint do
+        sc.paint do |dc|
+          sc.prepare_dc(dc);dc.set_background(Wx::Brush.new(@surface));dc.clear;dc.set_font(get_font);dc.set_text_foreground(@fg)
+          if layout
+            visible.call.each do |n|
+              x,y,w,h=layout.rect(n);dc.set_pen(Wx::Pen.new(@line));dc.set_brush(Wx::Brush.new(@bg));dc.draw_rectangle(x,y,w,h)
+              if (item=cache[n])
+                bmp=item[:bitmap];dc.draw_bitmap(bmp,x+(w-bmp.get_width)/2,y+(h-bmp.get_height)/2,true)
+              else
+                label=failed[n] ? "Página #{n} · falha ao renderizar" : "Página #{n} · carregando…"
+                dc.draw_text(label,x+12,y+12)
+              end
+            end
+          else
+            dc.draw_text('Baixando PDF verificado…',20,20)
+          end
+        end
+      end
+      sc.evt_size{|event|event.skip;call_after{reflow.call if native_window_alive?(sc)&&!closed}}
+      sc.evt_scrollwin{|event|event.skip;call_after{if native_window_alive?(sc)&&!closed;focus_page=nil;sc.refresh;draw_status.call;end}}
+      sc.evt_mousewheel{|event|event.skip;call_after{if native_window_alive?(sc)&&!closed;focus_page=nil;sc.refresh;draw_status.call;end}}
+      render=->(target,size,gen,lane=:page) do
         next if worker&.alive?||closed||@session_revoked
-        page=target;[previous,next_page,zoom,goto].each{|b|b.enable(false) if native_window_alive?(b)}
-        status.set_label(File.file?(local) ? 'Renderizando página…' : 'Baixando PDF verificado…')
-        size=fit_width ? [[(sc.get_client_size.width*1.7).round,1400].max,2400].min : (base_size*zooms[zoom_index]/100.0).round
+        pending=[target,lane]
         worker=Thread.new do
           begin
             @api.download(sp,entry,local) unless File.file?(local)
             result=rasterizer.render(local,target,size)
-            results<<[:ok,result,target] unless rasterizer.cancelled?
+            results<<[:ok,result,target,gen,lane] unless rasterizer.cancelled?
           rescue StandardError=>error
-            results<<[:error,error,target] unless rasterizer.cancelled?
+            results<<[:error,error,target,gen,lane] unless rasterizer.cancelled?
           end
         end
       end
-      previous=button(d,'‹ Anterior',enabled:false){render.call(page-1)};controls.add(previous,0,Wx::RIGHT|Wx::BOTTOM,6)
-      next_page=button(d,'Próxima ›',enabled:false){render.call(page+1)};controls.add(next_page,0,Wx::RIGHT|Wx::BOTTOM,6)
-      zoom=choice_control(d,Wx::ID_ANY,choices:['Ajustar à largura']+zooms.map{|v|"#{v}%"});zoom.set_selection(0);zoom.set_min_size([156,32]);zoom.enable(false);zoom.evt_choice(zoom.get_id){fit_width=zoom.get_selection==0;zoom_index=zoom.get_selection-1 unless fit_width;render.call(page)};controls.add(zoom,0,Wx::RIGHT|Wx::BOTTOM,6)
+      previous=button(d,'‹ Anterior',enabled:false){jump.call([layout.page_for_y(xy.call[1])-columns,1].max)};controls.add(previous,0,Wx::RIGHT|Wx::BOTTOM,6)
+      next_page=button(d,'Próxima ›',enabled:false){jump.call([layout.page_for_y(xy.call[1])+columns,pages].min)};controls.add(next_page,0,Wx::RIGHT|Wx::BOTTOM,6)
+      zoom=choice_control(d,Wx::ID_ANY,choices:mode_labels);zoom.set_selection(0);zoom.set_min_size([156,32]);zoom.enable(false);zoom.evt_choice(zoom.get_id){mode=modes[zoom.get_selection];reflow.call(focus_page||page)};controls.add(zoom,0,Wx::RIGHT|Wx::BOTTOM,6)
+      spread=choice_control(d,Wx::ID_ANY,choices:['Uma página por linha','Duas páginas lado a lado']);spread.set_selection(0);spread.set_min_size([196,32]);spread.enable(false);spread.evt_choice(spread.get_id){columns=spread.get_selection+1;reflow.call(focus_page||page)};controls.add(spread,0,Wx::RIGHT|Wx::BOTTOM,6)
       goto=button(d,'Ir para página',enabled:false) do
         f=form('Ir para página',[['page','Número da página (1–'+pages.to_s+')',page.to_s,'']]);next unless f
-        target=f['page'].to_s.strip;render.call(target.to_i) if target.match?(/\A\d+\z/)&&target.to_i.between?(1,pages)
+        target=f['page'].to_s.strip;jump.call(target.to_i) if target.match?(/\A\d+\z/)&&target.to_i.between?(1,pages)
       end
       controls.add(goto,0,Wx::RIGHT|Wx::BOTTOM,6)
-      controls.add(button(d,'↓ Baixar original'){save_file(entry)},0,Wx::RIGHT|Wx::BOTTOM,6)
-      controls.add(button(d,'Fechar'){d.end_modal(Wx::ID_CANCEL)},0,Wx::BOTTOM,6)
+      toggle_thumb=button(d,'Miniaturas ▾') do
+        thumb_visible=!thumb_visible;thumb.show(thumb_visible);toggle_thumb.set_label(thumb_visible ? 'Miniaturas ▾' : 'Miniaturas ▸');d.layout;reflow.call(focus_page||page);draw_status.call
+      end
+      controls.add(toggle_thumb,0,Wx::RIGHT|Wx::BOTTOM,6);controls.add(button(d,'↓ Baixar original'){save_file(entry)},0,Wx::RIGHT|Wx::BOTTOM,6);controls.add(button(d,'Fechar'){d.end_modal(Wx::ID_CANCEL)},0,Wx::BOTTOM,6)
       outer.add(controls,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT,12)
-      search_row=Wx::BoxSizer.new(Wx::HORIZONTAL)
-      search_box=text(d,'Buscar no PDF','');search_box.set_hint('Buscar texto no PDF…');search_box.set_min_size([180,34]);search_box.enable(false)
+      search_row=Wx::BoxSizer.new(Wx::HORIZONTAL);search_box=text(d,'Buscar no PDF','');search_box.set_hint('Buscar texto no PDF…');search_box.set_min_size([180,34]);search_box.enable(false)
       search_state=small_label(d,'Busca de texto local; PDFs digitalizados exigem OCR.',points:8)
       start_search=-> do
         next if search_worker&.alive?||!File.file?(local)||@session_revoked
@@ -221,92 +353,99 @@ module WorkspaceNative
       end
       search_button=button(d,'Buscar',enabled:false){start_search.call};search_row.add(search_box,1,Wx::EXPAND|Wx::RIGHT,6);search_row.add(search_button,0,Wx::ALIGN_CENTER_VERTICAL)
       search_box.evt_key_down{|e|if e.get_key_code==Wx::K_RETURN&&search_button.is_enabled;start_search.call;else;e.skip;end}
-      outer.add(search_row,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::BOTTOM,12)
-      outer.add(search_state,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::BOTTOM,12)
+      outer.add(search_row,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::BOTTOM,12);outer.add(search_state,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::BOTTOM,12)
       search_list=Wx::ListBox.new(d,Wx::ID_ANY,choices:[]);search_list.set_min_size([-1,104]);search_list.hide
-      search_list.evt_listbox(search_list.get_id){|_|hit=search_hits[search_list.get_selection];render.call(hit['page']) if hit&&hit['page']!=page}
+      search_list.evt_listbox(search_list.get_id){|_|hit=search_hits[search_list.get_selection];jump.call(hit['page']) if hit}
       outer.add(search_list,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::BOTTOM,12)
-      @debug_pdf_controls={'search'=>search_box,'results'=>search_list,'zoom'=>zoom,'viewport'=>sc} if @debug_file
-      outer.add(status,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::BOTTOM,14);outer.add(sc,1,Wx::EXPAND|Wx::ALL,12)
+      @debug_pdf_controls={'search'=>search_box,'results'=>search_list,'zoom'=>zoom,'spread'=>spread,'viewport'=>sc,'thumbnails'=>thumb} if @debug_file
+      outer.add(status,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::BOTTOM,14);body=Wx::BoxSizer.new(Wx::HORIZONTAL);body.add(thumb,0,Wx::EXPAND|Wx::RIGHT,8);body.add(sc,1,Wx::EXPAND);outer.add(body,1,Wx::EXPAND|Wx::ALL,12)
       timer=Wx::Timer.new(d);d.evt_timer(timer.get_id) do
         Thread.pass
-        if @session_revoked||@space!=sp
-          d.end_modal(Wx::ID_CANCEL);next
-        end
-        # A private room can be revoked while the reader is open, without
-        # revoking the entire account. Check the authoritative scoped state.
+        if @session_revoked||@space!=sp;d.end_modal(Wx::ID_CANCEL);next;end
         if Time.now>=next_auth&&!auth_worker&.alive?
           next_auth=Time.now+5
           auth_worker=Thread.new do
             begin
               state=@api.request('state',space:sp)
-              found=Array(state['files']).any?{|f|f['id']==entry['id']&&f['deletedAt'].to_s.empty?&&f['sha256']==entry['sha256']}
-              auth_results<<found
-            rescue StandardError
-              auth_results<<false
-            end
+              auth_results<<Array(state['files']).any?{|f|f['id']==entry['id']&&f['deletedAt'].to_s.empty?&&f['sha256']==entry['sha256']}
+            rescue StandardError;auth_results<<false;end
           end
         end
         begin
-          authorized=auth_results.pop(true)
-          unless authorized;canvas.clear(true);d.end_modal(Wx::ID_CANCEL);next;end
-        rescue ThreadError
-        end
+          unless auth_results.pop(true);cache.clear;d.end_modal(Wx::ID_CANCEL);next;end
+        rescue ThreadError;end
         begin
-          kind,value=search_results.pop(true)
-          search_button.enable(true)
-          search_hits=kind==:ok ? value : []
-          search_list.clear
-          search_hits.each{|hit|search_list.append("Página #{hit['page']} · #{hit['text']}")}
-          search_list.show(!search_hits.empty?)
+          kind,value=search_results.pop(true);search_button.enable(true);search_hits=kind==:ok ? value : [];search_list.clear
+          search_hits.each{|hit|search_list.append("Página #{hit['page']} · #{hit['text']}")};search_list.show(!search_hits.empty?)
           search_state.set_label(kind==:ok ? (search_hits.empty? ? 'Nenhum texto correspondente. PDFs digitalizados exigem OCR.' : "#{search_hits.length} página(s) encontrada(s)#{search_hits.length==500 ? ' · limite de 500 resultados' : ''}. Selecione para abrir.") : 'Busca de texto indisponível para este PDF.')
           @debug_pdf_search={'count'=>search_hits.length,'pages'=>search_hits.map{|hit|hit['page']}} if @debug_file
           d.layout;write_debug if @debug_file
-        rescue ThreadError
-        end
+        rescue ThreadError;end
         begin
-          type,result,target=results.pop(true)
-        rescue ThreadError
-          next
-        end
-        if type==:ok
-          image=Wx::Image.new(result[:path])
-          if image.is_ok
-            pages=result[:pages];page=target;page_image=image;shown_width=nil;draw_page.call
-            status.set_label("Página #{page} de #{pages} · #{fit_width ? 'Ajustar à largura' : zooms[zoom_index].to_s+'%'}")
-            @debug_pdf_reader={'page'=>page,'pages'=>pages,'zoom'=>(fit_width ? 'fit-width' : zooms[zoom_index]),'width'=>image.get_width,'height'=>image.get_height} if @debug_file
-            search_box.enable(true);search_button.enable(true) unless search_worker&.alive?
-            previous.enable(page>1);next_page.enable(page<pages);goto.enable(pages>1);zoom.enable(true)
+          type,result,target,gen,lane=results.pop(true);pending=nil
+          if type==:ok
+            image=Wx::Image.new(result[:path])
+            if image.is_ok
+              if pages==0
+                if result[:pages]>PdfPageLayout::MAX_PAGES
+                  status.set_label('PDF acima de 100.000 páginas. Baixe o original para abrir no leitor do sistema.')
+                  next
+                end
+                pages=result[:pages];aspect=image.get_width.to_f/image.get_height;thumb.set_virtual_size([138,pages*thumb_h]);reflow.call(1);gen=generation
+                search_box.enable(true);search_button.enable(true);zoom.enable(true);spread.enable(true)
+              end
+              make_thumb.call(target,image)
+              if lane==:page&&gen==generation
+                sw,sh=image.get_width,image.get_height
+                factor=[layout.slot_width.to_f/sw,layout.slot_height.to_f/sh].min;dw,dh=[(sw*factor).round,1].max,[(sh*factor).round,1].max
+                bitmap=Wx::Bitmap.new(dw==sw&&dh==sh ? image : image.scale(dw,dh))
+                cache.delete(target);cache[target]={bitmap:bitmap,bytes:dw*dh*4,source_width:sw,source_height:sh}
+                shown=visible.call
+                while cache.size>cache_limit||cache.values.sum{|v|v[:bytes]}>cache_bytes_limit
+                  victim=cache.keys.find{|n|!shown.include?(n)}||cache.keys.first
+                  cache.delete(victim)
+                end
+              end
+            else
+              lane==:thumb ? thumb_failed[target]=true : failed[target]=true
+              status.set_label('Não foi possível abrir o bitmap da página.') if pages==0
+            end
           else
-            status.set_label('Não foi possível abrir o bitmap da página.')
+            if result.is_a?(WorkspaceApi::Error)&&[401,403].include?(result.status);cache.clear;d.end_modal(Wx::ID_CANCEL);next;end
+            if lane==:thumb;thumb_failed[target]=true;elsif gen==generation;failed[target]=true;end
+            status.set_label(result.message.to_s[0,180]) if pages==0
           end
-        else
-          error=result
-          if error.is_a?(WorkspaceApi::Error)&&[401,403].include?(error.status)
-            canvas.clear(true);d.end_modal(Wx::ID_CANCEL);next
+          sc.refresh;draw_status.call
+        rescue ThreadError;end
+        if layout
+          y=xy.call[1]
+          if last_scroll!=y;last_scroll=y;sc.refresh;draw_status.call;end
+          shown=visible.call;near=visible.call(1)
+          if !pending&&!worker&.alive?
+            target=shown.find{|n|!cache.key?(n)&&!failed[n]}
+            if target
+              render.call(target,layout.render_size,generation)
+            elsif (target=thumb_pages.call.find{|n|!thumb_cache.key?(n)&&!thumb_failed[n]})
+              render.call(target,180,generation,:thumb)
+            elsif cache.size<cache_limit&&(target=near.find{|n|!cache.key?(n)&&!failed[n]})
+              render.call(target,layout.render_size,generation)
+            end
           end
-          status.set_label(error.message.to_s[0,180]);d.layout
-          previous.enable(page>1&&pages>0);next_page.enable(page<pages);goto.enable(pages>1);zoom.enable(pages>0)
         end
-        d.layout;write_debug if @debug_file
       end
-      timer.start(100);render.call(1);d.center_on_parent;show_workspace_modal(d)
+      timer.start(100);render.call(1,1400,generation);d.center_on_parent;show_workspace_modal(d)
     ensure
-      closed=true
-      timer&.stop;rasterizer&.cancel
+      closed=true;timer&.stop;rasterizer&.cancel;cache&.clear;thumb_cache&.clear
       threads=[worker,search_worker].compact
       if threads.any?(&:alive?)
-        # Do not block window close on a transfer or parser. Keep the private
-        # temporary directory until all workers have dropped their handles.
         Thread.new do
           threads.each(&:join);FileUtils.remove_entry_secure(dir) if dir&&File.directory?(dir)
-        rescue SystemCallError
-        end
+        rescue SystemCallError;end
       elsif dir&&File.directory?(dir)
         FileUtils.remove_entry_secure(dir)
       end
       @debug_pdf_reader=nil if @debug_file;@debug_pdf_search=nil if @debug_file;@debug_pdf_controls=nil if @debug_file
-      if d;d.destroy if native_window_alive?(d);@modal_depth=[@modal_depth-1,0].max;end
+      if d;d.destroy if native_window_alive?(d);@modal_depth=[@modal_depth-1,0].max;write_debug if @debug_file;end
     end
   end
 end

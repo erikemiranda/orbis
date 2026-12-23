@@ -1,8 +1,10 @@
 # frozen_string_literal: true
 require_relative 'pdf_reader_native'
+require_relative 'media_viewer_native'
 module WorkspaceNative
   module OrganizationWorkspace
     include NativePdfReader
+    include NativeVisualMedia
     def timeline(p,s)
       @timeline_scale||=31;compact=@layout_model.leaves.size>1;label_width=compact ? 160 : 200;grid_start=200
       toolbar(p,s,[['+ Tarefa',@write,-> {edit_task}]])
@@ -198,11 +200,11 @@ module WorkspaceNative
       end
       @debug_file_rows[id]={'name'=>title,'thumbnail'=>media} if @debug_file
       (@debug_file_tiles||={})[id]={'kind'=>kind.to_s,'icon'=>icon,'preview'=>!!image,'uploader'=>(@api.orbis?&&kind==:file ? file_uploader_label(entry) : nil)} if @debug_file
-      allowed=commands.select{|label,_|@write||%w[Baixar\ original Abrir\ PDF Detalhes].include?(label)}
+      allowed=commands.select{|label,_|@write||label=='Baixar original'||media_open_action?(label)}
       controls=Wx::BoxSizer.new(Wx::HORIZONTAL)
       allowed.each do |label,callback|
-        next if ['Abrir PDF','Detalhes'].include?(label)
-        glyph={'Restaurar'=>'↶','Renomear'=>'✎','Excluir definitivamente'=>'×','Mover à lixeira'=>'×','Mover'=>'↝','Baixar original'=>'↓','Abrir PDF'=>'▤','Detalhes'=>'ⓘ'}[label]
+        next if media_open_action?(label)
+        glyph={'Restaurar'=>'↶','Renomear'=>'✎','Excluir definitivamente'=>'×','Mover à lixeira'=>'×','Mover'=>'↝','Baixar original'=>'↓','Abrir PDF'=>'▤','Abrir imagem'=>'▧','Ver vídeo'=>'▶','Ouvir áudio'=>'♪','Detalhes'=>'ⓘ'}[label]
         b=button(card,glyph,{subtle:true,primary:false,points:11.25},&callback);b.set_min_size([27,27]);b.set_tool_tip(label);@debug_file_rows[id][label]=b if @debug_file;controls.add(b,0,Wx::RIGHT,3)
       end
       cs.add(controls,0,Wx::LEFT|Wx::TOP|Wx::BOTTOM,5)
@@ -211,7 +213,7 @@ module WorkspaceNative
         if kind==:folder&&!@trash
           control.set_cursor(Wx::Cursor.new(Wx::CURSOR_HAND));control.evt_left_up{|_|call_after{@folder=id;@file_query='';@file_grid_page=0;@tool_refreshers['files'].call}}
         elsif kind==:file&&!@trash
-          control.set_cursor(Wx::Cursor.new(Wx::CURSOR_HAND));control.evt_left_dclick{|_|open_original_file(entry)}
+          control.set_cursor(Wx::Cursor.new(Wx::CURSOR_HAND));control.evt_left_up{|_|open_original_file(entry)}
         end
       end
       grid.add(card,0,Wx::RIGHT|Wx::BOTTOM,8)
@@ -222,7 +224,8 @@ module WorkspaceNative
       else
         {'Baixar original'=>-> {save_file(f)},'Mover'=>-> {move_file(f)},'Mover à lixeira'=>-> {action('file_trash',{'id'=>f['id']}) if confirm('Mover à lixeira?')}}
       end
-      commands={'Abrir PDF'=>-> {open_pdf_reader(f)}}.merge(commands) if !@trash&&pdf_file?(f)
+      label=media_open_label(f)
+      commands={label=>-> {open_original_file(f)}}.merge(commands) if !@trash&&label
       commands['Detalhes']=-> {file_details(f)} if @api.orbis?
       commands
     end
@@ -363,12 +366,12 @@ module WorkspaceNative
           if wide;date=small_label(row,format_pt_date(f['createdAt']));date.set_min_size([130,22]);hs.add(date,0,Wx::ALIGN_CENTER_VERTICAL|Wx::ALL,6);end
           commands=file_commands(f)
           commands.each do |label,fn|
-            next unless @write||['Baixar original','Abrir PDF','Detalhes'].include?(label)
-            next if !wide&&['Abrir PDF','Detalhes'].include?(label)
-            glyph={'Restaurar'=>'↶','Excluir definitivamente'=>'×','Baixar original'=>'↓','Mover'=>'↝','Mover à lixeira'=>'×','Abrir PDF'=>'▤','Detalhes'=>'ⓘ'}[label]
+            next unless @write||label=='Baixar original'||media_open_action?(label)
+            next if !wide&&media_open_action?(label)
+            glyph={'Restaurar'=>'↶','Excluir definitivamente'=>'×','Baixar original'=>'↓','Mover'=>'↝','Mover à lixeira'=>'×','Abrir PDF'=>'▤','Abrir imagem'=>'▧','Ver vídeo'=>'▶','Ouvir áudio'=>'♪','Detalhes'=>'ⓘ'}[label]
             b=button(row,glyph,{primary:false,subtle:true,points:wide ? 13.5 : 11.25},&fn);b.set_min_size(wide ? [34,34] : [27,30]);b.set_tool_tip(label);@debug_file_rows[f['id']][label]=b if @debug_file;hs.add(b,0,Wx::ALIGN_CENTER_VERTICAL|Wx::RIGHT,wide ? 2 : 0)
           end
-          [row,lab].each{|w|w.evt_right_down{|_|show_context(row,commands.select{|label,_|@write||['Baixar original','Abrir PDF','Detalhes'].include?(label)})};w.evt_left_dclick{|_|open_original_file(f) unless @trash}}
+          [row,lab].each{|w|w.evt_right_down{|_|show_context(row,commands.select{|label,_|@write||label=='Baixar original'||media_open_action?(label)})};w.evt_left_up{|_|open_original_file(f) unless @trash}}
           v.add(row,0,Wx::EXPAND)
         end
         if folders.empty?&&fs.empty?;v.add(small_label(sc,@trash ? 'Lixeira vazia.' : 'Nenhum arquivo nesta pasta.'),0,Wx::ALL,18);end

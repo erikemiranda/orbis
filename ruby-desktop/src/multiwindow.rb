@@ -64,6 +64,7 @@ module WorkspaceNative
         WorkspaceNative::SessionPreference.sign_out(profile)
       end
       @timer&.stop;@geometry_save_timer&.stop
+      AudioEngine.stop(self) if defined?(AudioEngine)
       @voice&.cancel
       @images&.dispose
       if native_window_alive?(@sidebar_overlay_frame);@sidebar_overlay_frame.hide;@sidebar_overlay_frame.destroy;@sidebar_overlay_frame=nil;end

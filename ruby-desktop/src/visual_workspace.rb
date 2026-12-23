@@ -23,7 +23,12 @@ module WorkspaceNative
             dc.draw_rounded_rectangle(0,0,w-1,h-1,@corner_radius||3)
           end
           dc.set_font(@font);dc.set_text_foreground(@primary&&@active ? @primary_ink : (@active ? @fg : Wx::Colour.new('#777777')))
-          if @label=='↻'
+          if @settings_icon
+            ink=@primary&&@active ? @primary_ink : (@active ? @fg : Wx::Colour.new('#777777'))
+            @settings_icon.call(dc,12,(h-17)/2,17,ink);label=@label.dup
+            label=label[0...-1] while label.size>1&&dc.get_text_extent(label+'…')[0]>w-40
+            label+='…' if label!=@label;_,th=dc.get_text_extent(label);dc.draw_text(label,36,[(h-th)/2,2].max)
+          elsif @label=='↻'
             cx=w/2;cy=h/2;r=6
             dc.set_pen(Wx::Pen.new(@active ? @fg : Wx::Colour.new('#777777'),1))
             pts=(0..12).map{|i|angle=(40+i*25)*Math::PI/180;[cx+(r*Math.cos(angle)).round,cy+(r*Math.sin(angle)).round]}
@@ -45,6 +50,9 @@ module WorkspaceNative
     def enable(value=true);@active=value;refresh;true;end
     def set_foreground_colour(c);@fg=c;refresh;true;end
     def enabled?;@active;end
+    def set_settings_icon(drawer)
+      @settings_icon=drawer;set_font(@font);refresh;true
+    end
     def set_label(value);@label=value.to_s;refresh;true;end
     def set_primary(value);@primary=!!value;refresh;true;end
     def get_label;@label;end

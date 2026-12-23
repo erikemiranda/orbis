@@ -251,6 +251,12 @@ module WorkspaceNative
       when 'team';ellipse.call(7,2,6,6);ellipse.call(1,5,5,5);ellipse.call(14,5,5,5);poly.call([[5,18],[5,13],[7,10],[13,10],[15,13],[15,18]]);poly.call([[1,16],[1,12],[4,10]]);poly.call([[19,16],[19,12],[16,10]])
       when 'manager';ln.call(2,18,18,18);rect.call(3,11,3,7);rect.call(9,7,3,11);rect.call(15,3,3,15)
       when 'ai';poly.call([[10,1],[12,7],[19,10],[12,12],[10,19],[8,12],[1,10],[8,7],[10,1]])
+      when 'settings-update';poly.call([[17,8],[17,3],[13,6]]);poly.call([[17,8],[15,13],[10,17],[5,15],[2,10],[4,5],[9,3],[13,6]])
+      when 'settings-person';ellipse.call(7,2,6,6);poly.call([[4,18],[4,13],[7,10],[13,10],[16,13],[16,18]])
+      when 'settings-access';rect.call(4,9,12,9);poly.call([[6,9],[6,5],[8,3],[12,3],[14,5],[14,9]]);ln.call(10,12,10,15)
+      when 'settings-storage';rect.call(2,4,16,6);rect.call(2,11,16,6);ln.call(5,7,7,7);ln.call(5,14,7,14)
+      when 'settings-browser';ellipse.call(2,2,16,16);ellipse.call(7,2,6,16);ln.call(2,10,18,10)
+      when 'settings-info';ellipse.call(2,2,16,16);ln.call(10,9,10,15);ellipse.call(9,5,2,2)
       else;ellipse.call(3,3,14,14)
       end
     end
@@ -834,6 +840,10 @@ module WorkspaceNative
         labels=[];walk=->(w){next unless native_window_alive?(w)&&w.is_shown_on_screen;labels<<w.get_label.to_s if w.is_a?(Wx::StaticText);w.get_children.each{|ch|walk.call(ch)}}
         @leaf_windows.each_value{|w|walk.call(w)};data['visibleLabels']=labels
       end
+      data['imageViewer']=@debug_image_viewer if @debug_image_viewer
+      data['imageControls']=@debug_image_controls.transform_values(&geo) if @debug_image_controls
+      data['videoPlayer']=@debug_video_player if @debug_video_player
+      data['videoControls']=@debug_video_controls.transform_values(&geo) if @debug_video_controls
       data['pdfReader']=@debug_pdf_reader if @debug_pdf_reader
       data['pdfSearch']=@debug_pdf_search if @debug_pdf_search
       data['pdfControls']=@debug_pdf_controls.transform_values(&geo) if @debug_pdf_controls

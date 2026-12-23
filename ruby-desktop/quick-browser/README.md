@@ -20,3 +20,15 @@ Fontes oficiais:
 - https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution
 - https://learn.microsoft.com/en-us/dotnet/framework/install/on-windows-11
 - https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/multi-profile-support
+
+
+# Inline áudio desktop
+MCI reproduzia o áudio remoto usando tipo autodetectado por extensão; WebM/Opus (web) e AAC/M4A (Android) são formatos que não se deve presumir que MCI aceite. O erro 277 é compatível com falha de inicialização, mas não foi reproduzido fisicamente no Windows.
+ 
+A nova linha no cartão nativo de chat usa um processo separado WebView2/WebAudio, compartilhado por todas as janelas do mesmo aplicativo. Baixa apenas o original por ID de arquivo, com verificação de tamanho/SHA-256 existente, grava em diretório temporário aleatório, aceita somente sufixos de áudio de uma lista fixa, e gera 64 picos reais de waveform após decodificação. Controles: reproduzir/pausar, clicar no waveform para buscar, posição/duração. Sem modal no chat, sem MCI para reprodução. O gravador Windows continua separado (NativeVoice).
+ 
+Copiar payload/AudioEngine.exe para quick-browser/ ao lado dos DLLs WebView2 existentes, antes de gerar os hashes do instalador. Aplicar inline-audio.patch. O host usa origem virtual .invalid e HTML confiável de compilação, restringe navegação/recursos, não recebe token/cookie do app, e não envia áudio a serviços externos. A janela é oculta, sem superfície de navegador. Limite de 32MB / 15 minutos, decodificação local amostrada a 24 kHz visando mensagens de voz. O mecanismo WebView2 pode usar serviços internos de runtime do sistema; não há promessa de bloqueio absoluto de rede em nível de firewall. Arquivos temporários são removidos ao substituir/fechar normalmente, melhor esforço em caso de falha abrupta.
+ 
+Testes: C# .NET Framework 4.8/x64 cross-compile; 3 arquivos Ruby syntax OK; patch dry-run; 5 codecs WebAudio em Chromium headless (WAV, WebM/Opus, M4A/AAC, MP3, Ogg/Opus), testes adicionais Ruby. Windows real: WebView2 Runtime, redirecionamento stdin/stdout, foco/controles e reprodução em alto falante devem ser validados fisicamente antes de prometer correção comprovada.
+ 
+Fonte oficial: https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/working-with-local-content
