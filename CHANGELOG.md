@@ -1,5 +1,11 @@
 # Orbis — Changelog
 
+## 2.0.1 estável e Android 1.1.13 — Idiomas e tema automático
+- Inglês como idioma inicial; português (Brasil), francês e espanhol selecionáveis nas configurações e persistidos localmente. Os rótulos e mensagens estáticos são localizados; textos, arquivos e nomes enviados pelos usuários não são traduzidos.
+- Tema automático opcional, desativado por padrão. Configure horários, tema diurno e tema noturno; a escolha manual é preservada e restaurada ao desativar.
+- UI web conectada, Android local/pareado e interface nativa Ruby atualizadas. Widgets reais respeitam o idioma do aplicativo; nomes/prévias na seleção de widgets seguem o idioma do sistema Android.
+- Validação sintética em Chromium nos quatro idiomas, UI Ruby e dados PHP isolados, build Android e validação de fontes/instalador; teste em dispositivos físicos permanece pendente.
+
 ## 2.0.0 estável e Android 1.1.12 — Aparência padrão
 - IBM Plex Sans é a nova fonte padrão, incorporada ao aplicativo para uso offline com licença SIL OFL. As opções anteriores continuam disponíveis.
 - Tema Claro com destaque Âmbar é aplicado no primeiro acesso e ao restaurar aparência padrão. Preferências que já foram salvas continuam intactas.

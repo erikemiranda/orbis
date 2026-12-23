@@ -1,0 +1,32 @@
+<resources>
+ <string name="calendar_widget_description">Agenda e prazos do seu espaço no Orbis</string>
+ <string name="chat_widget_description">Atalho privado para abrir seu chat no Orbis</string>
+ <string name="ui_089a9c7d8737fad2">4 dias marcados</string>
+ <string name="ui_3065736f54f656cf">Pessoal ›</string>
+ <string name="ui_334ead6cbe1d6183">QUI</string>
+ <string name="ui_4b6aa0e66e98e6b7">TAREFAS</string>
+ <string name="ui_5033d54b23b37629">DOM</string>
+ <string name="ui_58beb6ebe2d798b8">CALENDÁRIO</string>
+ <string name="ui_5f7f04cad57e74fc">TER</string>
+ <string name="ui_630633a2e1e407bb">Abrir chat ↗</string>
+ <string name="ui_6a4f4e0a704121a2">Conecte no Orbis</string>
+ <string name="ui_71a11ac26448cd8e">Abrir chat privado</string>
+ <string name="ui_730708618eb7b50f">SÁB</string>
+ <string name="ui_7b0f259d1ae72751">Atualizar tarefas</string>
+ <string name="ui_8107ad0113b1beae">Selecionar espaço ›</string>
+ <string name="ui_8f5ba05fd302072d">SEG</string>
+ <string name="ui_98df98ad7e73194b">Nova tarefa</string>
+ <string name="ui_a17b82b47e97455a">Atualizar espaço</string>
+ <string name="ui_a221862c1b5e2663">Abrir calendário</string>
+ <string name="ui_b4bed028f83ea70b">SEX</string>
+ <string name="ui_c2c5dcc6679dbbe6">Concluir tarefa</string>
+ <string name="ui_c5b41dd5b5de7e5a">Atualizar calendário</string>
+ <string name="ui_d8f65e96e482a37e">CHAT</string>
+ <string name="ui_df01a6bc042ee529">DEZEMBRO 2026</string>
+ <string name="ui_e8ffdbfd890a52d7">Toque ↻ para sincronizar</string>
+ <string name="ui_f398d494943601e4">QUA</string>
+ <string name="widget_calendar_label">Orbis · Calendário</string>
+ <string name="widget_chat_label">Orbis · Chat</string>
+ <string name="widget_description">Tarefas pendentes do seu espaço no Orbis</string>
+ <string name="widget_task_label">Orbis · Tarefas</string>
+</resources>

@@ -21,5 +21,6 @@ final class WidgetMonth {
   if(from.isBefore(first))from=first;LocalDate last=month.atEndOfMonth();if(to.isAfter(last))to=last;
   for(LocalDate d=from;!d.isAfter(to);d=d.plusDays(1))add(d);
  }catch(DateTimeException ignored){}}
- String title(){return first.format(DateTimeFormatter.ofPattern("MMMM yyyy",new Locale("pt","BR"))).toUpperCase(new Locale("pt","BR"));}
+ String title(){return title(new Locale("pt","BR"));}
+ String title(Locale locale){return first.format(DateTimeFormatter.ofPattern("MMMM yyyy",locale)).toUpperCase(locale);}
 }

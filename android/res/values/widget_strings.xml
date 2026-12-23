@@ -1,5 +1,32 @@
 <resources>
- <string name="widget_description">Tarefas pendentes do seu espaço no Orbis</string>
- <string name="calendar_widget_description">Agenda e prazos do seu espaço no Orbis</string>
- <string name="chat_widget_description">Atalho privado para abrir seu chat no Orbis</string>
+ <string name="calendar_widget_description">Schedule and deadlines of your Orbis space</string>
+ <string name="chat_widget_description">Private shortcut to open your Orbis chat</string>
+ <string name="ui_089a9c7d8737fad2">4 days marked</string>
+ <string name="ui_3065736f54f656cf">Personal ›</string>
+ <string name="ui_334ead6cbe1d6183">THU</string>
+ <string name="ui_4b6aa0e66e98e6b7">TASKS</string>
+ <string name="ui_5033d54b23b37629">SUN</string>
+ <string name="ui_58beb6ebe2d798b8">CALENDAR</string>
+ <string name="ui_5f7f04cad57e74fc">TUE</string>
+ <string name="ui_630633a2e1e407bb">Open chat ↗</string>
+ <string name="ui_6a4f4e0a704121a2">Connect in Orbis</string>
+ <string name="ui_71a11ac26448cd8e">Open private chat</string>
+ <string name="ui_730708618eb7b50f">SAT</string>
+ <string name="ui_7b0f259d1ae72751">Refresh tasks</string>
+ <string name="ui_8107ad0113b1beae">Select space ›</string>
+ <string name="ui_8f5ba05fd302072d">MON</string>
+ <string name="ui_98df98ad7e73194b">New Task</string>
+ <string name="ui_a17b82b47e97455a">Refresh space</string>
+ <string name="ui_a221862c1b5e2663">Open Calendar</string>
+ <string name="ui_b4bed028f83ea70b">FRI</string>
+ <string name="ui_c2c5dcc6679dbbe6">Complete task</string>
+ <string name="ui_c5b41dd5b5de7e5a">Refresh calendar</string>
+ <string name="ui_d8f65e96e482a37e">CHAT</string>
+ <string name="ui_df01a6bc042ee529">DECEMBER 2026</string>
+ <string name="ui_e8ffdbfd890a52d7">Tap ↻ to sync</string>
+ <string name="ui_f398d494943601e4">WED</string>
+ <string name="widget_calendar_label">Orbis · Calendar</string>
+ <string name="widget_chat_label">Orbis · Chat</string>
+ <string name="widget_description">Pending tasks from your Orbis space</string>
+ <string name="widget_task_label">Orbis · Tasks</string>
 </resources>

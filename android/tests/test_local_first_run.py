@@ -19,7 +19,7 @@ with sync_playwright() as pw:
    mime='text/javascript' if path.suffix in ['.js','.mjs'] else mimetypes.guess_type(str(path))[0] or 'application/octet-stream';r.fulfill(path=path,content_type=mime)
   ctx.route('**/*',handle)
   page.add_init_script('''window.calls=0;window.OrbisLocalNative={readCatalog:()=>'''+json.dumps('!' if mode=='catalog-bad' else '')+'''||localStorage.getItem('test-catalog')||'',readLegacy:()=>'''+json.dumps('!' if mode=='legacy-bad' else json.dumps({'schema':1,'profile':{},'projects':[]}))+''',commitCatalog:(expected,json)=>{window.calls++;let old=JSON.parse(localStorage.getItem('test-catalog')||'null');if((old?.revision??-1)!==expected)return false;localStorage.setItem('test-catalog',json);return true},openBrowser:()=>true,connectComputer:()=>{},checkUpdate:()=>{},closeLocal:()=>{}}''')
-  page.goto('https://orbis-local.invalid/index.html')
+  page.add_init_script("localStorage.setItem('orbis_locale_v1','pt')");page.goto('https://orbis-local.invalid/index.html')
   if mode=='fresh':
    page.locator('#dialog').wait_for();assert page.locator('#dialog-title').inner_text()=='Configure seu perfil'
    assert page.locator('html').get_attribute('data-theme')=='light'

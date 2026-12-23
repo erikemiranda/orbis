@@ -34,7 +34,7 @@ with tempfile.TemporaryDirectory(dir=out) as tmp:
   with sync_playwright() as pw:
    b=pw.chromium.launch(headless=True,executable_path=chromium,args=['--no-sandbox','--disable-dev-shm-usage'])
    mobile=b.new_page(viewport={'width':390,'height':844},is_mobile=True,has_touch=True)
-   mobile.set_default_timeout(7000);mobile.on('pageerror',lambda e: print('MOBILE PAGE ERROR',e,flush=True))
+   mobile.add_init_script("localStorage.setItem('orbis_locale_v1','pt')");mobile.set_default_timeout(7000);mobile.on('pageerror',lambda e: print('MOBILE PAGE ERROR',e,flush=True))
    mobile.add_init_script('window.__snapshots=[];window.MirandeskAndroid={restoreSession:()=>'+json.dumps(token)+',rememberSession:()=>{},sessionReady:()=>{},forgetSession:()=>{},refreshTasksWidget:()=>{},cacheOfflineSnapshot:(s)=>window.__snapshots.push(JSON.parse(s))};')
    mobile.add_init_script("localStorage.setItem(\'orbis_intro_tour_v1\',\'done\')");mobile.route('**/orbis/update/status**',lambda r:r.fulfill(json={'status':'current','currentVersion':'1.1.1','currentVersionCode':10101}));mobile.goto(url+'?widget=tasks&space='+space);mobile.get_by_text('Fixture task',exact=True).wait_for()
    assert mobile.locator('html').get_attribute('data-theme')=='light' and mobile.locator('html').get_attribute('data-font')=='ibmplex'
@@ -52,7 +52,7 @@ with tempfile.TemporaryDirectory(dir=out) as tmp:
    mobile.locator('#dialog-close').click();mobile.reload();mobile.locator('#app').wait_for(state='visible')
    assert mobile.locator('html').get_attribute('data-theme')=='sepia' and mobile.locator('html').get_attribute('data-size')=='large'
    mobile.close()
-   page=b.new_page(viewport={'width':1440,'height':900})
+   page=b.new_page(viewport={'width':1440,'height':900});page.add_init_script("localStorage.setItem('orbis_locale_v1','pt')")
    local_fail=[0];local_calls=[]
    def local_boot(route):
     local_calls.append(route.request.url)
