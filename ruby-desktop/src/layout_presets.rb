@@ -36,7 +36,7 @@ module WorkspaceNative
 
     def rename(space,id,name)
       record=read(space,id)
-      raise ArgumentError,'Organização não encontrada.' unless record
+      raise ArgumentError,I18n.mark('Organização não encontrada.') unless record
       record=record.merge('name'=>validate_name(space,name,except:id))
       write(space,record)
       record
@@ -44,7 +44,7 @@ module WorkspaceNative
 
     def delete(space,id)
       record=read(space,id)
-      raise ArgumentError,'Organização não encontrada.' unless record
+      raise ArgumentError,I18n.mark('Organização não encontrada.') unless record
       File.delete(path(space,id))
       true
     end
@@ -110,22 +110,24 @@ module WorkspaceNative
     def add_sidebar_controls(s)
       super
       return if @detached
-      b=nil;b=button(@sidebar,'▣ Perfis de tela ▾',{primary:false,points:9}){layout_presets_dropdown(b)}
-      b.set_min_size([-1,32]);b.set_tool_tip('Salve e recupere a disposição dos painéis e janelas.')
+      b=nil;b=button(@sidebar,I18n.mark('Perfis de tela'),{primary:false,points:9}){layout_presets_dropdown(b)}
+      # Draw the native layout icon instead of unsupported Unicode blocks.
+      b.set_settings_icon(->(dc,x,y,size,col){draw_tool_icon(dc,'kanban',x,y,size,col)}) if b.respond_to?(:set_settings_icon)
+      b.set_min_size([-1,32]);b.set_tool_tip(I18n.mark('Salve e recupere a disposição dos painéis e janelas.'))
       s.add(b,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::TOP,18)
     end
 
     def layout_presets_dropdown(anchor)
       return unless @pref_file&&!@space.to_s.empty?&&!@session_revoked
       sp=@space;rows=layout_preset_store.list(sp);menu=Wx::Menu.new;actions={}
-      fresh=16500;menu.append(fresh,'Novo Perfil');actions[fresh]=-> {
-        name=layout_preset_name('','Novo Perfil');next unless name&&sp==@space&&!@session_revoked
+      fresh=16500;menu.append(fresh,I18n.mark('Novo Perfil'));actions[fresh]=-> {
+        name=layout_preset_name('',I18n.mark('Novo Perfil'));next unless name&&sp==@space&&!@session_revoked
         frames=layout_preset_frames;layout_preset_store.create(sp,name,layout_preset_snapshot,frames.map(&:layout_preset_snapshot))
-        Wx.message_box('Perfil salvo neste dispositivo.',@brand,Wx::OK|Wx::ICON_INFORMATION,self)
+        Wx.message_box(I18n.mark('Perfil salvo neste dispositivo.'),@brand,Wx::OK|Wx::ICON_INFORMATION,self)
       }
       menu.append_separator unless rows.empty?
       rows.each_with_index{|row,i|id=16501+i;menu.append(id,row['name'].to_s.gsub('&','&&'));actions[id]=-> {recall_named_layout(sp,row['id'])}}
-      menu.append_separator;manage=16501+rows.size;menu.append(manage,'Gerenciar perfis…');actions[manage]=-> {layout_presets_dialog}
+      menu.append_separator;manage=16501+rows.size;menu.append(manage,I18n.mark('Gerenciar perfis…'));actions[manage]=-> {layout_presets_dialog}
       id=anchor.get_popup_menu_selection_from_user(menu,0,anchor.get_client_size.height)
       guarded(&actions[id]) if actions[id]
     ensure
@@ -157,7 +159,7 @@ module WorkspaceNative
     end
 
     def layout_preset_name(value,title)
-      d=Wx::TextEntryDialog.new(self,'Nome desta organização:',title,value.to_s)
+      d=Wx::TextEntryDialog.new(self,I18n.mark('Nome desta organização:'),title,value.to_s)
       d.show_modal==Wx::ID_OK ? d.get_value : nil
     ensure
       d&.destroy
@@ -167,12 +169,12 @@ module WorkspaceNative
       return unless @pref_file&&!@space.to_s.empty?&&!@session_revoked
       sp=@space
       @modal_depth=@modal_depth.to_i+1
-      d=Wx::Dialog.new(self,Wx::ID_ANY,'Layouts salvos',size:[650,500],style:Wx::DEFAULT_DIALOG_STYLE|Wx::RESIZE_BORDER)
+      d=Wx::Dialog.new(self,Wx::ID_ANY,I18n.mark('Layouts salvos'),size:[650,500],style:Wx::DEFAULT_DIALOG_STYLE|Wx::RESIZE_BORDER)
       d.set_min_size([530,410]);d.set_background_colour(@bg)
       outer=Wx::BoxSizer.new(Wx::VERTICAL)
-      outer.add(small_label(d,'ORGANIZAÇÃO / DISPOSIÇÕES'),0,Wx::LEFT|Wx::TOP|Wx::RIGHT,18)
-      outer.add(colored_label(d,'Layouts salvos',large:true),0,Wx::LEFT|Wx::TOP|Wx::RIGHT,18)
-      description=small_label(d,'Salve quantas disposições quiser para este espaço. Elas guardam painéis, janelas e salas de chat, sem mensagens ou rascunhos.')
+      outer.add(small_label(d,I18n.mark('ORGANIZAÇÃO / DISPOSIÇÕES')),0,Wx::LEFT|Wx::TOP|Wx::RIGHT,18)
+      outer.add(colored_label(d,I18n.mark('Layouts salvos'),large:true),0,Wx::LEFT|Wx::TOP|Wx::RIGHT,18)
+      description=small_label(d,I18n.mark('Salve quantas disposições quiser para este espaço. Elas guardam painéis, janelas e salas de chat, sem mensagens ou rascunhos.'))
       description.wrap(590);outer.add(description,0,Wx::EXPAND|Wx::ALL,18)
       list=Wx::ListBox.new(d,Wx::ID_ANY,choices:[],style:Wx::LB_SINGLE)
       list.set_background_colour(@surface);list.set_foreground_colour(@fg);list.set_font(get_font)
@@ -183,46 +185,46 @@ module WorkspaceNative
       refresh=nil
       action=nil
       chosen_id=nil
-      message=->(v){info.set_label(v.to_s);d.layout}
+      message=->(v){info.set_label(v.is_a?(I18n::Phrase) ? v : I18n.known(v.to_s));d.layout}
       buttons=Wx::BoxSizer.new(Wx::HORIZONTAL)
-      create=button(d,'Salvar organização atual',{primary:true}) do
+      create=button(d,I18n.mark('Salvar organização atual'),{primary:true}) do
         begin
-          name=layout_preset_name('','Salvar organização')
+          name=layout_preset_name('',I18n.mark('Salvar organização'))
           if name
             frames=layout_preset_frames
             record=layout_preset_store.create(sp,name,layout_preset_snapshot,frames.map(&:layout_preset_snapshot))
-            refresh.call(record['id']);message.call('Organização salva neste dispositivo.')
+            refresh.call(record['id']);message.call(I18n.mark('Organização salva neste dispositivo.'))
           end
         rescue StandardError=>e
           message.call(e.message)
         end
       end
-      apply=button(d,'Aplicar',{primary:false}) do
+      apply=button(d,I18n.mark('Aplicar'),{primary:false}) do
         if (row=selected.call);chosen_id=row['id'];action=:apply;d.end_modal(Wx::ID_OK);end
       end
-      rename=button(d,'Renomear',{primary:false}) do
+      rename=button(d,I18n.mark('Renomear'),{primary:false}) do
         if (row=selected.call)
           begin
-            name=layout_preset_name(row['name'],'Renomear organização')
-            if name;layout_preset_store.rename(sp,row['id'],name);refresh.call(row['id']);message.call('Nome atualizado.');end
+            name=layout_preset_name(row['name'],I18n.mark('Renomear organização'))
+            if name;layout_preset_store.rename(sp,row['id'],name);refresh.call(row['id']);message.call(I18n.mark('Nome atualizado.'));end
           rescue StandardError=>e
             message.call(e.message)
           end
         end
       end
-      delete=button(d,'Excluir',{primary:false}) do
+      delete=button(d,I18n.mark('Excluir'),{primary:false}) do
         if (row=selected.call)
-          answer=Wx.message_box("Excluir a organização \"#{row['name']}\"? Nenhum conteúdo do espaço será excluído.",'Excluir organização',Wx::YES_NO|Wx::NO_DEFAULT|Wx::ICON_QUESTION,d)
+          answer=Wx.message_box("Excluir a organização \"#{row['name']}\"? Nenhum conteúdo do espaço será excluído.",I18n.mark('Excluir organização'),Wx::YES_NO|Wx::NO_DEFAULT|Wx::ICON_QUESTION,d)
           if answer==Wx::YES
             begin
-              layout_preset_store.delete(sp,row['id']);refresh.call(nil);message.call('Organização excluída.')
+              layout_preset_store.delete(sp,row['id']);refresh.call(nil);message.call(I18n.mark('Organização excluída.'))
             rescue StandardError=>e
               message.call(e.message)
             end
           end
         end
       end
-      close_btn=button(d,'Fechar',{primary:false}){d.end_modal(Wx::ID_CANCEL)}
+      close_btn=button(d,I18n.mark('Fechar'),{primary:false}){d.end_modal(Wx::ID_CANCEL)}
       [create,apply,rename,delete,close_btn].each{|b|buttons.add(b,0,Wx::ALL,3)}
       outer.add(buttons,0,Wx::ALIGN_CENTER_HORIZONTAL|Wx::BOTTOM,14)
       enable=-> {row=selected.call;[apply,rename,delete].each{|b|b.enable(!!row)}}
@@ -233,7 +235,7 @@ module WorkspaceNative
         index=rows.index{|r|r['id']==id}||(!rows.empty? ? 0 : nil)
         list.set_selection(index) if index
         enable.call
-        message.call(rows.empty? ? 'Nenhuma organização salva para este espaço.' : "#{rows.size} organização(ões) salvas.")
+        message.call(rows.empty? ? I18n.mark('Nenhuma organização salva para este espaço.') : "#{rows.size} organização(ões) salvas.")
       end
       list.evt_listbox(list.get_id){|_|enable.call}
       list.evt_listbox_dclick(list.get_id){|_|if (row=selected.call);chosen_id=row['id'];action=:apply;d.end_modal(Wx::ID_OK);end}
@@ -253,17 +255,17 @@ module WorkspaceNative
     def recall_named_layout(space,id)
       return unless space==@space&&!@session_revoked
       record=layout_preset_store.read(space,id)
-      return Wx.message_box('Organização não encontrada.',@brand,Wx::OK|Wx::ICON_INFORMATION,self) unless record
+      return Wx.message_box(I18n.mark('Organização não encontrada.'),@brand,Wx::OK|Wx::ICON_INFORMATION,self) unless record
       frames=layout_preset_frames
       affected=[self]+frames
       if affected.any?{|f|f.instance_variable_get(:@busy)||f.instance_variable_get(:@voice)||f.instance_variable_get(:@drag)||f.instance_variable_get(:@canvas_drag)||f.instance_variable_get(:@modal_depth).to_i>0}
-        return Wx.message_box('Aguarde a sincronização ou termine a operação atual antes de aplicar o layout.',@brand,Wx::OK|Wx::ICON_INFORMATION,self)
+        return Wx.message_box(I18n.mark('Aguarde a sincronização ou termine a operação atual antes de aplicar o layout.'),@brand,Wx::OK|Wx::ICON_INFORMATION,self)
       end
       if affected.any?{|f|!f.instance_variable_get(:@chat_draft).to_s.empty?||!Array(f.instance_variable_get(:@chat_files)).empty?}
-        return Wx.message_box('Há mensagens ou anexos não enviados. Finalize os rascunhos antes de aplicar outro layout.',@brand,Wx::OK|Wx::ICON_INFORMATION,self)
+        return Wx.message_box(I18n.mark('Há mensagens ou anexos não enviados. Finalize os rascunhos antes de aplicar outro layout.'),@brand,Wx::OK|Wx::ICON_INFORMATION,self)
       end
       outside=DockFrame.instances.count{|f|native_window_alive?(f)&&f.instance_variable_get(:@detached)&&!frames.include?(f)&&f.instance_variable_get(:@api).equal?(@api)}
-      return Wx.message_box('Feche algumas janelas de outros espaços antes de restaurar esta organização.',@brand,Wx::OK|Wx::ICON_INFORMATION,self) if outside+record['windows'].size>12
+      return Wx.message_box(I18n.mark('Feche algumas janelas de outros espaços antes de restaurar esta organização.'),@brand,Wx::OK|Wx::ICON_INFORMATION,self) if outside+record['windows'].size>12
       return unless affected.all?(&:allowed_to_change?)
 
       # Authorize all room IDs against the current signed-in state. If a team

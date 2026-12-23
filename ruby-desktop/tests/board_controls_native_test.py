@@ -16,7 +16,7 @@ with tempfile.TemporaryDirectory() as tmp:
    sess=json.load(urllib.request.urlopen(urllib.request.Request(url+'api.php?action=session',headers={'Authorization':'Bearer '+token})))
    sid=sess['spaces'][0]['id'];body={'spaceId':sid,'label':'Reader fixture','role':'read'}
    login_token=json.load(urllib.request.urlopen(urllib.request.Request(url+'api.php?action=space_token',headers={'Authorization':'Bearer '+token,'Content-Type':'application/json'},data=json.dumps(body).encode())))['token']
-  geo=d/'geometry.json';env={**os.environ,'DISPLAY':'127.0.0.1:'+display,'GDK_BACKEND':'x11','GTK_THEME':'Adwaita:dark','TEST_API':url,'TEST_TOKEN':login_token,'TEST_FLAVOR':flavor,'DOCK_PREF':str(d/'dock.json'),'DOCK_DEBUG':str(geo),'XDG_CACHE_HOME':'/tmp/ruby-fontcache','FONTCONFIG_FILE':'/tmp/ruby-font.conf','WORKSPACE_LOGO':str(root/f'ruby-desktop/assets/{flavor}-logo.png')}
+  (d/'language.json').write_text('{"locale":"pt"}');geo=d/'geometry.json';env={**os.environ,'DISPLAY':'127.0.0.1:'+display,'GDK_BACKEND':'x11','GTK_THEME':'Adwaita:dark','TEST_API':url,'TEST_TOKEN':login_token,'TEST_FLAVOR':flavor,'DOCK_PREF':str(d/'dock.json'),'DOCK_DEBUG':str(geo),'XDG_CACHE_HOME':'/tmp/ruby-fontcache','FONTCONFIG_FILE':'/tmp/ruby-font.conf','WORKSPACE_LOGO':str(root/f'ruby-desktop/assets/{flavor}-logo.png')}
   xvfb=subprocess.Popen([os.environ['RUBY_NATIVE']+'/debian/usr/bin/Xvfb',':'+display,'-screen','0','1920x1440x24','-listen','tcp','-nolisten','unix','-nolisten','local','-ac','-noreset'],env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
   try:
    time.sleep(.5)
@@ -35,7 +35,7 @@ with tempfile.TemporaryDirectory() as tmp:
       if app.poll() is not None:raise RuntimeError('Native startup failed')
       time.sleep(.2)
      time.sleep(.5)
-     win=subprocess.check_output([xdotool,'search','--onlyvisible','--name',f'^{brand} · 2[.]0[.]0-preview[.][0-9]+$'],env=env,text=True).splitlines()[0]
+     win=subprocess.check_output([xdotool,'search','--onlyvisible','--name',(f'^{brand} · 2[.]0[.]5$' if flavor=='orbis' else f'^{brand} · 2[.]0[.]0-preview[.][0-9]+$')],env=env,text=True).splitlines()[0]
      x('windowfocus',win)
      def api(action,space=''):
       return json.load(urllib.request.urlopen(urllib.request.Request(url+'api.php?action='+action+('&space='+space if space else ''),headers={'Authorization':'Bearer '+token})))

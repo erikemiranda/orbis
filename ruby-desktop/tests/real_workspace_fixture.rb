@@ -12,7 +12,7 @@ Wx::App.run do
     frame.evt_timer(timer.get_id) do
       if File.file?(ENV['DOCK_LIFECYCLE'])
         cmd=File.read(ENV['DOCK_LIFECYCLE']);File.delete(ENV['DOCK_LIFECYCLE'])
-        target=cmd=='root' ? frame : WorkspaceNative::DockFrame.instances.find{|f| f.instance_variable_get(:@detached)}
+        target=(cmd=='root'||cmd.start_with?('appearance:')) ? frame : WorkspaceNative::DockFrame.instances.find{|f| f.instance_variable_get(:@detached)}
         warn "LIFECYCLE requested #{cmd} target=#{!!target}" if ENV["DOCK_TRACE"]
         if cmd.start_with?('appearance:')&&target&&api.orbis?
           target.apply_orbis_appearance(target.instance_variable_get(:@orbis_appearance).merge('theme'=>cmd.split(':',2)[1]),true)

@@ -27,6 +27,7 @@ if RbConfig::CONFIG['host_os'] =~ /mingw|mswin/
   end
 end
 require_relative 'workspace'
+require_relative 'native_appearance'
 require_relative 'secret_store'
 require_relative 'session_preference'
 if RbConfig::CONFIG['host_os'] =~ /mingw|mswin/
@@ -51,7 +52,12 @@ profile=File.join(ENV['LOCALAPPDATA'] || File.join(Dir.home,'.local','share'),br
 pref=File.join(profile,'RubyUI','layout.json')
 WorkspaceNative::I18n.setup(flavor=='orbis',pref)
 Wx::App.run do
-  set_appearance(Wx::App::Appearance::Dark) if respond_to?(:set_appearance)
+  if flavor=='orbis'
+    palette=WorkspaceNative::NativeAppearance.effective_palette(pref,WorkspaceNative::OrbisFeatures::THEMES)
+    WorkspaceNative::NativeAppearance.apply(WorkspaceNative::NativeAppearance.light_colour?(palette))
+  else
+    set_appearance(Wx::App::Appearance::Dark) if respond_to?(:set_appearance)
+  end
   set_exit_on_frame_delete(false)
   begin
     if flavor=='orbis'

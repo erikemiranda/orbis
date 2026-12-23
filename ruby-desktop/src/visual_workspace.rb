@@ -7,11 +7,11 @@ module WorkspaceNative
     def initialize(parent,label,fg,bg,line,font,primary:false,primary_bg:nil,primary_ink:nil,subtle:false,enabled:true,handler:nil)
       super(parent,Wx::ID_ANY,style:Wx::BORDER_NONE|Wx::TAB_TRAVERSAL|Wx::FULL_REPAINT_ON_RESIZE)
       @label=label;@fg=fg;@bg=bg;@line=line;@font=font;@active=enabled;@primary=primary;@primary_bg=primary_bg||fg;@primary_ink=primary_ink||bg;@subtle=subtle;@handler=handler;@hover=false;@hover_mix=0.0;@hover_timer=nil
-      set_background_colour(bg);set_cursor(Wx::Cursor.new(enabled ? Wx::CURSOR_HAND : Wx::CURSOR_ARROW))
+      set_background_colour(bg);set_can_focus(true);set_background_style(Wx::BG_STYLE_PAINT);set_cursor(Wx::Cursor.new(enabled ? Wx::CURSOR_HAND : Wx::CURSOR_ARROW))
       set_min_size([[I18n.render(label).length*8+32,38].max,40])
       set_name(label);set_tool_tip(label)
       evt_paint do
-        paint do |dc|
+        paint_buffered do |dc|
           dc.set_background(Wx::Brush.new(@bg));dc.clear
           fill=@primary&&@active ? @primary_bg : (@active ? UIMotion.blend(@bg,@line,@hover_mix) : @bg)
           dc.set_brush(Wx::Brush.new(fill));dc.set_pen(Wx::Pen.new(@active ? (@primary ? @primary_bg : @line) : Wx::Colour.new('#333333')))
@@ -22,6 +22,9 @@ module WorkspaceNative
             dc.set_pen(Wx::TRANSPARENT_PEN);dc.draw_rounded_rectangle(0,0,w-1,h-1,@corner_radius||3) if @hover&&@active
           else
             dc.draw_rounded_rectangle(0,0,w-1,h-1,@corner_radius||3)
+          end
+          if has_focus?&&@active
+            dc.set_pen(Wx::Pen.new(@primary ? @primary_ink : @fg,1,Wx::PENSTYLE_DOT));dc.set_brush(Wx::TRANSPARENT_BRUSH);dc.draw_rounded_rectangle(2,2,[w-5,1].max,[h-5,1].max,3)
           end
           dc.set_font(@font);dc.set_text_foreground(@primary&&@active ? @primary_ink : (@active ? @fg : Wx::Colour.new('#777777')))
           if @settings_icon
@@ -44,6 +47,7 @@ module WorkspaceNative
         end
       end
       set_hover=->(active){@hover=active;target=active ? 1.0 : 0.0;from=@hover_mix;@hover_timer&.stop;@hover_timer=UIMotion.tween(self,0.11){|t|@hover_mix=from+(target-from)*t;refresh}}
+      evt_set_focus{|e|refresh;e.skip};evt_kill_focus{|e|refresh;e.skip}
       evt_enter_window{|e|set_hover.call(true);e.skip};evt_leave_window{|e|set_hover.call(false);e.skip}
       evt_left_up{|_|warn(WorkspaceNative::I18n.mark("BUTTON hit #{@label} active=#{@active}","BUTTON hit {0} active={1}")) if ENV['DOCK_TRACE'];call_after{warn(WorkspaceNative::I18n.mark("BUTTON run #{@label}","BUTTON run {0}")) if ENV['DOCK_TRACE'];@handler.call if @active} if @active}
       evt_key_down{|e|if [Wx::K_SPACE,Wx::K_RETURN].include?(e.get_key_code)&&@active;call_after{@handler.call if @active};else;e.skip;end}
@@ -164,7 +168,7 @@ module WorkspaceNative
       if opts[:points];points=opts[:points]*(@api.orbis? ? (@orbis_font_size||10)/10.0 : 1.0);font=Wx::Font.new(points.round,Wx::FONTFAMILY_MODERN,Wx::FONTSTYLE_NORMAL,Wx::FONTWEIGHT_NORMAL,false,@font_face);font.set_fractional_point_size(points) if font.respond_to?(:set_fractional_point_size);end
       b=FlatButton.new(parent,label,@fg,parent.get_background_colour,@line,font,primary:opts.key?(:primary) ? opts[:primary] : label.start_with?('+ ','＋ ',WorkspaceNative::I18n.mark('Salvar',"Salvar"),WorkspaceNative::I18n.mark('Enviar',"Enviar")),primary_bg:@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis") ? (@accent_base||@accent) : @fg,primary_ink:@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis") ? (@accent_ink||@bg) : @bg,subtle:opts[:subtle]||false,enabled:enabled,handler:-> {guarded(&handler)})
       b.set_min_size([[I18n.render(label).length*7+24,32].max,32]) if compact
-      b.instance_variable_set(:@tab_style,opts[:tab_style]) if opts.key?(:tab_style);b.instance_variable_set(:@corner_radius,opts[:radius]) if opts[:radius]
+      b.instance_variable_set(:@tab_style,opts[:tab_style]) if opts.key?(:tab_style);b.instance_variable_set(:@corner_radius,opts[:radius]||(@api.orbis? ? 7 : 3))
       if @debug_file
         @debug_buttons||=[]
         @debug_buttons<<[label,b]
@@ -173,7 +177,8 @@ module WorkspaceNative
       b
     end
     def choice_control(parent,_id,choices:)
-      FlatChoice.new(parent,choices,@fg,@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis") ? orbis_tone('#232d34') : Wx::Colour.new('#0a0a0a'),@line,get_font)
+      control=FlatChoice.new(parent,choices,@fg,@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis") ? orbis_tone('#232d34') : Wx::Colour.new('#0a0a0a'),@line,get_font)
+      control.instance_variable_set(:@corner_radius,@api.orbis? ? 7 : 3);control
     end
     def small_label(p,text,color=nil,points:9)
       l=colored_label(p,text);scaled=points+(@api.orbis? ? (@orbis_font_size||10)-10 : 0);l.set_font(Wx::Font.new([scaled,6].max,Wx::FONTFAMILY_MODERN,Wx::FONTSTYLE_NORMAL,Wx::FONTWEIGHT_NORMAL,false,@font_face));l.instance_variable_set(:@base_points,points);l.instance_variable_set(:@label_tone,color ? :explicit : :muted);l.set_foreground_colour(color||(@brand==WorkspaceNative::I18n.mark('Mirandesk',"Mirandesk") ? Wx::Colour.new('#999999') : orbis_tone('#b6c4c9')));l
@@ -353,13 +358,13 @@ module WorkspaceNative
       Wx.message_box(content,r['title'].to_s,Wx::OK|Wx::ICON_INFORMATION,self)
     end
     def task_tag(parent,value)
-      t=Wx::Panel.new(parent);t.set_background_colour(@bg);t.set_min_size([[value.to_s.length*6+14,36].max,22])
+      t=Wx::Panel.new(parent);t.set_background_colour(@bg);t.set_min_size([[I18n.render(value).to_s.length*6+14,36].max,22])
       t.evt_paint do
         t.paint do |dc|
           w,h=t.get_client_size.width,t.get_client_size.height
           dc.set_background(Wx::Brush.new(@bg));dc.clear;dc.set_pen(Wx::Pen.new(@line));dc.set_brush(Wx::TRANSPARENT_BRUSH);dc.draw_rounded_rectangle(0,0,w-1,h-1,@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis") ? 8 : 3)
           f=Wx::Font.new(8,Wx::FONTFAMILY_MODERN,Wx::FONTSTYLE_NORMAL,Wx::FONTWEIGHT_NORMAL,false,@font_face);f.set_fractional_point_size(7.5) if f.respond_to?(:set_fractional_point_size);f.set_strikethrough(true) if value==WorkspaceNative::I18n.mark('Concluído',"Concluído")&&f.respond_to?(:set_strikethrough);dc.set_font(f);dc.set_text_foreground(value==WorkspaceNative::I18n.mark('Concluído',"Concluído") ? (@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis") ? orbis_tone(WorkspaceNative::I18n.mark('#92a3aa',"#92a3aa")) : Wx::Colour.new('#777777')) : @fg)
-          tw,th=dc.get_text_extent(value.to_s);dc.draw_text(value.to_s,(w-tw)/2,(h-th)/2)
+          display=I18n.render(value).to_s;tw,th=dc.get_text_extent(display);dc.draw_text(display,(w-tw)/2,(h-th)/2)
         end
       end
       t
@@ -687,7 +692,7 @@ module WorkspaceNative
         labels=Wx::BoxSizer.new(Wx::VERTICAL);label=colored_label(head,c['title']);label.set_font(kanban_font(@api.orbis? ? 15 : 14,true));label.wrap([initial_width-65,100].max);@kanban_debug_titles[c['id']]=label if @debug_file
         if @write&&@is_owner;label.set_cursor(Wx::Cursor.new(Wx::CURSOR_HAND));label.set_tool_tip(WorkspaceNative::I18n.mark('Clique para escolher a cor da coluna',"Clique para escolher a cor da coluna"));label.evt_left_up{|_|call_after{guarded{kanban_color_dialog(c)}}};end
         set_kanban_pastel_widget(head,pastel);set_kanban_pastel_widget(label,pastel,ink)
-        labels.add(label,0,Wx::BOTTOM,3);count=small_label(head,WorkspaceNative::I18n.mark("#{rs.size} cartões","{0} cartões")+(@api.orbis? ? " · #{WorkspaceFrame::TASK_STATUS[c['kind']]}" : ""));count.set_font(kanban_font(@api.orbis? ? 12 : 11));count.wrap([initial_width-65,100].max);set_kanban_pastel_widget(count,pastel,ink);labels.add(count,0);head_sizer.add(labels,1,Wx::EXPAND)
+        labels.add(label,0,Wx::BOTTOM,3);count=small_label(head,WorkspaceNative::I18n.mark("#{rs.size} cartões","{0} cartões")+(@api.orbis? ? " · #{I18n.render(WorkspaceFrame::TASK_STATUS[c['kind']])}" : ""));count.set_font(kanban_font(@api.orbis? ? 12 : 11));count.wrap([initial_width-65,100].max);set_kanban_pastel_widget(count,pastel,ink);labels.add(count,0);head_sizer.add(labels,1,Wx::EXPAND)
         plus=button(head,'+',{subtle:true,points:12},enabled:@write){edit_task({'id'=>uid,'title'=>'','status'=>c['kind'],'kanbanColumnId'=>c['id'],'priority'=>'normal','recurrence'=>'none'})};set_kanban_pastel_widget(plus,pastel,ink);plus.set_min_size([28,32]);head_sizer.add(plus,0,Wx::ALIGN_CENTER_VERTICAL)
         cs.add(head,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::TOP,12);cs.add_spacer(23)
         rs.each do |t|
@@ -1183,7 +1188,7 @@ module WorkspaceNative
     def home(p,s)
       toolbar(p,s,[[WorkspaceNative::I18n.mark('+ Tarefa',"+ Tarefa"),@write,-> {edit_task}],[WorkspaceNative::I18n.mark('+ Nota',"+ Nota"),@write,-> {new_note},{primary:false}]])
       sc,v=scroll_rows(p,s)
-      counts=[[WorkspaceNative::I18n.mark('A FAZER',"A FAZER"),rows('tasks').count{|r|r['status']!='done'},WorkspaceNative::I18n.mark('Tarefas em aberto',"Tarefas em aberto"),'tasks'],[WorkspaceNative::I18n.mark('PRAZOS PRÓXIMOS',"PRAZOS PRÓXIMOS"),rows('tasks').count{|r|r['status']!='done'&&!r['dueDate'].to_s.empty?&&r['dueDate']<=Date.today.to_s},WorkspaceNative::I18n.mark('Até hoje, inclusive',"Até hoje, inclusive"),'calendar'],['NOTAS',rows('notes').size,WorkspaceNative::I18n.mark('Conhecimento conectado',"Conhecimento conectado"),'notes'],['ARQUIVOS',rows('files').size,fmt_bytes(rows('files').sum{|r|r['bytes'].to_i}),'files'],[WorkspaceNative::I18n.mark('REFERÊNCIAS',"REFERÊNCIAS"),rows('boards').size,WorkspaceNative::I18n.mark('Quadros visuais',"Quadros visuais"),'boards'],['MENSAGENS',rows('messages').size,WorkspaceNative::I18n.mark('Entre seus dispositivos',"Entre seus dispositivos"),'chat']]
+      counts=[[WorkspaceNative::I18n.mark('A FAZER',"A FAZER"),rows('tasks').count{|r|r['status']!='done'},WorkspaceNative::I18n.mark('Tarefas em aberto',"Tarefas em aberto"),'tasks'],[WorkspaceNative::I18n.mark('PRAZOS PRÓXIMOS',"PRAZOS PRÓXIMOS"),rows('tasks').count{|r|r['status']!='done'&&!r['dueDate'].to_s.empty?&&r['dueDate']<=Date.today.to_s},WorkspaceNative::I18n.mark('Até hoje, inclusive',"Até hoje, inclusive"),'calendar'],[I18n.mark('NOTAS'),rows('notes').size,WorkspaceNative::I18n.mark('Conhecimento conectado',"Conhecimento conectado"),'notes'],[I18n.mark('ARQUIVOS'),rows('files').size,fmt_bytes(rows('files').sum{|r|r['bytes'].to_i}),'files'],[WorkspaceNative::I18n.mark('REFERÊNCIAS',"REFERÊNCIAS"),rows('boards').size,WorkspaceNative::I18n.mark('Quadros visuais',"Quadros visuais"),'boards'],[I18n.mark('MENSAGENS'),rows('messages').size,WorkspaceNative::I18n.mark('Entre seus dispositivos',"Entre seus dispositivos"),'chat']]
       width=tool_width('home');compact=@layout_model.leaves.size>1;cols=width>=1100 ? 6 : (width>=681 ? 3 : (width>=371 ? 2 : 1))
       background=@brand==WorkspaceNative::I18n.mark('Mirandesk',"Mirandesk") ? Wx::Colour.new('#0a0a0a') : @surface
       grid=Wx::GridSizer.new(cols,12,14)

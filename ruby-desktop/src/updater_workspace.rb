@@ -3,10 +3,11 @@ require_relative 'native_i18n'
 require 'tmpdir'
 require 'digest'
 require_relative 'update_download_state'
+require_relative 'update_installer'
 module WorkspaceNative
   module UpdaterWorkspace
-    RUBY_VERSION_NAME='2.0.3'
-    RUBY_VERSION_CODE=20015
+    RUBY_VERSION_NAME='2.0.5'
+    RUBY_VERSION_CODE=20017
     MIRANDESK_VERSION_NAME='2.0.0-preview.10'
     MIRANDESK_VERSION_CODE=20010
     def ruby_version_name;@api.orbis? ? RUBY_VERSION_NAME : MIRANDESK_VERSION_NAME;end
@@ -34,7 +35,7 @@ module WorkspaceNative
       end
     end
     def check_desktop_update(interactive=false)
-      return if @update_checking||@update_download_state
+      return if @update_checking||@update_download_state||@update_launching
       @update_checking=true
       Thread.new do
         begin
@@ -126,7 +127,7 @@ module WorkspaceNative
       @update_progress_timer&.stop
       if native_window_alive?(@update_progress_panel);@update_progress_panel.hide;@update_progress_panel.destroy;end
       @update_progress_panel=nil;@update_progress_widgets=nil;@update_download_state=nil
-      file,error=result
+      file,error,verified_manifest=result
       if @session_revoked
         File.delete(file) if file&&File.file?(file) rescue nil
         return
@@ -138,8 +139,66 @@ module WorkspaceNative
         set_status_text(I18n.known(error.message));Wx.message_box(I18n.known(error.message),@brand,Wx::OK|Wx::ICON_WARNING,self);return
       end
       if confirm(WorkspaceNative::I18n.mark('Instalador íntegro. Fechar o aplicativo e executar a atualização agora?',"Instalador íntegro. Fechar o aplicativo e executar a atualização agora?"))&&allowed_to_change?
-        Process.spawn(file,close_others:true);close
+        verify_installer_for_launch(file,verified_manifest)
       else;set_status_text(WorkspaceNative::I18n.mark("Instalador salvo: #{file}","Instalador salvo: {0}"));end
+    end
+    def verify_installer_for_launch(file,manifest)
+      return if @update_launching
+      @update_launching=true
+      set_status_text(update_progress_text[1])
+      Thread.new do
+        error=nil
+        begin
+          UpdateInstaller.verify!(file,manifest)
+        rescue StandardError=>e
+          error=e
+        end
+        @queue<<proc do
+          @update_launching=false
+          unless @session_revoked
+            if error
+              warn "Verified installer re-check failed: #{error.class}"
+              set_status_text(I18n.known(error.message));Wx.message_box(I18n.known(error.message),@brand,Wx::OK|Wx::ICON_WARNING,self)
+            else
+              launch_checked_installer(file)
+            end
+          end
+        end
+      end
+    end
+    def installer_launch_notice(file,error)
+      warn "Installer launch failed: #{error.class}: #{error.message}"
+      strings={
+        'pt'=>["O Windows não conseguiu abrir o instalador. O Orbis continua aberto e o instalador verificado foi preservado. Abrir a pasta para instalação manual?","Instalador salvo"],
+        'en'=>["Windows could not open the installer. Orbis remains open and the verified installer was preserved. Open its folder for manual installation?","Installer saved"],
+        'fr'=>["Windows n’a pas pu ouvrir le programme d’installation. Orbis reste ouvert et le programme vérifié est conservé. Ouvrir son dossier pour l’installer manuellement ?","Programme enregistré"],
+        'es'=>["Windows no pudo abrir el instalador. Orbis permanece abierto y el instalador verificado se ha conservado. ¿Abrir su carpeta para instalarlo manualmente?","Instalador guardado"]
+      }.fetch(@api.orbis? ? I18n.locale : 'pt')
+      set_status_text("#{strings[1]}: #{file}")
+      if confirm("#{strings[0]}
+
+#{file}")
+        begin;UpdateInstaller.open_folder(file);rescue StandardError=>e;warn "Could not open installer folder: #{e.class}: #{e.message}";end
+      end
+    end
+    def launch_checked_installer(file)
+      # A ShellExecuteW failure must never escape a Wx callback and kill Ruby.
+      # Refuse automatic install while an operation/gesture/modal is active.
+      if @busy||@voice||@drag||@canvas_drag||@modal_depth.to_i>0||!allowed_to_change?
+        set_status_text(WorkspaceNative::I18n.mark("Instalador salvo: #{file}","Instalador salvo: {0}"));return
+      end
+      begin
+        UpdateInstaller.launch_verified(file)
+      rescue StandardError=>e
+        installer_launch_notice(file,e);return
+      end
+      begin
+        close
+      rescue StandardError=>e
+        # Installer launch already succeeded; do not retry it automatically.
+        warn "Workspace close after installer launch failed: #{e.class}: #{e.message}"
+        set_status_text(WorkspaceNative::I18n.mark("Instalador salvo: #{file}","Instalador salvo: {0}"))
+      end
     end
     def download_desktop_update(info)
       return if @update_download_state||@session_revoked
@@ -155,8 +214,12 @@ module WorkspaceNative
             @api.orbis? ? public_get(info['url'],&receive) : @api.request('ruby_desktop_exe',stream:true,&receive)
           end
           state.check!;state.phase=:verify
-          raise WorkspaceNative::I18n.mark('Instalador não validado. A versão anterior foi mantida.',"Instalador não validado. A versão anterior foi mantida.") unless size==info['bytes']&&sha.hexdigest==info['sha256']&&File.binread(partial,2)=='MZ'
-          state.commit{File.rename(partial,path)};result=[path,nil]
+          digest=sha.hexdigest
+          unless size==info['bytes']&&digest==info['sha256']&&File.binread(partial,2)=='MZ'
+            warn "Update verification rejected: bytes=#{size} sha256=#{digest}; expected bytes=#{info['bytes']} sha256=#{info['sha256']}"
+            raise WorkspaceNative::I18n.mark('Instalador não validado. A versão anterior foi mantida.',"Instalador não validado. A versão anterior foi mantida.")
+          end
+          state.commit{File.rename(partial,path)};result=[path,nil,{'bytes'=>info['bytes'],'sha256'=>info['sha256']}]
         rescue StandardError=>e
           result=[nil,e]
         ensure

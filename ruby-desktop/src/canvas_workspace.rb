@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 require_relative 'native_i18n'
+require_relative 'scaled_bitmap_cache'
 module WorkspaceNative
   module BoardGeometry
     CORNERS={'nw'=>[-1,-1],'ne'=>[1,-1],'sw'=>[-1,1],'se'=>[1,1]}.freeze
@@ -41,7 +42,7 @@ module WorkspaceNative
     def graph(p,s)
       toolbar(p,s,[[WorkspaceNative::I18n.mark('Voltar às notas',"Voltar às notas"),true,-> {navigate('notes')}]])
       @graph_zoom=(@graph_zoom||1.0).clamp(0.15,4);@graph_pan||=[30,30]
-      panel=Wx::Panel.new(p,Wx::ID_ANY,style:Wx::BORDER_NONE)
+      panel=Wx::Panel.new(p,Wx::ID_ANY,style:Wx::BORDER_NONE);panel.set_background_style(Wx::BG_STYLE_PAINT)
       graph_bg=(@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis") ? orbis_tone('#20282f') : Wx::Colour.new('#080808'))
       panel.set_background_colour(graph_bg);panel.set_cursor(Wx::Cursor.new(Wx::CURSOR_HAND))
       ns=rows('notes');selected=[];world={};bounds={};down=nil;pan=false;pressed=nil;hover=nil
@@ -66,7 +67,7 @@ module WorkspaceNative
       s.add(bar,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT,26)
       screen=->(xy){xy.each_with_index.map{|v,i|(@graph_pan[i]+v*@graph_zoom).round}}
       panel.evt_paint do
-        panel.paint do |dc|
+        panel.paint_buffered do |dc|
           w=panel.get_client_size.width;h=panel.get_client_size.height
           dc.set_background(Wx::Brush.new(graph_bg));dc.clear
           dc.set_pen(Wx::Pen.new((@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis") ? orbis_tone('#3d4d56') : Wx::Colour.new('#303030')),1))
@@ -131,7 +132,8 @@ module WorkspaceNative
       end
       items=rows('boardItems').select{|i|i['boardId']==@board}.sort_by{|i|i['z'].to_i}.map(&:dup)
       @board_selected=nil unless items.any?{|i|i['id']==@board_selected}
-      canvas=Wx::Panel.new(p,Wx::ID_ANY,style:Wx::BORDER_NONE)
+      canvas=Wx::Panel.new(p,Wx::ID_ANY,style:Wx::BORDER_NONE);canvas.set_background_style(Wx::BG_STYLE_PAINT);scaled_bitmaps=ScaledBitmapCache.new
+      canvas.evt_window_destroy{|e|scaled_bitmaps.clear if e.get_event_object.equal?(canvas);e.skip}
       canvas_bg=(@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis") ? orbis_tone('#20282f') : Wx::Colour.new('#080808'))
       canvas.set_background_colour(canvas_bg);canvas.set_can_focus(true)
       canvas.set_min_size([-1,100]);canvas.set_background_style(Wx::BG_STYLE_PAINT);canvas.evt_size{|e|canvas.refresh(true);e.skip};@debug_board_canvas=canvas if @debug_file
@@ -213,7 +215,7 @@ module WorkspaceNative
         if current_cursor!=c;current_cursor=c;canvas.set_cursor(Wx::Cursor.new(c));end
       end
       canvas.evt_paint do
-        canvas.paint do |dc|
+        canvas.paint_buffered do |dc|
           dc.set_background(Wx::Brush.new(canvas_bg));dc.clear;dc.set_text_foreground(@fg);dc.set_font(get_font)
           step=22;dc.set_pen(Wx::Pen.new((@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis") ? orbis_tone('#3d4d56') : Wx::Colour.new('#303030')),1));w=canvas.get_client_size.width;h=canvas.get_client_size.height
           dc.set_brush(Wx::Brush.new((@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis") ? orbis_tone('#3d4d56') : Wx::Colour.new('#303030'))));dc.set_pen(Wx::TRANSPARENT_PEN)
@@ -223,7 +225,7 @@ module WorkspaceNative
             x,y,ww,hh=transform.call(i);next if x+ww<0||y+hh<0||x>w||y>h
             dc.set_brush(Wx::Brush.new(@surface));dc.set_pen(Wx::Pen.new(@line));dc.draw_rectangle(x,y,ww,hh)
             f=item('files',i['fileId']);sp=@space;im=i['kind']=='image' ? @images.lookup(sp,f){schedule_image_refresh('boards',sp)} : nil
-            if im;scale=[ww.to_f/im.get_width,hh.to_f/im.get_height,1600.0/im.get_width,1600.0/im.get_height].min;iw=[(im.get_width*scale).round,1].max;ih=[(im.get_height*scale).round,1].max;dc.draw_bitmap(Wx::Bitmap.new(im.scale(iw,ih)),x+(ww-iw)/2,y+(hh-ih)/2,true)
+            if im;scale=[ww.to_f/im.get_width,hh.to_f/im.get_height,1600.0/im.get_width,1600.0/im.get_height].min;iw=[(im.get_width*scale).round,1].max;ih=[(im.get_height*scale).round,1].max;dc.draw_bitmap(scaled_bitmaps.fetch(im,iw,ih),x+(ww-iw)/2,y+(hh-ih)/2,true)
             else
               value=i['kind']=='text' ? i['text'].to_s : (f&.fetch('filename',WorkspaceNative::I18n.mark('Imagem',"Imagem"))||WorkspaceNative::I18n.mark('Imagem',"Imagem"))
               pad=[(14*@board_zoom).round,4].max;dc.set_clipping_region(x+4,y+4,[ww-8,1].max,[hh-8,1].max)

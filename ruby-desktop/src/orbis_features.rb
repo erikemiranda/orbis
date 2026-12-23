@@ -8,6 +8,7 @@ require_relative 'pairing_qr'
 require_relative 'orbis_palette'
 require_relative 'avatar_photo'
 require_relative 'auto_theme'
+require_relative 'native_appearance'
 module WorkspaceNative
   # Additional native wx controls for the local/team edition. No HTML or browser rendering.
   module OrbisFeatures
@@ -59,11 +60,23 @@ module WorkspaceNative
         raise WorkspaceNative::I18n.mark('Informe horários diferentes no formato HH:MM.',"Informe horários diferentes no formato HH:MM.")
       end
       v['enabled']=v['enabled']==options[1];schedule=AutoTheme.normalize(v,THEMES.keys)
+      persist_auto_theme(schedule)
+    end
+    def persist_auto_theme(schedule,modal:nil)
       FileUtils.mkdir_p(File.dirname(auto_theme_path));tmp=auto_theme_path+'.tmp';File.write(tmp,JSON.generate(schedule));File.rename(tmp,auto_theme_path)
       DockFrame.instances.each do |frame|
         next unless native_window_alive?(frame)&&frame.respond_to?(:auto_theme_path)&&frame.auto_theme_path==auto_theme_path&&frame.instance_variable_get(:@api)&.orbis?
-        frame.instance_variable_set(:@orbis_auto_theme,schedule.dup);frame.refresh_automatic_theme
+        frame.instance_variable_set(:@orbis_auto_theme,schedule.dup)
+        if modal&&frame.equal?(self)
+          target=AutoTheme.active(schedule)||@orbis_manual_appearance['theme']
+          if @orbis_appearance['theme']!=target
+            apply_orbis_appearance(@orbis_manual_appearance,false);recolor_appearance_modal(modal)
+          end
+        else
+          frame.refresh_automatic_theme
+        end
       end
+      write_debug if @debug_file
     end
     def refresh_automatic_theme
       return unless @orbis_manual_appearance&&@orbis_auto_theme
@@ -123,7 +136,8 @@ module WorkspaceNative
       @bg,@surface,@sidebar_bg,@line,@fg=palette.map{|x|Wx::Colour.new(x)}
       raw=orbis_accent_value(@orbis_appearance)
       @accent_base=Wx::Colour.new(accessible_accent(raw,palette[0],3));@accent=Wx::Colour.new(accessible_accent(raw,palette[0]))
-      light=contrast_ratio('#000000',palette[0])>contrast_ratio(WorkspaceNative::I18n.mark('#ffffff',"#ffffff"),palette[0])
+      light=NativeAppearance.light_colour?(palette[0])
+      NativeAppearance.apply(light)
       @accent_surface=mix_orbis_color(@bg,@accent_base,light ? 0.16 : 0.22);@accent_panel=mix_orbis_color(@bg,@accent_base,light ? 0.08 : 0.12)
       surface_hex=format('#%02x%02x%02x',@accent_surface.red,@accent_surface.green,@accent_surface.blue);@accent_fg=Wx::Colour.new(accessible_accent(raw,surface_hex));base_hex=format('#%02x%02x%02x',@accent_base.red,@accent_base.green,@accent_base.blue);@accent_ink=Wx::Colour.new(contrast_ratio('#000000',base_hex)>=contrast_ratio(WorkspaceNative::I18n.mark('#ffffff',"#ffffff"),base_hex) ? '#000000' : WorkspaceNative::I18n.mark('#ffffff',"#ffffff"))
       @font_face=orbis_face_name(@orbis_appearance);@orbis_font_size=SIZES.fetch(@orbis_appearance['size'])
@@ -199,10 +213,55 @@ module WorkspaceNative
       }
       walk.call(dialog);dialog.refresh(true)
     end
+    def render_auto_theme_settings(sc,s,d)
+      schedule=@orbis_auto_theme||load_auto_theme
+      card=bordered_card(sc,@surface);box=Wx::BoxSizer.new(Wx::VERTICAL);card.set_sizer(box)
+      # Keep the actual system checkbox accessible, but paint the accompanying
+      # label with the selected palette: some OS themes ignore checkbox text FG.
+      title=I18n.mark('Ativar tema dia/noite')
+      header=Wx::CheckBox.new(card,Wx::ID_ANY,'');header.set_name(I18n.render(title));header.set_tool_tip(title);header.set_value(schedule['enabled']);header.set_min_size([22,24])
+      header_row=Wx::BoxSizer.new(Wx::HORIZONTAL);header_row.add(header,0,Wx::ALIGN_CENTER_VERTICAL|Wx::RIGHT,8)
+      heading=colored_label(card,title);header_row.add(heading,1,Wx::ALIGN_CENTER_VERTICAL);box.add(header_row,0,Wx::EXPAND|Wx::ALL,12)
+      hint=small_label(card,I18n.mark('Configure temas separados e horários locais. Ao desligar, o tema manual será restaurado.'),@fg,points:9)
+      hint.wrap([sc.get_client_size.width-64,240].max);box.add(hint,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::BOTTOM,12)
+      details=Wx::Panel.new(card);details.set_background_colour(@surface);fields=Wx::BoxSizer.new(Wx::VERTICAL);details.set_sizer(fields)
+      controls={};themes=THEMES.keys
+      [['dayTheme','dayStart','Tema do dia','Início do dia (HH:MM)'],['nightTheme','nightStart','Tema da noite','Início da noite (HH:MM)']].each do |theme_key,time_key,theme_label,time_label|
+        row=Wx::BoxSizer.new(Wx::HORIZONTAL)
+        theme_col=Wx::BoxSizer.new(Wx::VERTICAL);theme_col.add(small_label(details,I18n.mark(theme_label)),0,Wx::BOTTOM,4)
+        choice=choice_control(details,Wx::ID_ANY,choices:themes);choice.set_selection(themes.index(schedule[theme_key])||0);choice.set_min_size([-1,38]);theme_col.add(choice,0,Wx::EXPAND)
+        time_col=Wx::BoxSizer.new(Wx::VERTICAL);time_col.add(small_label(details,I18n.mark(time_label)),0,Wx::BOTTOM,4)
+        input=text(details,'',schedule[time_key]);input.set_min_size([115,38]);input.set_hint('HH:MM');time_col.add(input,0,Wx::EXPAND)
+        row.add(theme_col,1,Wx::EXPAND|Wx::RIGHT,8);row.add(time_col,0,Wx::EXPAND);fields.add(row,0,Wx::EXPAND|Wx::ALL,6)
+        controls[theme_key]=choice;controls[time_key]=input
+      end
+      notice=small_label(details,'',@accent,points:9);fields.add(notice,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::BOTTOM,8)
+      box.add(details,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::BOTTOM,6)
+      s.add(card,0,Wx::EXPAND|Wx::ALL,8)
+      reflow=-> {details.show(header.get_value);card.layout;sc.layout;sc.fit_inside;d.layout;write_debug if @debug_file}
+      valid=-> {
+        raw={'enabled'=>header.get_value,'dayTheme'=>themes[controls['dayTheme'].get_selection],'nightTheme'=>themes[controls['nightTheme'].get_selection],'dayStart'=>controls['dayStart'].get_value,'nightStart'=>controls['nightStart'].get_value}
+        if !raw['enabled']
+          raw=@orbis_auto_theme.merge('enabled'=>false) unless AutoTheme.valid_time?(raw['dayStart'])&&AutoTheme.valid_time?(raw['nightStart'])&&raw['dayStart']!=raw['nightStart']
+        elsif !AutoTheme.valid_time?(raw['dayStart'])||!AutoTheme.valid_time?(raw['nightStart'])||raw['dayStart']==raw['nightStart']
+          notice.set_label(I18n.mark('Informe horários diferentes no formato HH:MM.'));details.layout;return
+        end
+        normalized=AutoTheme.normalize(raw,themes)
+        notice.set_label('')
+        persist_auto_theme(normalized,modal:d) if normalized!=@orbis_auto_theme
+      }
+      header.evt_checkbox(header.get_id){valid.call;reflow.call}
+      heading.evt_left_up{|_|header.set_value(!header.get_value);header.set_focus;valid.call;reflow.call}
+      %w[dayTheme nightTheme].each{|key|c=controls[key];c.evt_choice(c.get_id){valid.call}}
+      %w[dayStart nightStart].each{|key|c=controls[key];c.evt_text(c.get_id){valid.call}}
+      @debug_auto_theme_controls=controls.merge('enabled'=>header) if @debug_file
+      reflow.call
+    end
     def render_appearance_settings(sc,s,d)
+      render_auto_theme_settings(sc,s,d)
       before=orbis_appearance(@orbis_manual_appearance);choices={}
       paint=nil;apply_now=nil;tiles=[]
-      [['theme',WorkspaceNative::I18n.mark('Tema',"Tema"),THEMES.keys],['accent',WorkspaceNative::I18n.mark('Cor de destaque',"Cor de destaque"),[WorkspaceNative::I18n.mark('Do tema',"Do tema")]+ACCENTS.keys+[WorkspaceNative::I18n.mark('Personalizada',"Personalizada")]],['font',WorkspaceNative::I18n.mark('Fonte',"Fonte"),FONTS.keys+[WorkspaceNative::I18n.mark('Fonte instalada',"Fonte instalada")]],['size',WorkspaceNative::I18n.mark('Tamanho do texto',"Tamanho do texto"),SIZES.keys]].each do |key,label,values|
+      [['theme',I18n.mark('Tema manual'),THEMES.keys],['accent',WorkspaceNative::I18n.mark('Cor de destaque',"Cor de destaque"),[WorkspaceNative::I18n.mark('Do tema',"Do tema")]+ACCENTS.keys+[WorkspaceNative::I18n.mark('Personalizada',"Personalizada")]],['font',WorkspaceNative::I18n.mark('Fonte',"Fonte"),FONTS.keys+[WorkspaceNative::I18n.mark('Fonte instalada',"Fonte instalada")]],['size',WorkspaceNative::I18n.mark('Tamanho do texto',"Tamanho do texto"),SIZES.keys]].each do |key,label,values|
         s.add(colored_label(sc,label),0,Wx::TOP|Wx::LEFT,10);c=choice_control(sc,Wx::ID_ANY,choices:values);c.set_selection(values.index(before[key])||0);choices[key]=[c,values];s.add(c,0,Wx::EXPAND|Wx::ALL,8)
         next unless key=='theme'
         s.add(small_label(sc,WorkspaceNative::I18n.mark('30 TEMAS · SELECIONE A MINIATURA',"30 TEMAS · SELECIONE A MINIATURA"),@accent,points:8),0,Wx::LEFT|Wx::TOP,10)
@@ -225,7 +284,7 @@ module WorkspaceNative
               dc.set_brush(Wx::Brush.new(fg));dc.draw_rounded_rectangle(55,15,43,3,1)
               dc.set_brush(Wx::Brush.new(surface));dc.draw_rounded_rectangle(49,31,(w-58)/2-3,h-69,3);dc.draw_rounded_rectangle(51+(w-58)/2,31,(w-58)/2-3,h-69,3)
               dc.set_brush(Wx::Brush.new(line));dc.draw_rounded_rectangle(56,38,(w-78)/2,3,1);dc.draw_rounded_rectangle(57+(w-58)/2,38,(w-78)/2,3,1)
-              dc.set_font(Wx::Font.new(9,Wx::FONTFAMILY_MODERN,Wx::FONTSTYLE_NORMAL,selected ? Wx::FONTWEIGHT_BOLD : Wx::FONTWEIGHT_NORMAL,false,@font_face));dc.set_text_foreground(selected ? @accent : @fg);label=(selected ? '› ' : '')+name;tw,th=dc.get_text_extent(label);dc.draw_text(label,[(w-tw)/2,4].max,h-21)
+              dc.set_font(Wx::Font.new(9,Wx::FONTFAMILY_MODERN,Wx::FONTSTYLE_NORMAL,selected ? Wx::FONTWEIGHT_BOLD : Wx::FONTWEIGHT_NORMAL,false,@font_face));dc.set_text_foreground(selected ? @accent : @fg);label=(selected ? '> ' : '')+I18n.render(name).to_s;tw,th=dc.get_text_extent(label);dc.draw_text(label,[(w-tw)/2,4].max,h-21)
             end
           end
           choose=-> {choices['theme'][0].set_selection(i);choices['accent'][0].set_selection(0);tiles.each(&:refresh);apply_now&.call}
@@ -274,7 +333,7 @@ module WorkspaceNative
       outer=Wx::BoxSizer.new(Wx::VERTICAL);sc=Wx::ScrolledWindow.new(d,Wx::ID_ANY,style:Wx::VSCROLL|Wx::BORDER_NONE);sc.set_background_colour(@bg);sc.set_scroll_rate(0,14);s=Wx::BoxSizer.new(Wx::VERTICAL);sc.set_sizer(s)
       render_appearance_settings(sc,s,d);outer.add(sc,1,Wx::EXPAND);outer.add(button(d,WorkspaceNative::I18n.mark('Fechar',"Fechar")){d.end_modal(Wx::ID_OK)},0,Wx::ALIGN_RIGHT|Wx::ALL,8);d.set_sizer(outer);sc.fit_inside
       d.evt_char_hook{|event|if event.get_key_code==Wx::K_ESCAPE;d.end_modal(Wx::ID_OK);else;event.skip;end}
-      d.call_after{UIMotion.fade_in(d)};d.show_modal
+      show_workspace_modal(d)
     ensure
       @debug_theme_tiles=nil;d&.destroy;@modal_depth=[@modal_depth.to_i-1,0].max
     end
@@ -962,7 +1021,6 @@ module WorkspaceNative
         [WorkspaceNative::I18n.mark('Equipe e perfil',"Equipe e perfil"),WorkspaceNative::I18n.mark('Perfil pessoal, membros, convites e tarefas atribuídas.',"Perfil pessoal, membros, convites e tarefas atribuídas."),[[WorkspaceNative::I18n.mark('Meu perfil',"Meu perfil"),-> {profile}],[WorkspaceNative::I18n.mark('Equipes',"Equipes"),-> {navigate('team')}]]],
         [WorkspaceNative::I18n.mark('Aparência',"Aparência"),WorkspaceNative::I18n.mark('Tema, cor de destaque, fonte e tamanho do texto.',"Tema, cor de destaque, fonte e tamanho do texto."),[[WorkspaceNative::I18n.mark('Personalizar aparência',"Personalizar aparência"),-> {appearance_dialog}],[WorkspaceNative::I18n.mark('Rever tour',"Rever tour"),-> {tour}]]],
         [WorkspaceNative::I18n.mark('Idioma',"Idioma"),WorkspaceNative::I18n.mark('Selecione o idioma da interface.',"Selecione o idioma da interface."),[[WorkspaceNative::I18n.mark('Escolher idioma',"Escolher idioma"),-> {language_dialog}]]],
-        [WorkspaceNative::I18n.mark('Tema automático',"Tema automático"),WorkspaceNative::I18n.mark('Escolha temas separados para o dia e a noite.',"Escolha temas separados para o dia e a noite."),[[WorkspaceNative::I18n.mark('Configurar tema automático',"Configurar tema automático"),-> {auto_theme_dialog}]]],
         [WorkspaceNative::I18n.mark('Sessão',"Sessão"),"Acesso: #{@is_owner ? WorkspaceNative::I18n.mark('Proprietário',"Proprietário") : (@write ? WorkspaceNative::I18n.mark('Leitura e edição',"Leitura e edição") : WorkspaceNative::I18n.mark('Somente leitura',"Somente leitura"))}",[[WorkspaceNative::I18n.mark('Atualizar sessão',"Atualizar sessão"),-> {refresh_session}]]]
       ]
       if @is_owner

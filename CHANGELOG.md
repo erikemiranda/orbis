@@ -1,5 +1,18 @@
 # Orbis — Changelog
 
+## 2.0.5 estável — Refinamento da interface nativa Windows
+- A aparência nativa solicita o modo claro ou escuro da interface conforme o tema efetivo do Orbis, evitando forçar barras escuras no tema claro. Mantém controles de rolagem nativos; a disponibilidade é determinada pelo sistema e pelo wxWidgets.
+- O tema automático dia/noite passa a integrar Aparência. Horários locais, temas diurno/noturno e preferência manual permanecem separados e persistentes.
+- Botões com foco visual, cantos arredondados e pintura em buffer; o quadro de referências reutiliza miniaturas redimensionadas em cache limitado, sem prometer aceleração por GPU não verificada.
+- Rótulos de categorias, seções e temas ajustados nos quatro idiomas. Dados e nomes definidos pelo usuário preservados.
+- Testes nativos wxGTK com rolagem por roda e arraste, quatro temas/idiomas, quadro de referências e regressão de instalação sintética. Validação visual e do comportamento das barras no Windows físico permanece pendente. Android permanece inalterado.
+
+## 2.0.4 estável — Abertura do instalador Windows
+- Abre o instalador verificado pelo Windows ShellExecuteW, sem shell de comandos, respeitando os avisos de segurança do Windows.
+- Revalida tamanho, SHA-256 e cabeçalho de formato MZ antes de abrir. Se a abertura falhar, mantém o Orbis aberto e oferece acesso à pasta do instalador verificado para instalação manual.
+- Localiza os perfis de tela, seus menus e alguns rótulos da visão geral; substitui os glifos ausentes por ícone vetorial.
+- Android 1.1.14 e os recursos de encaixe permanecem inalterados.
+
 ## 2.0.3 estável e Android 1.1.14 — Encaixe suave
 - Indicador azul de destino de encaixe acompanha o novo alvo com transições breves de posição e opacidade; o layout é aplicado imediatamente, sem interromper o gesto.
 - O painel encaixado recebe acomodação elástica discreta na interface compartilhada; na interface Ruby nativa, o destaque do cabeçalho se acomoda suavemente sem mover os controles reais.

@@ -876,12 +876,18 @@ module WorkspaceNative
       if native_window_alive?(@debug_manager_chart)&&@debug_manager_chart.is_shown_on_screen;data['managerChart']=geo.call(@debug_manager_chart);v=@debug_manager_chart.get_virtual_size;data['managerChartVirtual']=v.respond_to?(:width) ? [v.width,v.height] : v;o=@debug_manager_chart.get_view_start;data['managerChartScroll']=o.respond_to?(:x) ? [o.x,o.y] : o;end
       if native_window_alive?(@debug_manager_scroll)&&@debug_manager_scroll.is_shown_on_screen;data['managerViewport']=geo.call(@debug_manager_scroll);end
       if native_window_alive?(@debug_manager_period)&&@debug_manager_period.is_shown_on_screen;data['managerPeriod']=geo.call(@debug_manager_period);data['managerPeriodSelection']=@debug_manager_period.get_selection;end
+      data['nativeAppearance']=NativeAppearance.diagnostics if defined?(NativeAppearance)
+      data['autoThemeControls']=(@debug_auto_theme_controls||{}).filter_map{|k,w|[k,geo.call(w)] if native_window_alive?(w)&&w.is_shown_on_screen}.to_h if @debug_auto_theme_controls
       data['locale']=I18n.locale;data['autoTheme']=@orbis_auto_theme;data['manualAppearance']=@orbis_manual_appearance
       data['appearance']=@orbis_appearance if @brand==WorkspaceNative::I18n.mark('Orbis',"Orbis")&&@orbis_appearance
       data['spacePicker']=geo.call(@spaces) if defined?(@spaces)&&native_window_alive?(@spaces)
       data['settingsButton']=geo.call(@debug_settings_button) if native_window_alive?(@debug_settings_button)&&@debug_settings_button.is_shown_on_screen
       data['exitButton']=geo.call(@debug_exit_button) if native_window_alive?(@debug_exit_button)&&@debug_exit_button.is_shown_on_screen
-      data['settingsViewport']=geo.call(@debug_settings_scroll) if native_window_alive?(@debug_settings_scroll)&&@debug_settings_scroll.is_shown_on_screen
+      if native_window_alive?(@debug_settings_scroll)&&@debug_settings_scroll.is_shown_on_screen
+        sc=@debug_settings_scroll;data['settingsViewport']=geo.call(sc);p=sc.get_view_start
+        data['settingsScroll']=(p.respond_to?(:x) ? [p.x,p.y] : p)
+        data['settingsScrollBar']={'pos'=>sc.get_scroll_pos(Wx::VERTICAL),'range'=>sc.get_scroll_range(Wx::VERTICAL),'thumb'=>sc.get_scroll_thumb(Wx::VERTICAL)}
+      end
       if @hint_rect;data['hint']=@hint_rect;data['hintLabel']=@hint_label;data['hintVisual']=@hint_visual_rect;data['hintObject']=@hint&.object_id;end
       if @markdown_preview&&native_window_alive?(@markdown_preview)&&native_window_alive?(@markdown_button);data['markdown']={'button'=>geo.call(@markdown_button),'visible'=>@markdown_preview.is_shown,'text'=>@markdown_preview.get_value};end
       data['windows']=visible_dock_frames.map{|frame|{'rect'=>geo.call(frame),'views'=>frame.layout_model.leaves,'debug'=>frame.instance_variable_get(:@debug_file)}}

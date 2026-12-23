@@ -1267,7 +1267,7 @@ module WorkspaceNative
       width=[900,[area.width-36,520].max].min;height=[700,[area.height-40,430].max].min
       d=Wx::Dialog.new(self,Wx::ID_ANY,WorkspaceNative::I18n.mark('Configurações',"Configurações"),size:[width,height],style:Wx::DEFAULT_DIALOG_STYLE|Wx::RESIZE_BORDER);d.set_background_colour(@bg);d.set_min_size([500,390])
       outer=Wx::BoxSizer.new(Wx::VERTICAL);header=Wx::BoxSizer.new(Wx::VERTICAL)
-      header.add(small_label(d,@brand.upcase+WorkspaceNative::I18n.mark(' / SISTEMA'," / SISTEMA"),@accent,points:8),0,Wx::BOTTOM,5)
+      header.add(small_label(d,@brand.upcase+I18n.render(I18n.mark(' / SISTEMA')),@accent,points:8),0,Wx::BOTTOM,5)
       header.add(tracked_label(d,WorkspaceNative::I18n.mark('Configurações',"Configurações"),25,tracking:-0.035,height:35),0,Wx::EXPAND)
       outer.add(header,0,Wx::EXPAND|Wx::TOP|Wx::LEFT|Wx::RIGHT,20);outer.add_spacer(9);separator(d,outer)
       center=Wx::BoxSizer.new(Wx::HORIZONTAL)
@@ -1285,7 +1285,7 @@ module WorkspaceNative
       render=->(selected){
         idx=selected;@settings_last_section=sections[idx][0]
         if categories.empty?
-          nav.add(small_label(menu,'CATEGORIAS',@accent,points:8),0,Wx::ALL,12)
+          nav.add(small_label(menu,I18n.mark('CATEGORIAS'),@accent,points:8),0,Wx::ALL,12)
           sections.each_with_index do |(title,description,entries),i|
             label=i==0 ? WorkspaceNative::I18n.mark('Geral',"Geral") : aliases.fetch(title,title)
             parent=title==WorkspaceNative::I18n.mark('Sobre',"Sobre") ? side : menu
@@ -1301,14 +1301,14 @@ module WorkspaceNative
         menu.layout;menu.fit_inside;side.layout
         v.clear(true);body_label=nil;@debug_theme_tiles=nil;title,description,entries=sections[idx]
         if title==WorkspaceNative::I18n.mark('Aparência',"Aparência")&&@api.orbis?&&respond_to?(:render_appearance_settings)
-          v.add(small_label(sc,format(WorkspaceNative::I18n.mark('SEÇÃO %02d / %02d',"SEÇÃO %02d / %02d"),idx+1,sections.size),@accent,points:8),0,Wx::ALL,10)
+          v.add(small_label(sc,format(I18n.render(I18n.mark('SEÇÃO %02d / %02d')),idx+1,sections.size),@accent,points:8),0,Wx::ALL,10)
           v.add(tracked_label(sc,WorkspaceNative::I18n.mark('Aparência',"Aparência"),24,tracking:-0.035,height:38),0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT,10)
           render_appearance_settings(sc,v,d);v.add_spacer(20);sc.scroll(0,0);sc.layout;sc.fit_inside;d.layout
           if @debug_file;@debug_settings_categories=categories;@debug_settings_selected=title;write_debug;end
           call_after{reflow.call};next
         end
         card=bordered_card(sc,@brand==WorkspaceNative::I18n.mark('Mirandesk',"Mirandesk") ? Wx::Colour.new('#0a0a0a') : @surface);cs=Wx::BoxSizer.new(Wx::VERTICAL);card.set_sizer(cs)
-        cs.add(small_label(card,format(WorkspaceNative::I18n.mark('SEÇÃO %02d / %02d',"SEÇÃO %02d / %02d"),idx+1,sections.size),@accent,points:8),0,Wx::TOP|Wx::LEFT,15)
+        cs.add(small_label(card,format(I18n.render(I18n.mark('SEÇÃO %02d / %02d')),idx+1,sections.size),@accent,points:8),0,Wx::TOP|Wx::LEFT,15)
         h=tracked_label(card,idx==0 ? WorkspaceNative::I18n.mark('Geral',"Geral") : title,24,tracking:-0.035,height:38);cs.add(h,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::TOP,15);separator(card,cs)
         body_label=small_label(card,description,@fg,points:10);body_label.wrap([sc.get_client_size.width-44,180].max);cs.add(body_label,0,Wx::EXPAND|Wx::ALL,15)
         entries.each do |label,fn|
@@ -1321,6 +1321,10 @@ module WorkspaceNative
       }
       outer.add(center,1,Wx::EXPAND|Wx::ALL,12);footer=Wx::BoxSizer.new(Wx::HORIZONTAL);footer.add(small_label(d,WorkspaceNative::I18n.mark('ESC  ·  VOLTAR',"ESC  ·  VOLTAR"),points:8),1,Wx::ALIGN_CENTER_VERTICAL);footer.add(button(d,WorkspaceNative::I18n.mark('Fechar',"Fechar")){d.end_modal(Wx::ID_CANCEL)},0);outer.add(footer,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::BOTTOM,16)
       d.set_sizer(outer);d.evt_char_hook{|e|if e.get_key_code==Wx::K_ESCAPE;d.end_modal(Wx::ID_CANCEL);else;e.skip;end}
+      if @debug_file
+        sc.evt_scrollwin{|e|e.skip;call_after{write_debug if native_window_alive?(sc)}}
+        sc.evt_mousewheel{|e|e.skip;call_after{write_debug if native_window_alive?(sc)}}
+      end
       sc.evt_size{|e|e.skip;call_after{reflow.call}};render.call(idx);d.center_on_parent;show_workspace_modal(d)
     ensure
       @debug_settings_categories=nil;@debug_settings_selected=nil;@debug_theme_tiles=nil

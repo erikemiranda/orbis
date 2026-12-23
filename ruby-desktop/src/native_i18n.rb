@@ -5,13 +5,31 @@ require_relative 'native_i18n_catalog'
 module WorkspaceNative
   module I18n
     LOCALES={'en'=>'English','pt'=>'Português','fr'=>'Français','es'=>'Español'}.freeze
+    # Reviewed UI vocabulary; keep original Portuguese IDs and user content.
+    REVIEWED={
+      'CATEGORIAS'=>{'en'=>'CATEGORIES','fr'=>'CATÉGORIES','es'=>'CATEGORÍAS'},
+      ' / SISTEMA'=>{'en'=>' / SYSTEM','fr'=>' / SYSTÈME','es'=>' / SISTEMA'},
+      'SEÇÃO %02d / %02d'=>{'en'=>'SECTION %02d / %02d','fr'=>'SECTION %02d / %02d','es'=>'SECCIÓN %02d / %02d'},
+      'Tema manual'=>{'en'=>'Manual theme','fr'=>'Thème manuel','es'=>'Tema manual'},
+      'Ativar tema dia/noite'=>{'en'=>'Automatic day/night theme','fr'=>'Thème jour/nuit automatique','es'=>'Tema automático día/noche'},
+      'Configure temas separados e horários locais. Ao desligar, o tema manual será restaurado.'=>{'en'=>'Choose day and night themes using local time. Turning this off restores your manual theme.','fr'=>'Choisissez les thèmes de jour et de nuit selon l’heure locale. La désactivation rétablit le thème manuel.','es'=>'Elija temas diurno y nocturno según la hora local. Al desactivar, se restaura el tema manual.'},
+      'Perfis de tela'=>{'en'=>'Layout profiles','fr'=>'Profils de disposition','es'=>'Perfiles de diseño'},
+      'Novo Perfil'=>{'en'=>'New profile','fr'=>'Nouveau profil','es'=>'Nuevo perfil'},
+      'Gerenciar perfis…'=>{'en'=>'Manage profiles…','fr'=>'Gérer les profils…','es'=>'Gestionar perfiles…'},
+      'NOTAS'=>{'en'=>'NOTES','fr'=>'NOTES','es'=>'NOTAS'},
+      'ARQUIVOS'=>{'en'=>'FILES','fr'=>'FICHIERS','es'=>'ARCHIVOS'},
+      'MENSAGENS'=>{'en'=>'MESSAGES','fr'=>'MESSAGES','es'=>'MENSAJES'},
+      'PRAZOS PRÓXIMOS'=>{'en'=>'DUE DATES','fr'=>'ÉCHÉANCES','es'=>'VENCIMIENTOS'},
+      'Até hoje, inclusive'=>{'en'=>'Due by today','fr'=>'À échéance aujourd’hui ou avant','es'=>'Hasta hoy, inclusive'},
+      'Quadros visuais'=>{'en'=>'Visual boards','fr'=>'Tableaux visuels','es'=>'Tableros visuales'}
+    }.freeze
     class Phrase < String
       attr_reader :key,:parts
       def initialize(value,key,parts=nil);super(value);@key=key;@parts=parts;end
       def +(other);Phrase.new(super(other),nil,[@parts||[self],other].flatten);end
     end
     def self.mark(value,key=value);Phrase.new(value,key);end
-    def self.known(value);CATALOG.key?(value) ? mark(value) : value;end
+    def self.known(value);(REVIEWED.key?(value)||CATALOG.key?(value)) ? mark(value) : value;end
     def self.locale;@locale||'pt';end
     def self.setup(enabled,path)
       @enabled=enabled
@@ -27,7 +45,7 @@ module WorkspaceNative
     def self.render(value)
       return value unless @enabled&&locale!='pt'&&value.is_a?(Phrase)
       return value.parts.map{|p|render(p)}.join if value.parts
-      source=value.key;translated=CATALOG.dig(source,locale)
+      source=value.key;translated=REVIEWED.dig(source,locale)||CATALOG.dig(source,locale)
       return String.new(value) unless translated
       return String.new(value) if source.start_with?('#')||source.match?(/\A(?:https?:|file:|[A-Z0-9_]+_[A-Z0-9_]+\z)/)||source.include?('*.')&&source.include?('|')
       return translated unless source.match?(/\{\d+\}/)
