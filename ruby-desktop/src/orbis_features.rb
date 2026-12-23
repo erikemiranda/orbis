@@ -4,17 +4,14 @@ require 'csv'
 require 'fileutils'
 require 'date'
 require_relative 'pairing_qr'
+require_relative 'orbis_palette'
 module WorkspaceNative
   # Additional native wx controls for the local/team edition. No HTML or browser rendering.
   module OrbisFeatures
-    THEMES={
-      'Grafite'=>%w[#1b2227 #202930 #202930 #46565e #e6f3f2],
-      'Preto puro'=>%w[#000000 #101010 #060606 #383838 #eeeeee],
-      'Claro'=>%w[#eff3f4 #ffffff #e1eaec #a9b9bf #20343a],
-      'Sépia / quente'=>%w[#eee6d6 #fff9ed #e6d6bb #b8a88a #433a2e]
-    }.freeze
+    THEMES=ORBIS_TONES.transform_values{|tones|%w[#1b2227 #253239 #222d34 #43575e #e6f3f2].map{|key|tones.fetch(key,key)}.freeze}.freeze
     ACCENTS={'Menta'=>'#83d4c0','Azul'=>'#83b9ff','Roxo'=>'#c0a2ff','Âmbar'=>'#f0ba69','Vermelho'=>'#f598a1'}.freeze
-    FONTS={'JetBrains Mono'=>'JetBrains Mono','Sans-serif do sistema'=>'Segoe UI','Serifada do sistema'=>'Georgia','Monoespaçada do sistema'=>'Consolas'}.freeze
+    THEME_ACCENTS={'Grafite'=>'#83d4c0','Preto puro'=>'#d0d0d0','Claro'=>'#356b7c','Sépia / quente'=>'#855e29','Obsidiana'=>'#b6a7ff','Noite azul'=>'#84b8ff','Oceano profundo'=>'#63d6ef','Atlântico'=>'#7fe3cc','Floresta'=>'#a5e7a0','Musgo'=>'#bed98b','Oliva'=>'#dacb75','Café'=>'#e7b98b','Cacau'=>'#df9fb0','Vinho'=>'#f6a8b9','Borgonha'=>'#ffa995','Ameixa'=>'#d0a6ef','Íris'=>'#a8a7ff','Neblina violeta'=>'#d4b5e3','Chumbo'=>'#b5c8fb','Cobre noturno'=>'#f1b889','Areia escura'=>'#e6cf96','Terminal'=>'#5ff09b','Papel'=>'#7a5c37','Porcelana'=>'#315e86','Gelo'=>'#176c99','Menta clara'=>'#2a775c','Sálvia'=>'#4c783e','Lavanda'=>'#7553a7','Rosé'=>'#9d4f6b','Deserto'=>'#96592a'}.freeze
+    FONTS={'JetBrains Mono'=>'JetBrains Mono','DejaVu Sans'=>'DejaVu Sans','DejaVu Sans Mono'=>'DejaVu Sans Mono','DejaVu Serif'=>'DejaVu Serif','Liberation Sans'=>'Liberation Sans','Liberation Mono'=>'Liberation Mono','Liberation Serif'=>'Liberation Serif','Noto Sans'=>'Noto Sans','Noto Sans Mono'=>'Noto Sans Mono','Noto Serif'=>'Noto Serif','Open Sans'=>'Open Sans','Sans-serif do sistema'=>'Segoe UI','Serifada do sistema'=>'Georgia','Monoespaçada do sistema'=>'Consolas'}.freeze
     SIZES={'Pequeno'=>9,'Normal'=>10,'Grande'=>12}.freeze
     AVATARS={'initials'=>'Iniciais','planet'=>'🪐','star'=>'⭐','moon'=>'🌙','leaf'=>'🌿','cat'=>'🐈','fox'=>'🦊','bird'=>'🐦','lightning'=>'⚡','flame'=>'🔥','wave'=>'🌊','gem'=>'💎','sun'=>'☀️'}.freeze
     def initialize(*args,**kwargs)
@@ -22,6 +19,7 @@ module WorkspaceNative
       super
       if @api.orbis?
         load_orbis_appearance
+        refresh_local_team_config if @api.owner_host
         unless @debug_file
           # Do not open a modal before the native workspace is visible.
           # First-run setup is still available in the main window.
@@ -38,17 +36,20 @@ module WorkspaceNative
       File.join(File.dirname(@pref_file||File.join(Dir.home,'.orbis','layout.json')),'appearance.json')
     end
     def orbis_default_appearance
-      {'theme'=>'Grafite','accent'=>'Menta','hex'=>ACCENTS['Menta'],'font'=>'JetBrains Mono','size'=>'Normal'}
+      {'theme'=>'Grafite','accent'=>'Do tema','hex'=>ACCENTS['Menta'],'font'=>'JetBrains Mono','customFace'=>'','size'=>'Normal'}
     end
     def orbis_appearance(raw)
       a=orbis_default_appearance.merge(raw.is_a?(Hash) ? raw : {})
       a['theme']='Grafite' unless THEMES.key?(a['theme'])
-      a['accent']='Menta' unless ACCENTS.key?(a['accent'])||a['accent']=='Personalizada'
-      a['font']='JetBrains Mono' unless FONTS.key?(a['font'])
+      a['accent']='Do tema' unless ACCENTS.key?(a['accent'])||%w[Personalizada].include?(a['accent'])||a['accent']=='Do tema'
+      a['customFace']='' unless a['customFace'].is_a?(String)&&a['customFace'].length.between?(1,80)&&a['customFace'].match?(/\A[\p{L}\p{N} ._()'-]+\z/u)
+      a['font']='JetBrains Mono' unless FONTS.key?(a['font'])||(a['font']=='Fonte instalada'&&!a['customFace'].empty?)
       a['size']='Normal' unless SIZES.key?(a['size'])
       a['hex']=ACCENTS['Menta'] unless /\A#[a-f0-9]{6}\z/i.match?(a['hex'].to_s)
       a
     end
+    def orbis_accent_value(value);value['accent']=='Do tema' ? THEME_ACCENTS.fetch(value['theme'],'#83d4c0') : (value['accent']=='Personalizada' ? value['hex'] : ACCENTS.fetch(value['accent']));end
+    def orbis_face_name(value);value['font']=='Fonte instalada' ? value['customFace'] : FONTS.fetch(value['font'],'JetBrains Mono');end
     def contrast_ratio(a,b)
       lum=lambda do |x|
         vals=x.delete_prefix('#').scan(/../).map{|c|v=c.to_i(16)/255.0;v<=0.04045 ? v/12.92 : ((v+0.055)/1.055)**2.4}
@@ -56,54 +57,85 @@ module WorkspaceNative
       end
       l1,l2=[lum.call(a),lum.call(b)].sort; (l2+0.05)/(l1+0.05)
     end
-    def accessible_accent(value,bg)
-      return value if contrast_ratio(value,bg)>=4.5
+    def accessible_accent(value,bg,minimum=4.5)
+      return value if contrast_ratio(value,bg)>=minimum
       target=contrast_ratio('#ffffff',bg)>contrast_ratio('#000000',bg) ? '#ffffff' : '#000000'
       a=value.delete_prefix('#').scan(/../).map{|x|x.to_i(16)};b=target.delete_prefix('#').scan(/../).map{|x|x.to_i(16)}
       (1..100).each do |step|
         color='#'+a.zip(b).map{|x,y|format('%02x',(x+(y-x)*step/100.0).round)}.join
-        return color if contrast_ratio(color,bg)>=4.5
+        return color if contrast_ratio(color,bg)>=minimum
       end
       target
+    end
+    def orbis_tone(key)
+      theme=@orbis_appearance&.fetch('theme','Grafite')||'Grafite'
+      Wx::Colour.new(ORBIS_TONES.fetch(theme,ORBIS_TONES['Grafite']).fetch(key,key))
+    end
+    def mix_orbis_color(base,accent,amount)
+      Wx::Colour.new(*[base.red,base.green,base.blue].zip([accent.red,accent.green,accent.blue]).map{|a,b|(a*(1-amount)+b*amount).round})
     end
     def load_orbis_appearance
       a=JSON.parse(File.read(orbis_pref_path)) rescue {}
       apply_orbis_appearance(orbis_appearance(a),false)
     end
     def apply_orbis_appearance(value,persist=true)
+      old_size=@orbis_font_size||10
       @orbis_appearance=orbis_appearance(value);palette=THEMES.fetch(@orbis_appearance['theme'])
       @bg,@surface,@sidebar_bg,@line,@fg=palette.map{|x|Wx::Colour.new(x)}
-      raw=@orbis_appearance['accent']=='Personalizada' ? @orbis_appearance['hex'] : ACCENTS.fetch(@orbis_appearance['accent'])
-      @accent=Wx::Colour.new(accessible_accent(raw,palette[0]))
-      @font_face=FONTS.fetch(@orbis_appearance['font']);@orbis_font_size=SIZES.fetch(@orbis_appearance['size'])
-      family=@orbis_appearance['font'].include?('Mono')||@orbis_appearance['font'].include?('Monoespaçada') ? Wx::FONTFAMILY_MODERN : Wx::FONTFAMILY_DEFAULT
+      raw=orbis_accent_value(@orbis_appearance)
+      @accent_base=Wx::Colour.new(accessible_accent(raw,palette[0],3));@accent=Wx::Colour.new(accessible_accent(raw,palette[0]))
+      light=contrast_ratio('#000000',palette[0])>contrast_ratio('#ffffff',palette[0])
+      @accent_surface=mix_orbis_color(@bg,@accent_base,light ? 0.16 : 0.22);@accent_panel=mix_orbis_color(@bg,@accent_base,light ? 0.08 : 0.12)
+      surface_hex=format('#%02x%02x%02x',@accent_surface.red,@accent_surface.green,@accent_surface.blue);@accent_fg=Wx::Colour.new(accessible_accent(raw,surface_hex));base_hex=format('#%02x%02x%02x',@accent_base.red,@accent_base.green,@accent_base.blue);@accent_ink=Wx::Colour.new(contrast_ratio('#000000',base_hex)>=contrast_ratio('#ffffff',base_hex) ? '#000000' : '#ffffff')
+      @font_face=orbis_face_name(@orbis_appearance);@orbis_font_size=SIZES.fetch(@orbis_appearance['size'])
+      family=@font_face.downcase.include?('mono')||@font_face=='Consolas' ? Wx::FONTFAMILY_MODERN : Wx::FONTFAMILY_DEFAULT
       set_font(Wx::Font.new(@orbis_font_size,family,Wx::FONTSTYLE_NORMAL,Wx::FONTWEIGHT_NORMAL,false,@font_face))
       if @outer
         recolour=lambda do |node|
-          return if node.being_deleted?
+          return unless native_window_alive?(node)
           node.set_foreground_colour(@fg) if node.respond_to?(:set_foreground_colour)
           if defined?(FlatButton)&&node.is_a?(FlatButton)
-            node.instance_variable_set(:@fg,@fg);node.instance_variable_set(:@bg,@bg);node.instance_variable_set(:@line,@line);node.instance_variable_set(:@font,get_font);node.refresh
+            node.instance_variable_set(:@fg,@fg);node.instance_variable_set(:@bg,@bg);node.instance_variable_set(:@line,@line);node.instance_variable_set(:@font,get_font);node.instance_variable_set(:@primary_bg,@accent_base||@accent);node.instance_variable_set(:@primary_ink,@accent_ink||@bg);node.refresh
+          elsif defined?(FlatChoice)&&node.is_a?(FlatChoice)
+            node.instance_variable_set(:@line,@line);node.instance_variable_set(:@bg,orbis_tone('#232d34'));node.refresh
           elsif node.is_a?(Wx::StaticText)
-            old=node.get_font;points=old.get_point_size
-            node.set_font(Wx::Font.new(points>15 ? @orbis_font_size+9 : @orbis_font_size,Wx::FONTFAMILY_DEFAULT,Wx::FONTSTYLE_NORMAL,old.get_weight,false,@font_face))
+            old=node.get_font;base=node.instance_variable_get(:@base_points)||old.get_point_size-old_size+10;node.instance_variable_set(:@base_points,base)
+            points=[base+@orbis_font_size-10,6].max
+            node.set_font(Wx::Font.new(points,family,Wx::FONTSTYLE_NORMAL,old.get_weight,false,@font_face))
+            node.set_foreground_colour(orbis_tone('#b6c4c9')) if node.instance_variable_get(:@label_tone)==:muted
           end
           node.set_font(get_font) if node.respond_to?(:set_font)&&!node.is_a?(Wx::StaticText)
           if node.is_a?(Wx::Panel)
-            node.set_background_colour(node==@sidebar ? @sidebar_bg : (node==@topbar ? @surface : @bg))
+            if node==@storage_warning
+              node.set_background_colour(Wx::Colour.new('#393025'))
+            elsif node==@topbar
+              node.set_background_colour(orbis_tone('#222d34'))
+            elsif node==@sidebar||node==@nav_list
+              node.set_background_colour(@sidebar_bg)
+            elsif node.instance_variable_get(:@visual_role)==:card||node.is_a?(FlatChoice)
+              node.set_background_colour(@surface)
+            else
+              node.set_background_colour(@bg)
+            end
           elsif node.is_a?(Wx::TextCtrl)||node.is_a?(Wx::ListCtrl)||node.is_a?(Wx::Button)
             node.set_background_colour(@surface)
           end
           Array(node.get_children).each{|c|recolour.call(c)} if node.respond_to?(:get_children)
         end
-        recolour.call(@outer);@nav.values.each(&:refresh)
+        recolour.call(@outer);recolour.call(@sidebar_overlay_frame) if native_window_alive?(@sidebar_overlay_frame);@nav.values.each(&:refresh);style_topbar_labels(!!@last_narrow) if respond_to?(:style_topbar_labels);style_storage_warning
         get_status_bar.set_background_colour(@surface);get_status_bar.set_foreground_colour(@fg)
         refresh_tools unless @notes_dirty
-        refresh_branding if @brand_panel;@outer.layout;refresh
+        refresh_branding if @brand_panel;refresh_sidebar_summary;refresh_pane_chrome;@outer.layout;refresh
       end
       if persist
         FileUtils.mkdir_p(File.dirname(orbis_pref_path));tmp=orbis_pref_path+'.tmp';File.write(tmp,JSON.pretty_generate(@orbis_appearance));File.rename(tmp,orbis_pref_path)
+        snapshot=@orbis_appearance.dup
+        DockFrame.instances.each do |frame|
+          next if frame.equal?(self)||!native_window_alive?(frame)||!frame.respond_to?(:orbis_pref_path)||frame.orbis_pref_path!=orbis_pref_path||!frame.instance_variable_get(:@api)&.orbis?
+          frame.call_after{frame.apply_orbis_appearance(snapshot,false) if native_window_alive?(frame)}
+        end
       end
+      write_debug if @debug_file
     end
     def colored_label(parent,text,large:false)
       return super unless @api&.orbis?&&@orbis_font_size
@@ -113,46 +145,71 @@ module WorkspaceNative
     def appearance_dialog
       return unless allowed_to_change?
       before=orbis_appearance(@orbis_appearance)
-      d=Wx::Dialog.new(self,Wx::ID_ANY,'Aparência',size:[500,470],style:Wx::DEFAULT_DIALOG_STYLE|Wx::RESIZE_BORDER);d.set_background_colour(@bg)
-      s=Wx::BoxSizer.new(Wx::VERTICAL);choices={}
-      [['theme','Tema',THEMES.keys],['accent','Cor de destaque',ACCENTS.keys+['Personalizada']],['font','Fonte',FONTS.keys],['size','Tamanho do texto',SIZES.keys]].each do |key,label,values|
-        s.add(colored_label(d,label),0,Wx::TOP|Wx::LEFT,10);c=Wx::Choice.new(d,Wx::ID_ANY,choices:values);c.set_selection(values.index(before[key])||0);choices[key]=[c,values];s.add(c,0,Wx::EXPAND|Wx::ALL,8)
+      d=Wx::Dialog.new(self,Wx::ID_ANY,'Aparência',size:[550,650],style:Wx::DEFAULT_DIALOG_STYLE|Wx::RESIZE_BORDER);d.set_background_colour(@bg)
+      outer=Wx::BoxSizer.new(Wx::VERTICAL);sc=Wx::ScrolledWindow.new(d,Wx::ID_ANY,style:Wx::VSCROLL|Wx::BORDER_NONE);sc.set_background_colour(@bg);sc.set_scroll_rate(0,14);s=Wx::BoxSizer.new(Wx::VERTICAL);choices={}
+      [['theme','Tema',THEMES.keys],['accent','Cor de destaque',['Do tema']+ACCENTS.keys+['Personalizada']],['font','Fonte',FONTS.keys+['Fonte instalada']],['size','Tamanho do texto',SIZES.keys]].each do |key,label,values|
+        s.add(colored_label(sc,label),0,Wx::TOP|Wx::LEFT,10);c=choice_control(sc,Wx::ID_ANY,choices:values);c.set_selection(values.index(before[key])||0);choices[key]=[c,values];s.add(c,0,Wx::EXPAND|Wx::ALL,8)
       end
-      hex=text(d,'Cor HEX',before['hex']);s.add(colored_label(d,'Cor personalizada (#RRGGBB)'),0,Wx::LEFT,10);s.add(hex,0,Wx::EXPAND|Wx::ALL,8)
-      preview=Wx::Panel.new(d);ps=Wx::BoxSizer.new(Wx::VERTICAL);px=Wx::StaticText.new(preview,Wx::ID_ANY,'Seu espaço, do seu jeito.');sample=Wx::StaticText.new(preview,Wx::ID_ANY,'● Sincronizado    + Nova tarefa')
+      hex=text(sc,'Cor HEX',before['hex']);s.add(colored_label(sc,'Cor personalizada (#RRGGBB)'),0,Wx::LEFT,10);s.add(hex,0,Wx::EXPAND|Wx::ALL,8)
+      preview=Wx::Panel.new(sc);ps=Wx::BoxSizer.new(Wx::VERTICAL);px=Wx::StaticText.new(preview,Wx::ID_ANY,'Seu espaço, do seu jeito.');sample=Wx::StaticText.new(preview,Wx::ID_ANY,'● Sincronizado    + Nova tarefa')
       ps.add(px,0,Wx::ALL,8);ps.add(sample,0,Wx::ALL,8);preview.set_sizer(ps);s.add(preview,0,Wx::EXPAND|Wx::ALL,10)
-      current=-> {orbis_appearance(choices.transform_values{|c,arr|arr[c.get_selection]}.merge('hex'=>hex.get_value))}
-      paint=-> {a=current.call;colors=THEMES[a['theme']];preview.set_background_colour(Wx::Colour.new(colors[0]));px.set_foreground_colour(Wx::Colour.new(colors[4]));sample.set_foreground_colour(Wx::Colour.new(accessible_accent(a['accent']=='Personalizada' ? a['hex'] : ACCENTS[a['accent']],colors[0])));px.set_font(Wx::Font.new(SIZES[a['size']]+4,Wx::FONTFAMILY_DEFAULT,Wx::FONTSTYLE_NORMAL,Wx::FONTWEIGHT_BOLD,false,FONTS[a['font']]));preview.refresh}
+      custom_face=before['customFace'].to_s
+      current=-> {orbis_appearance(choices.transform_values{|c,arr|arr[c.get_selection]}.merge('hex'=>hex.get_value,'customFace'=>custom_face))}
+      paint=-> {a=current.call;colors=THEMES[a['theme']];preview.set_background_colour(Wx::Colour.new(colors[0]));px.set_foreground_colour(Wx::Colour.new(colors[4]));sample.set_foreground_colour(Wx::Colour.new(accessible_accent(orbis_accent_value(a),colors[0])));px.set_font(Wx::Font.new(SIZES[a['size']]+4,Wx::FONTFAMILY_DEFAULT,Wx::FONTSTYLE_NORMAL,Wx::FONTWEIGHT_BOLD,false,orbis_face_name(a)));preview.refresh}
       choices.each_value{|c,_|c.evt_choice(c.get_id){paint.call}};hex.evt_text(hex.get_id){paint.call}
-      s.add(button(d,'Restaurar padrão'){default=orbis_default_appearance;choices.each{|k,(c,arr)|c.set_selection(arr.index(default[k]))};hex.set_value(default['hex']);paint.call},0,Wx::ALL,8)
-      s.add(d.create_button_sizer(Wx::OK|Wx::CANCEL),0,Wx::EXPAND|Wx::ALL,10);d.set_sizer(s);paint.call
+      s.add(button(sc,'Escolher fonte instalada…'){
+        data=Wx::FontData.new;data.set_allow_symbols(false);data.set_initial_font(Wx::Font.new(10,Wx::FONTFAMILY_DEFAULT,Wx::FONTSTYLE_NORMAL,Wx::FONTWEIGHT_NORMAL,false,orbis_face_name(current.call)))
+        chooser=Wx::FontDialog.new(d,data);begin;if chooser.show_modal==Wx::ID_OK;custom_face=chooser.get_font_data.get_chosen_font.get_face_name.to_s;control,values=choices['font'];control.set_selection(values.index('Fonte instalada'));paint.call;end;ensure;chooser.destroy;end
+      },0,Wx::ALL,8)
+      s.add(button(sc,'Restaurar padrão'){default=orbis_default_appearance;choices.each{|k,(c,arr)|c.set_selection(arr.index(default[k]))};custom_face='';hex.set_value(default['hex']);paint.call},0,Wx::ALL,8)
+      sc.set_sizer(s);outer.add(sc,1,Wx::EXPAND);outer.add(d.create_button_sizer(Wx::OK|Wx::CANCEL),0,Wx::EXPAND|Wx::ALL,10);d.set_sizer(outer);sc.fit_inside;paint.call
       apply_orbis_appearance(current.call,true) if d.show_modal==Wx::ID_OK
     ensure
       d&.destroy
     end
+    def style_storage_warning
+      return unless native_window_alive?(@storage_warning_label)
+      @storage_warning_label.set_foreground_colour(Wx::Colour.new('#f1cd95'))
+      points=9.0*(@orbis_font_size||10)/10.0;f=Wx::Font.new(points.round,Wx::FONTFAMILY_MODERN,Wx::FONTSTYLE_NORMAL,Wx::FONTWEIGHT_NORMAL,false,@font_face)
+      f.set_fractional_point_size(points) if f.respond_to?(:set_fractional_point_size);@storage_warning_label.set_font(f)
+    end
+    def update_storage_warning
+      return unless @storage_warning
+      storage=@state['storage']||@session['storage']||{}
+      physical=storage['physicalFreeBytes']
+      threshold=storage['warningBytes'].to_f
+      low=physical.is_a?(Numeric)&&threshold>0&&physical<threshold
+      if low
+        @storage_warning_label.set_label("Atenção: #{fmt_bytes(physical).tr('.',',')} livres no disco do computador. Revise os arquivos armazenados.")
+        @storage_warning.show
+      else;@storage_warning.hide;end
+      @main.layout
+    end
     def refresh_state(force=false)
       return super unless @api.orbis?
-      return if @space.empty?||@busy
+      return if @session_revoked||@space.empty?||@busy||@modal_depth.to_i>0
       sp=@space
-      async('Sincronizando…',-> {@api.request('state',space:sp)}) do |data|
+      async('Sincronizando…',-> {@api.request('state',space:sp)},on_error:->(e){handle_poll_error(e)}) do |data|
         next unless @space==sp
         previous=Array(@state['chatChannels']);incoming=Array(data['chatChannels'])
         lost=previous.any?{|c|c['restricted']&&!incoming.any?{|n|n['id']==c['id']}}
         if lost
           @voice&.cancel;@voice=nil;@images.dispose;@images=ImageCache.new(@api,@queue)
-          @channel='general' unless incoming.any?{|x|x['id']==@channel}
-          @chat_files=[];@chat_draft=''
+          unless incoming.any?{|x|x['id']==@channel}
+            @channel='general';@chat_files=[];@chat_draft=''
+          end
           set_status_text('Acesso a uma sala foi alterado.')
         end
-        changed=force||data['revision']!=@revision||lost
-        @state=data;@revision=data['revision'];set_status_text('● Sincronizado')
+        recovered=restore_online_access;changed=force||recovered||data['revision']!=@revision||lost
+        @state=data;@revision=data['revision'];update_storage_warning;set_status_text('● Sincronizado');refresh_sidebar_summary
         if changed
-          @orbis_report=nil
-          refresh_tools unless @notes_dirty&&!lost
+          @orbis_report=nil;@orbis_report_error=nil
+          refresh_tools(except:@notes_dirty ? ['notes'] : []) if lost||(!@canvas_drag&&!@drag&&!@voice&&@modal_depth.to_i==0)
           refresh_branding
         end
+        write_debug if @debug_file
         if changed||@orbis_members.empty?
-          async('Consultando equipe…',-> {@api.request('team_members',space:sp)}) do |r|
+          async('Consultando equipe…',-> {@api.request('team_members',space:sp)},on_error:->(e){if e.is_a?(WorkspaceApi::Error)&&e.status==401;handle_poll_error(e);else;set_status_text('● Sincronizado');end}) do |r|
             next unless sp==@space
             @orbis_members=Array(r['members'])
             @tool_refreshers&.fetch('team',nil)&.call;set_status_text('● Sincronizado')
@@ -162,10 +219,10 @@ module WorkspaceNative
     end
     def switch_space(id)
       return super unless @api.orbis?
-      return if @busy||@space==id
+      return if @space==id
       old=@space;super
       if old!=@space
-        @chat_draft='';@chat_files=[];@orbis_members=[];@orbis_report=nil
+        @chat_draft='';@chat_files=[];@orbis_members=[];@orbis_report=nil;@orbis_report_error=nil
         refresh_branding
       end
     end
@@ -249,12 +306,46 @@ module WorkspaceNative
         r=@api.request('space_token',body:f.merge('spaceId'=>sp));parts=code.split('|');parts[-1]=r.fetch('token');parts.join('|')
       }){|code|token_dialog('Convite individual',code,'Envie somente a esta pessoa. O convite dá acesso apenas ao espaço escolhido; use na mesma rede privada.');refresh_state(true)}
     end
+    def native_avatar(parent,person,size=42)
+      avatar=Wx::Panel.new(parent);avatar.set_min_size([size,size]);avatar.set_background_colour(@surface)
+      avatar.evt_paint do
+        avatar.paint do |dc|
+          dc.set_background(Wx::Brush.new(parent.get_background_colour));dc.clear;dc.set_pen(Wx::Pen.new(@accent));dc.set_brush(Wx::Brush.new(@surface));dc.draw_circle(size/2,size/2,size/2-2)
+          name=person['name'].to_s;v=person['avatar']=='initials'||person['avatar'].to_s.empty? ? name.split.first(2).map{|w|w[0]}.join.upcase : AVATARS.fetch(person['avatar'],'?');v='?' if v.empty?
+          dc.set_font(get_font);dc.set_text_foreground(@accent);w,h=dc.get_text_extent(v);dc.draw_text(v,(size-w)/2,(size-h)/2)
+        end
+      end
+      avatar
+    end
+    def role_name(value)
+      {'owner'=>'Proprietário','write'=>'Leitura e edição','read'=>'Somente leitura','unassigned'=>'Sem responsável'}.fetch(value.to_s,value.to_s)
+    end
     def team(p,s)
       return super unless @api.orbis?
-      branding=@state['branding']||{};s.add(colored_label(p,branding['name'],large:true),0,Wx::ALL,5) unless branding['name'].to_s.empty?
-      toolbar(p,s,[['+ Equipe',@is_owner,-> {new_space}],['Convidar',@is_owner&&@api.owner_host,-> {invite_member}],['Perfil',true,-> {profile}],['Identidade',@is_owner,-> {brand_dialog}]])
-      commands=@is_owner ? {'Revogar acesso'=>->(m){next if m['role']=='owner'||!m['active'];if confirm("Revogar #{m['name']}? O histórico de atribuições será mantido.");async('Revogando…',-> {@api.request('space_token_revoke',body:{'id'=>m['id']})}){refresh_state(true)};end}} : {}
-      list(p,s,'members',[['Membro',170,->(m){(AVATARS[m['avatar']]||'')+' '+m['name'].to_s}],['Cargo',120,->(m){m['position']}],['Empresa',120,->(m){m['company']}],['Permissão',100,->(m){m['role']}],['Estado',85,->(m){m['active'] ? 'Ativo' : 'Revogado'}]],@orbis_members,commands)
+      actions=[['Meu perfil',true,-> {profile}]]
+      actions<<['Identidade da empresa',true,-> {brand_dialog}] if @is_owner&&@write
+      if @api.owner_host
+        actions+= [['+ Criar equipe',@is_owner,-> {new_space('team')},{primary:false}],['+ Convidar',@is_owner,-> {invite_member}],['Participar de uma equipe',true,-> {join_team},{primary:false}]]
+        if @orbis_local_config&&@orbis_local_config['teamSaved'];actions+= [['Reabrir equipe salva',true,-> {rejoin_saved_team},{primary:false}],['Desconectar equipe salva',true,-> {disconnect_saved_team},{primary:false}]];end
+      else;actions<<['Voltar ao meu workspace',true,-> {return_local_workspace},{primary:false}];end
+      toolbar(p,s,actions);sc,v=scroll_rows(p,s)
+      me=@session['profile']||{};roster=@orbis_members;active=roster.count{|m|m['active']!=false}
+      summary=bordered_card(sc);hs=Wx::BoxSizer.new(Wx::HORIZONTAL);summary.set_sizer(hs);hs.add(native_avatar(summary,me),0,Wx::ALIGN_CENTER_VERTICAL|Wx::ALL,16);hs.add(small_label(summary,me['name'].to_s),0,Wx::ALIGN_CENTER_VERTICAL|Wx::RIGHT,8)
+      labels=Wx::BoxSizer.new(Wx::VERTICAL);labels.add(colored_label(summary,active_space_name),0,Wx::BOTTOM,5);labels.add(small_label(summary,"#{active} membro(s) ativo(s) · #{role_name(@session['role'])}"),0);hs.add(labels,1,Wx::ALIGN_CENTER_VERTICAL|Wx::ALL,7);hs.add(task_tag(summary,@api.owner_host ? 'Rede local' : 'Equipe conectada'),0,Wx::ALIGN_CENTER_VERTICAL|Wx::ALL,15)
+      v.add(summary,0,Wx::EXPAND|Wx::BOTTOM,12)
+      section_heading(sc,v,'Membros','Atualizar'){refresh_state(true)}
+      if roster.empty?;v.add(small_label(sc,'Nenhum membro carregado. A lista será atualizada com a conexão.'),0,Wx::ALL,12);end
+      roster.each do |m|
+        card=bordered_card(sc);row=Wx::BoxSizer.new(Wx::HORIZONTAL);card.set_sizer(row);row.add(native_avatar(card,m),0,Wx::ALIGN_CENTER_VERTICAL|Wx::ALL,16)
+        stack=Wx::BoxSizer.new(Wx::VERTICAL);name=m['name'].to_s+(m['id']==me['id'] ? ' (você)' : '');stack.add(colored_label(card,name),0,Wx::BOTTOM,6)
+        count=rows('tasks').count{|t|t['assigneeId']==m['id']&&t['status']!='done'};meta=[m['position'],m['company'],role_name(m['role']),m['active']==false ? 'Acesso revogado' : (m['configured']==false ? 'Convite aguardando perfil' : 'Ativo'),"#{count} tarefa(s) aberta(s)"].compact.reject(&:empty?).join(' · ')
+        label=small_label(card,meta);label.wrap([tool_width('team')-220,150].max);stack.add(label,0,Wx::EXPAND);row.add(stack,1,Wx::ALIGN_CENTER_VERTICAL|Wx::ALL,6)
+        if @is_owner&&m['active']!=false&&m['role']!='owner'
+          row.add(button(card,'Revogar acesso'){if confirm("Revogar #{m['name']}? O histórico de atribuições será mantido.");async('Revogando…',-> {@api.request('space_token_revoke',body:{'id'=>m['id']})}){refresh_state(true)};end},0,Wx::ALIGN_CENTER_VERTICAL|Wx::ALL,12)
+        end
+        v.add(card,0,Wx::EXPAND|Wx::BOTTOM,12)
+      end
+      connection=bordered_card(sc);cs=Wx::BoxSizer.new(Wx::VERTICAL);connection.set_sizer(cs);cs.add(colored_label(connection,'Conexão da equipe'),0,Wx::ALL,14);l=small_label(connection,'O computador anfitrião armazena e sincroniza os dados. A equipe não precisa de conta externa, mas todos precisam ter acesso à rede privada do anfitrião. Códigos individuais podem ser revogados.');l.wrap([tool_width('team')-100,150].max);cs.add(l,0,Wx::EXPAND|Wx::ALL,14);v.add(connection,0,Wx::EXPAND);sc.fit_inside
     end
     def mutate(entity,item,operation='upsert',&finished)
       if @api.orbis?&&entity=='task'&&operation=='upsert'&&item['status']
@@ -266,120 +357,153 @@ module WorkspaceNative
       end
       super(entity,item,operation,&finished)
     end
-    def task_row(parent,v,r,compact:false)
-      row=super
-      if @api.orbis?&&row.respond_to?(:get_sizer)
-        who=Wx::BoxSizer.new(Wx::VERTICAL)
-        creator=r['createdByName'].to_s;assignee=r['assigneeName'].to_s
-        a=small_label(row,creator.empty? ? 'Criador não registrado' : "Criado por #{creator}",points:8);a.wrap(145)
-        b=small_label(row,assignee.empty? ? 'Sem responsável' : "Responsável: #{assignee}",points:8);b.wrap(145)
-        who.add(a,0,Wx::ALL,2);who.add(b,0,Wx::ALL,2);row.get_sizer.insert(2,who,0,Wx::ALIGN_CENTER_VERTICAL|Wx::ALL,5);row.layout
-      end
-      row
-    end
     def edit_task(t=nil)
       return super unless @api.orbis?
       return unless @write
       t||={'id'=>uid,'title'=>'','description'=>'','priority'=>'normal','status'=>'todo','recurrence'=>'none','dueDate'=>'','startDate'=>'','dueTime'=>'','startTime'=>'','project'=>'','noteId'=>'','parentId'=>''}
       cols=Array(@state['kanbanColumns']);cols=WorkspaceFrame::TASK_STATUS.map{|id,title|{'id'=>id,'title'=>title,'kind'=>id}} if cols.empty?
-      colnames=cols.map{|c|"#{c['title']} · #{c['id'][0,6]}"};ci=cols.index{|c|c['id']==t['kanbanColumnId']}||cols.index{|c|c['id']==t['status']}||cols.index{|c|c['kind']==t['status']}||0
+      colnames=distinct_choice_labels(cols){|c|"#{c['title']} · #{WorkspaceFrame::TASK_STATUS[c['kind']]||c['kind']}"};ci=cols.index{|c|c['id']==t['kanbanColumnId']}||cols.index{|c|c['id']==t['status']}||cols.index{|c|c['kind']==t['status']}||0
       people=@orbis_members.select{|m|m['active']&&%w[owner write].include?(m['role'])};old=@orbis_members.find{|m|m['id']==t['assigneeId']}
-      people<<old if old&&!people.include?(old);labels=['Sem responsável']+people.map{|m|"#{m['name']} · #{m['id'][0,6]}"}
+      if !t['assigneeId'].to_s.empty?&&!people.any?{|m|m['id']==t['assigneeId']}
+        previous=old||{'id'=>t['assigneeId'],'name'=>t['assigneeName'],'avatar'=>t['assigneeAvatar']}
+        name=previous['name'].to_s.empty? ? 'Membro' : previous['name'].to_s
+        people<<previous.merge('name'=>name+' (inativo)')
+      end
+      labels=['Sem responsável']+distinct_choice_labels(people,reserved:['Sem responsável']){|m|m['name']}
       assignee=people.index{|m|m['id']==t['assigneeId']}
-      notes=rows('notes');notenames=['Sem nota']+notes.map{|n|"#{n['title']} · #{n['id'][0,6]}"};ni=notes.index{|n|n['id']==t['noteId']}
-      fields=[['title','Título',t['title'],''],['description','Descrição',t['description'],:multi],['priority','Prioridade',t['priority'],WorkspaceFrame::PRIORITIES.keys],['column','Coluna do Kanban',colnames[ci],colnames],['assignee','Responsável',assignee ? labels[assignee+1] : labels[0],labels],['startDate','Início (AAAA-MM-DD)',t['startDate'],''],['startTime','Hora início (HH:MM)',t['startTime'],''],['dueDate','Prazo (AAAA-MM-DD)',t['dueDate'],''],['dueTime','Hora prazo (HH:MM)',t['dueTime'],''],['recurrence','Repetição',t['recurrence']||'none',WorkspaceFrame::RECURRENCES],['project','Projeto',t['project'],''],['note','Nota vinculada',ni ? notenames[ni+1] : notenames[0],notenames]]
-      f=form('Tarefa',fields);return unless f
+      notes=rows('notes');notenames=['Sem nota']+distinct_choice_labels(notes,reserved:['Sem nota']){|n|n['title']};ni=notes.index{|n|n['id']==t['noteId']}
+      parent_rows=rows('tasks').reject{|r|r['id']==t['id']||r['parentId']==t['id']};parents={'Sem tarefa-pai'=>''}.merge(distinct_choice_labels(parent_rows,reserved:['Sem tarefa-pai']){|r|r['title']}.zip(parent_rows.map{|r|r['id']}).to_h)
+      fields=[['title','Título',t['title'],''],['description','Descrição',t['description'],:multi],['priority','Prioridade',WorkspaceFrame::PRIORITIES[t['priority']]||'Normal',WorkspaceFrame::PRIORITIES.values],['column','Coluna do Kanban',colnames[ci],colnames],['assignee','Responsável',assignee ? labels[assignee+1] : labels[0],labels],['startDate','Início',t['startDate'],:date],['startTime','Hora de início',t['startTime'],:time],['dueDate','Prazo',t['dueDate'],:date],['dueTime','Hora do prazo',t['dueTime'],:time],['recurrence','Repetição',t['recurrence']||'none',WorkspaceFrame::RECURRENCES],['project','Projeto',t['project'],''],['note','Nota vinculada',ni ? notenames[ni+1] : notenames[0],notenames],['parentId','Tarefa pai',parents.key(t['parentId'])||'Sem tarefa-pai',parents.keys]]
+      existing=!!item('tasks',t['id']);f=form(existing ? 'Editar tarefa' : 'Nova tarefa',fields,task_people:existing ? t : nil,delete_action:existing ? -> {mutate('task',{'id'=>t['id']},'delete')} : nil,subtask_action:existing ? -> {edit_task({'id'=>uid,'title'=>'','description'=>'','status'=>'todo','priority'=>'normal','recurrence'=>'none','project'=>t['project'].to_s,'parentId'=>t['id']})} : nil);return unless f
+      f['priority']=WorkspaceFrame::PRIORITIES.key(f['priority']);f['parentId']=parents[f['parentId']]
       col=cols[colnames.index(f.delete('column'))];i=labels.index(f.delete('assignee'));n=notenames.index(f.delete('note'))
       f['kanbanColumnId']=col['id'];f['status']=col['kind'];f['assigneeId']=i==0 ? '' : people[i-1]['id'];f['noteId']=n==0 ? '' : notes[n-1]['id']
-      updated=t.merge(f);f['status']=='done'&&t['status']!='done' ? action('task_complete',{'id'=>t['id'],'item'=>updated}) : mutate('task',updated)
+      updated=t.merge(f);updated['order']=next_task_order if updated['order'].nil?;f['status']=='done'&&t['status']!='done' ? action('task_complete',{'id'=>t['id'],'item'=>updated}) : mutate('task',updated)
     end
-    def chat(p,s)
+    def edit_columns(cols)
       return super unless @api.orbis?
-      channels=Array(@state['chatChannels']);channels=[{'id'=>'general','title'=>'Geral','restricted'=>false}] if channels.empty?
-      @channel='general' unless channels.any?{|c|c['id']==@channel}
-      current=channels.find{|c|c['id']==@channel};return unless current
-      @chat_files||=[];@chat_draft||=''
-      sp=@space;room=@channel
-      names=channels.map{|c|(c['restricted'] ? '↳ Privada · ' : '# ')+c['title']}
-      selector=Wx::Choice.new(p,Wx::ID_ANY,choices:names);selector.set_selection(channels.index(current))
-      selector.evt_choice(selector.get_id) do |_|
-        target=channels[selector.get_selection]
-        if !target||@busy||@voice
-          selector.set_selection(channels.index(current));set_status_text('Conclua o envio ou gravação antes de trocar de sala.');next
-        end
-        if !@chat_draft.to_s.empty?||!@chat_files.empty?
-          unless confirm('Descartar o rascunho e a seleção de anexos desta sala? Os arquivos originais já enviados permanecem salvos.');selector.set_selection(channels.index(current));next;end
-        end
-        @channel=target['id'];@chat_draft='';@chat_files=[];@tool_refreshers['chat'].call
+      return unless @is_owner && @write && !@offline
+      original=Marshal.load(Marshal.dump(cols));draft=Marshal.load(Marshal.dump(cols));moves={}
+      kinds=WorkspaceFrame::TASK_STATUS
+      # Match the server's taskCurrentColumn, including soft-deleted cards.
+      card_ids=Array(@state['tasks']).map do |t|
+        kind=t['status']||'todo'
+        (original.find{|c|c['id']==t['kanbanColumnId']&&c['kind']==kind}||original.find{|c|c['id']==kind&&c['kind']==kind}||original.find{|c|c['kind']==kind})&.fetch('id')
       end
-      s.add(selector,0,Wx::EXPAND|Wx::ALL,7);s.add(colored_label(p,current['restricted'] ? 'Sala privada · acesso por convite' : 'Geral · todos os membros do espaço'),0,Wx::ALL,5)
-      messages=rows('messages').select{|m|(m['channelId']||'general')==room}.sort_by{|m|m['createdAt'].to_s}
-      sc=Wx::ScrolledWindow.new(p);sc.set_background_colour(@bg);sc.set_scroll_rate(0,14);ms=Wx::BoxSizer.new(Wx::VERTICAL);sc.set_sizer(ms)
-      messages.each do |m|
-        card=Wx::Panel.new(sc);card.set_background_colour(@surface);cs=Wx::BoxSizer.new(Wx::VERTICAL);card.set_sizer(cs)
-        own=m['authorId']==@session.dig('profile','id');author=@orbis_members.find{|x|x['id']==m['authorId']}
-        avatar=AVATARS[m['authorAvatar']||author&.fetch('avatar','initials')]||''
-        who=colored_label(card,"#{avatar} #{own ? 'Você · ' : ''}#{m['authorName']||author&.fetch('name','Membro')||'Autor não registrado'}   #{m['createdAt'].to_s[0,16]}")
-        cs.add(who,0,Wx::ALL,7)
-        detail=[author&&author['position'],author&&author['company']].compact.reject(&:empty?).join(' · ');cs.add(colored_label(card,detail),0,Wx::LEFT|Wx::RIGHT,7) unless detail.empty?
-        body=colored_label(card,m['text'].to_s);body.wrap([[p.get_client_size.width*0.72,560].min.to_i,140].max);cs.add(body,0,Wx::ALL,7)
-        Array(m['fileIds']).each do |id|
-          f=item('files',id);next unless f&&(f['channelId']||'general')==room
-          if f['mime'].to_s.start_with?('image/')
-            img=@images.lookup(sp,f){@tool_refreshers['chat'].call if sp==@space&&room==@channel&&!card.being_deleted?&&item('files',id)}
-            if img
-              w=[img.get_width,225].min;h=(img.get_height.to_f/img.get_width*w).round.clamp(1,200)
-              bitmap=Wx::StaticBitmap.new(card,Wx::ID_ANY,Wx::Bitmap.new(img.scale(w,h)));bitmap.evt_left_dclick{|_|save_file(f)};cs.add(bitmap,0,Wx::ALL,7)
-            end
-          end
-          cs.add(button(card,"↓ #{f['filename']}"){save_file(f)},0,Wx::ALL,5)
-          cs.add(button(card,'▶ Ouvir áudio'){play_attachment(f)},0,Wx::ALL,5) if f['mime'].to_s.start_with?('audio/')&&NativeVoice.windows?
+      @modal_depth=@modal_depth.to_i+1
+      d=Wx::Dialog.new(self,Wx::ID_ANY,'Configurar colunas',size:[660,810],style:Wx::DEFAULT_DIALOG_STYLE|Wx::RESIZE_BORDER)
+      d.set_min_size([460,450]);d.set_background_colour(@bg);outer=Wx::BoxSizer.new(Wx::VERTICAL)
+      outer.add(small_label(d,'ORBIS / KANBAN',@accent,points:8),0,Wx::LEFT|Wx::TOP,20)
+      outer.add(tracked_label(d,'Configurar colunas',26,tracking:-0.035,height:42),0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT,20)
+      sc=Wx::ScrolledWindow.new(d,Wx::ID_ANY,style:Wx::VSCROLL|Wx::BORDER_NONE);sc.set_background_colour(@bg);sc.set_scroll_rate(0,12);ss=Wx::BoxSizer.new(Wx::VERTICAL);sc.set_sizer(ss)
+      notice=small_label(sc,'Personalize os nomes e a ordem do quadro. A categoria define o ciclo da tarefa (a fazer, em andamento, concluído). Remover uma coluna move seus cartões, sem concluir tarefas por acidente.')
+      notice.wrap(570);ss.add(notice,0,Wx::EXPAND|Wx::ALL,12)
+      list=Wx::BoxSizer.new(Wx::VERTICAL);ss.add(list,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT,10)
+      new_card=bordered_card(sc);ns=Wx::BoxSizer.new(Wx::VERTICAL);new_card.set_sizer(ns)
+      ns.add(colored_label(new_card,'Nova coluna',large:true),0,Wx::ALL,10)
+      ns.add(small_label(new_card,'Nome da nova coluna',@fg),0,Wx::LEFT|Wx::RIGHT,10)
+      new_title=text(new_card,'Nome da nova coluna');new_title.set_max_length(160);new_title.set_hint('Ex.: Backlog, Sprint ou Revisão')
+      ns.add(new_title,0,Wx::EXPAND|Wx::ALL,10)
+      ns.add(small_label(new_card,'Categoria',@fg),0,Wx::LEFT|Wx::RIGHT,10)
+      new_kind=choice_control(new_card,Wx::ID_ANY,choices:kinds.values);ns.add(new_kind,0,Wx::EXPAND|Wx::ALL,10)
+      error=small_label(d,'',@fg);error.hide
+      show_error=->(msg){error.set_label(msg);error.wrap([d.get_client_size.width-36,200].max);error.show;d.layout;write_debug if @debug_file}
+      redraw=nil;dest_controls={};row_debug={}
+      update_dest_names=-> {
+        dest_controls.each_value do |control,same|
+          selected=control.get_selection;control.clear
+          distinct_choice_labels(same){|c|c['title']}.each{|label|control.append(label)}
+          control.set_selection(selected.clamp(0,same.size-1))
         end
-        if @write&&(own||@is_owner)
-          card.evt_right_down do |_|
-            commands={}
-            if own;commands['Editar mensagem']=-> {f=form('Editar mensagem',[['text','Mensagem',m['text'],:multi]]);mutate('message',m.merge(f)) if f};end
-            commands['Excluir mensagem']=-> {mutate('message',{'id'=>m['id']},'delete') if confirm('Mover mensagem à lixeira? Os arquivos permanecem salvos.')}
-            show_context(card,commands)
+      }
+      redraw=-> {
+        next unless native_window_alive?(sc)
+        origin=sc.get_view_start;list.clear(true);dest_controls.clear;row_debug.clear
+        draft.each_with_index do |c,index|
+          card=bordered_card(sc);cs=Wx::BoxSizer.new(Wx::VERTICAL);card.set_sizer(cs)
+          cs.add(small_label(card,'Nome da coluna',@fg),0,Wx::TOP|Wx::LEFT,10)
+          name=text(card,'Nome da coluna',c['title']);name.set_max_length(160);cs.add(name,0,Wx::EXPAND|Wx::ALL,10)
+          name.evt_text(name.get_id){c['title']=name.get_value;update_dest_names.call}
+          meta=Wx::BoxSizer.new(Wx::HORIZONTAL);meta.add(task_tag(card,kinds[c['kind']]),0,Wx::ALIGN_CENTER_VERTICAL|Wx::RIGHT,10)
+          count=card_ids.count{|id|(moves[id]||id)==c['id']}
+          meta.add(small_label(card,"#{count} cartão(ões)"),0,Wx::ALIGN_CENTER_VERTICAL);meta.add_stretch_spacer
+          up=button(card,'↑',enabled:index>0){draft[index-1],draft[index]=draft[index],draft[index-1];call_after{redraw.call}}
+          down=button(card,'↓',enabled:index<draft.size-1){draft[index],draft[index+1]=draft[index+1],draft[index];call_after{redraw.call}}
+          meta.add(up,0,Wx::RIGHT,6);meta.add(down,0);cs.add(meta,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::BOTTOM,10)
+          same=draft.reject{|x|x['id']==c['id']||x['kind']!=c['kind']}
+          dest=nil
+          if same.empty?
+            cs.add(small_label(card,'Mantenha ao menos uma coluna nesta categoria.'),0,Wx::LEFT|Wx::RIGHT|Wx::BOTTOM,10)
+          else
+            cs.add(small_label(card,'Mover cartões para, ao remover',@fg),0,Wx::LEFT|Wx::RIGHT,10)
+            dest=choice_control(card,Wx::ID_ANY,choices:distinct_choice_labels(same){|x|x['title']});dest.set_min_size([100,38]);cs.add(dest,0,Wx::EXPAND|Wx::ALL,10)
+            dest_controls[c['id']]=[dest,same]
           end
+          remove=button(card,'Remover',enabled:!same.empty?) do
+            next if same.empty?||@offline||@session_revoked
+            replacement=same[dest.get_selection];next unless replacement&&draft.include?(replacement)
+            next if count>0&&!confirm("Mover #{count} cartão(ões) de #{c['title']} para #{replacement['title']} e remover a coluna?")
+            next if @session_revoked||!native_window_alive?(d)
+            moves.transform_values!{|id|id==c['id'] ? replacement['id'] : id}
+            moves[c['id']]=replacement['id'] if original.any?{|x|x['id']==c['id']}
+            draft.delete(c);call_after{redraw.call}
+          end
+          cs.add(remove,0,Wx::ALL,10);list.add(card,0,Wx::EXPAND|Wx::BOTTOM,10)
+          row_debug[c['id']]={name:name,up:up,down:down,remove:remove,dest:dest,count:count,kind:c['kind']}
         end
-        row=Wx::BoxSizer.new(Wx::HORIZONTAL)
-        own ? row.add_stretch_spacer : nil;row.add(card,0,Wx::ALL,5);row.add_stretch_spacer unless own
-        ms.add(row,0,Wx::EXPAND)
+        sc.layout;sc.fit_inside;sc.scroll(0,origin.respond_to?(:y) ? origin.y : origin[1]);d.layout
+        call_after{write_debug} if @debug_file
+      }
+      add=button(new_card,'Adicionar coluna') do
+        title=new_title.get_value.strip
+        if title.empty?;show_error.call('Informe o nome da nova coluna.')
+        elsif draft.length>=60;show_error.call('Limite de 60 colunas.')
+        else
+          draft<<{'id'=>uid,'title'=>title,'kind'=>kinds.keys[new_kind.get_selection]};new_title.set_value('');error.hide;call_after{redraw.call}
+        end
       end
-      ms.add(colored_label(sc,'Nenhuma mensagem nesta sala.'),0,Wx::ALL,8) if messages.empty?
-      sc.fit_inside;s.add(sc,1,Wx::EXPAND|Wx::ALL,5);sc.scroll(0,sc.get_virtual_size.height/14) rescue nil
-      input=text(p,'',@chat_draft,multi:true);input.set_editable(@write);s.add(input,0,Wx::EXPAND|Wx::ALL,4)
-      input.evt_text(input.get_id){@chat_draft=input.get_value if sp==@space&&room==@channel}
-      add=->(paths){next unless sp==@space&&room==@channel&&@write;upload_files(paths,channel:room){|fs|if sp==@space&&room==@channel;@chat_files+=fs.select{|f|(f['channelId']||'general')==room}.map{|f|f['id']};@tool_refreshers['chat'].call;end}}
-      send=-> {next unless @write&&sp==@space&&room==@channel;content=input.get_value;ids=@chat_files.dup;next if content.strip.empty?&&ids.empty?;mutate('message',{'id'=>uid,'text'=>content,'fileIds'=>ids,'channelId'=>room}){if sp==@space&&room==@channel;@chat_files=[];@chat_draft='';end}}
-      toolbar(p,s,[['+ Anexos',@write,-> {add.call(pick_files)}],['Enviar',@write,send],['Gerenciar salas',@is_owner,-> {edit_channels(channels)}]])
-      voice=drag_handle(p,'● Segure para gravar áudio');voice.set_min_size([200,33]);s.add(voice,0,Wx::ALL,5)
-      if @write
-        voice.evt_left_down do |_|
-          guarded do
-            next if @voice||@busy||sp!=@space||room!=@channel
-            @voice=NativeVoice.new;@voice.start;@voice_origin=Wx.get_mouse_position.x;@voice_space=sp;@voice_channel=room
-            voice.capture_mouse unless voice.has_capture?;set_status_text('● Gravando… arraste para esquerda para cancelar')
+      ns.add(add,0,Wx::ALL,10);ss.add(new_card,0,Wx::EXPAND|Wx::ALL,10)
+      outer.add(sc,1,Wx::EXPAND|Wx::LEFT|Wx::RIGHT,10);outer.add(error,0,Wx::EXPAND|Wx::ALL,10)
+      actions=Wx::BoxSizer.new(Wx::HORIZONTAL);actions.add_stretch_spacer
+      pending=false;saved=false
+      cancel=button(d,'Cancelar'){d.end_modal(Wx::ID_CANCEL) unless pending}
+      save=nil
+      save=button(d,'Salvar colunas') do
+        next if pending
+        if @offline||@session_revoked;show_error.call('Reconecte antes de continuar.')
+        elsif draft.any?{|c|c['title'].strip.empty?||c['title'].length>160};show_error.call('Preencha o nome de todas as colunas.')
+        elsif kinds.keys.any?{|k|draft.none?{|c|c['kind']==k}};show_error.call('Mantenha ao menos uma coluna de cada categoria.')
+        else
+          payload={'columns'=>draft.map{|c|c.merge('title'=>c['title'].strip)},'moves'=>moves.dup,'expectedColumns'=>original}
+          pending=true;sc.enable(false);save.enable(false);cancel.enable(false);error.hide;d.layout
+          space=@space
+          async('Salvando colunas…',-> {@api.request('kanban_columns',space:space,body:payload)},on_error:->(e) {
+            if e.is_a?(WorkspaceApi::Error)&&e.status==401;handle_poll_error(e);next;end
+            next unless native_window_alive?(d)&&!@session_revoked
+            pending=false;sc.enable(true);save.enable(true);cancel.enable(true);show_error.call(e.message);set_status_text(e.message)
+          }) do |_result|
+            next unless native_window_alive?(d)&&!@session_revoked
+            pending=false;saved=true;d.end_modal(Wx::ID_OK)
           end
         end
-        voice.evt_motion do |_|
-          if @voice&&Wx.get_mouse_position.x<@voice_origin-90;@voice.cancel;@voice=nil;voice.release_mouse if voice.has_capture?;set_status_text('Gravação cancelada.');end
-        end
-        voice.evt_left_up do |_|
-          if @voice
-            rec=@voice;@voice=nil;voice.release_mouse if voice.has_capture?
-            guarded do
-              path=rec.finish;vspace=@voice_space;vroom=@voice_channel
-              if vspace!=@space||vroom!=@channel;File.delete(path) if File.exist?(path);next;end
-              async('Enviando áudio original…',-> {begin;f=@api.upload(vspace,path,channel:vroom);@api.request('mutate',space:vspace,body:{'entity'=>'message','op'=>'upsert','item'=>{'id'=>uid,'text'=>'','fileIds'=>[f['id']],'channelId'=>vroom}});ensure;File.delete(path) if File.exist?(path);end}){refresh_state(true)}
-            end
-          end
-        end
-        voice.evt_mouse_capture_lost{|_|@voice&.cancel;@voice=nil} if voice.respond_to?(:evt_mouse_capture_lost)
-        p.set_drop_target(WorkspaceFrame::FileDrop.new(add))
       end
-      s.add(colored_label(p,"Anexos selecionados: #{@chat_files.size}"),0,Wx::ALL,4)
+      actions.add(cancel,0,Wx::ALL,8);actions.add(save,0,Wx::ALL,8);outer.add(actions,0,Wx::EXPAND|Wx::ALL,10)
+      d.set_sizer(outer);d.center_on_parent
+      d.evt_char_hook{|e|if e.get_key_code==Wx::K_ESCAPE;d.end_modal(Wx::ID_CANCEL) unless pending;else;e.skip;end}
+      d.evt_close{|e|pending ? e.veto : e.skip}
+      if @debug_file
+        @debug_kanban_config={rows:row_debug,viewport:sc,newTitle:new_title,newKind:new_kind,add:add,save:save,cancel:cancel,error:error}
+        sc.evt_scrollwin{|e|e.skip;call_after{write_debug if native_window_alive?(sc)}}
+        sc.evt_mousewheel{|e|e.skip;call_after{write_debug if native_window_alive?(sc)}}
+        debug_timer=Wx::Timer.new(d);d.evt_timer(debug_timer.get_id){write_debug if native_window_alive?(sc)&&sc.is_shown_on_screen};debug_timer.start(150)
+      end
+      redraw.call
+      show_workspace_modal(d)
+    ensure
+      if d
+        debug_timer&.stop;@debug_kanban_config=nil;d.destroy;@modal_depth=[@modal_depth.to_i-1,0].max;write_debug if @debug_file
+        refresh_state(true) if saved&&!@session_revoked
+      end
     end
     def edit_channels(channels)
       return super unless @api.orbis?
@@ -419,54 +543,115 @@ module WorkspaceNative
     def manager(p,s)
       return super unless @api.orbis?
       return unless @is_owner
-      toolbar(p,s,%w[7 30 90 0].map{|days|[days=='0' ? 'Tudo' : days+' dias',true,-> {@orbis_report_days=days;@orbis_report=nil;@orbis_report_key=nil;@tool_refreshers['manager'].call}]}+[['Atualizar',true,-> {@orbis_report=nil;@orbis_report_key=nil;@tool_refreshers['manager'].call}]])
+      gutter=@layout_model.leaves.size==1 ? 30 : 15
+      bar=Wx::BoxSizer.new(Wx::HORIZONTAL);period=Wx::BoxSizer.new(Wx::VERTICAL);period.add(small_label(p,'Período',points:10),0,Wx::BOTTOM,6)
+      days=%w[7 30 90 0];choice=choice_control(p,Wx::ID_ANY,choices:['Últimos 7 dias','Últimos 30 dias','Últimos 90 dias','Todo o período']);@debug_manager_period=choice if @debug_file;choice.set_min_size([190,44]);choice.set_background_colour(orbis_tone('#1e292f'));choice.instance_variable_set(:@corner_radius,8);choice.set_selection(days.index(@orbis_report_days)||1);choice.evt_choice(choice.get_id){|_|@orbis_report_days=days[choice.get_selection];@orbis_report=nil;@orbis_report_error=nil;@orbis_report_key=nil;@tool_refreshers['manager'].call};period.add(choice,0,Wx::EXPAND);bar.add(period,0,Wx::RIGHT,8);refresh_button=button(p,'Atualizar',{radius:3}){@orbis_report=nil;@orbis_report_error=nil;@orbis_report_key=nil;@tool_refreshers['manager'].call};refresh_button.set_min_size([110,44]);bar.add(refresh_button,0,Wx::ALIGN_BOTTOM)
+      s.add(bar,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::BOTTOM,gutter)
       report=@orbis_report
+      @debug_report_ready=!!report if @debug_file
+      if @orbis_report_error
+        s.add(colored_label(p,'Relatório indisponível.'),0,Wx::ALL,gutter);s.add(small_label(p,@orbis_report_error),0,Wx::LEFT|Wx::RIGHT,gutter);return
+      end
       unless report
-        s.add(colored_label(p,'Consultando relatório gerencial…'),0,Wx::ALL,8)
+        s.add(colored_label(p,'Carregando relatório…'),0,Wx::ALL,gutter)
         key=[@space,@revision,@orbis_report_days];sp=@space;days=@orbis_report_days
-        unless @busy||@orbis_report_key==key
+        unless @orbis_report_key==key
           @orbis_report_key=key
-          async('Consultando relatório…',-> {@api.request('manager_report',space:sp,query:{'days'=>days})}) do |r|
-            @orbis_report_key=nil
-            next unless sp==@space&&days==@orbis_report_days
-            @orbis_report=r;@tool_refreshers['manager'].call
+          async('Consultando relatório…',-> {begin;{report:@api.request('manager_report',space:sp,query:{'days'=>days})};rescue StandardError=>e;{error:e.message};end}) do |result|
+            @orbis_report_key=nil if @orbis_report_key==key
+            next unless sp==@space&&days==@orbis_report_days&&key[1]==@revision
+            @orbis_report=result[:report];@orbis_report_error=result[:error];@tool_refreshers&.fetch('manager',nil)&.call;set_status_text(result[:error] ? 'Relatório indisponível.' : '● Sincronizado')
           end
         end
         return
       end
-      t=report['totals']||{}
-      sc=Wx::ScrolledWindow.new(p);sc.set_scroll_rate(0,12);sc.set_background_colour(@bg);ss=Wx::BoxSizer.new(Wx::VERTICAL);sc.set_sizer(ss)
-      cols=Wx::GridSizer.new(0,2,5,5)
-      [['Tarefas','tasks'],['Concluídas','done'],['Em aberto','open'],['Em atraso','overdue'],['Conclusão (%)','completionRate'],['Concluídas no período','completedInPeriod'],['Tempo total médio (h)','avgElapsedHours'],['Tempo em andamento (h)','avgFlowHours']].each do |title,k|
-        box=Wx::Panel.new(sc);box.set_background_colour(@surface);bs=Wx::BoxSizer.new(Wx::VERTICAL);box.set_sizer(bs);bs.add(colored_label(box,title),0,Wx::ALL,5);bs.add(colored_label(box,t[k].nil? ? '—' : t[k].to_s,large:true),0,Wx::LEFT|Wx::BOTTOM,6);cols.add(box,1,Wx::EXPAND)
+      t=report['totals']||{};sc,ss=scroll_rows(p,s)
+      if @debug_file
+        @debug_manager_scroll=sc
+        sc.evt_scrollwin{|e|e.skip;call_after{write_debug if native_window_alive?(sc)}}
+        sc.evt_mousewheel{|e|e.skip;call_after{write_debug if native_window_alive?(sc)}}
       end
-      ss.add(cols,0,Wx::EXPAND|Wx::ALL,7)
-      explanation=colored_label(sc,'Tempo transcorrido do ciclo, não horas trabalhadas. Sem timestamps: —. Atribuição e autoria da conclusão são medidas distintas.');explanation.wrap([p.get_client_size.width-20,180].max);ss.add(explanation,0,Wx::ALL,8)
-      ss.add(colored_label(sc,'Resultados por pessoa',large:true),0,Wx::ALL,5)
-      members=Array(report['members']).sort_by{|m|[-m['completedInPeriod'].to_i,m['name'].to_s]}
+      width=tool_width('manager');ncols=width>=1050 ? 6 : (width>=650 ? 3 : (width>=400 ? 2 : 1));cols=Wx::GridSizer.new(ncols,12,12)
+      [['TAREFAS','tasks'],['CONCLUÍDAS','done'],['EM ABERTO','open'],['EM ATRASO','overdue'],['TAXA DE CONCLUSÃO','completionRate'],['CONCLUÍDAS NO PERÍODO','completedInPeriod'],['TEMPO MÉDIO TOTAL','avgElapsedHours'],['TEMPO MÉDIO EM ANDAMENTO','avgFlowHours']].each do |title,k|
+        card=bordered_card(sc);card.set_min_size([155,120]);bs=Wx::BoxSizer.new(Wx::VERTICAL);card.set_sizer(bs)
+        label=small_label(card,title,points:8);label.wrap(140);bs.add(label,0,Wx::TOP|Wx::LEFT,18)
+        value=t[k].nil? ? '—' : (k=='completionRate' ? "#{t[k].to_f.round}%" : (k.start_with?('avg') ? manager_hours(t[k]) : manager_number(t[k])))
+        number=colored_label(card,value,large:true);number.set_font(Wx::Font.new(20,Wx::FONTFAMILY_MODERN,Wx::FONTSTYLE_NORMAL,Wx::FONTWEIGHT_NORMAL,false,@font_face));number.set_min_size([100,38]);bs.add(number,0,Wx::EXPAND|Wx::LEFT|Wx::TOP,18);cols.add(card,1,Wx::EXPAND)
+      end
+      ss.add(cols,0,Wx::EXPAND|Wx::BOTTOM,10)
+      explanation=small_label(sc,'Contagens gerais refletem o quadro atual; o período filtra conclusões e tempos medidos. Tempo total mede criação até conclusão; tempo em andamento mede a primeira entrada em andamento até concluir. Não representa horas trabalhadas. Sem registro de tempo, aparece —.')
+      explanation.wrap([width-80,180].max);ss.add(explanation,0,Wx::EXPAND|Wx::BOTTOM,18)
+      heading=Wx::BoxSizer.new(Wx::HORIZONTAL);heading.add(tracked_label(sc,'Resultados por pessoa',22,tracking:-0.035,height:30),1,Wx::ALIGN_CENTER_VERTICAL)
+      export=button(sc,'Exportar CSV'){export_report(report)};export.set_min_size([138,44]);heading.add(export,0,Wx::ALIGN_CENTER_VERTICAL)
+      ss.add_spacer(28);ss.add(heading,0,Wx::EXPAND|Wx::BOTTOM,16)
+      members=manager_members(report)
       members.each_with_index do |m,i|
-        panel=Wx::Panel.new(sc);panel.set_background_colour(@surface);bs=Wx::BoxSizer.new(Wx::VERTICAL);panel.set_sizer(bs)
-        bs.add(colored_label(panel,"#{i+1}. #{m['name']}"),0,Wx::ALL,5);bs.add(colored_label(panel,"#{m['assigned']} atribuídas · #{m['done']} concluídas · #{m['overdue']} atrasadas"),0,Wx::ALL,5)
-        g=Wx::Gauge.new(panel,Wx::ID_ANY,100);g.set_value(m['completionRate'].to_f.round.clamp(0,100));bs.add(g,0,Wx::EXPAND|Wx::ALL,5)
-        bs.add(colored_label(panel,"#{m['completedInPeriod']} atribuídas concluídas no período · #{m['completedBy']} concluídas pela pessoa"),0,Wx::ALL,5)
-        bs.add(colored_label(panel,"Ciclo: #{m['avgElapsedHours']||'—'} h · Fluxo: #{m['avgFlowHours']||'—'} h"),0,Wx::ALL,5);ss.add(panel,0,Wx::EXPAND|Wx::ALL,5)
-      end
-      ss.add(colored_label(sc,'Conclusões por dia',large:true),0,Wx::ALL,5)
-      daily=Array(report['daily']);maximum=[daily.map{|d|d['completed'].to_i}.max.to_i,1].max
-      plot=Wx::Panel.new(sc);plot.set_min_size([240,160]);plot.set_background_colour(@surface);plot.evt_paint do
-        plot.paint do |dc|
-          dc.set_background(Wx::Brush.new(@surface));dc.clear;dc.set_brush(Wx::Brush.new(@accent));dc.set_pen(Wx::Pen.new(@accent));w=plot.get_client_size.width;h=plot.get_client_size.height;step=w.to_f/[daily.length,1].max
-          daily.each_with_index{|d,i|bar=(d['completed'].to_i.to_f/maximum*(h-26)).round;dc.draw_rectangle((i*step).round,h-21-bar,[step.floor-2,1].max,[bar,1].max)}
+        panel=bordered_card(sc);bs=Wx::BoxSizer.new(Wx::VERTICAL);panel.set_sizer(bs)
+        heading=Wx::BoxSizer.new(Wx::HORIZONTAL);heading.add(small_label(panel,"##{i+1}",points:10),0,Wx::ALIGN_CENTER_VERTICAL|Wx::RIGHT,10);heading.add(native_avatar(panel,m,26),0,Wx::ALIGN_CENTER_VERTICAL|Wx::RIGHT,6);heading.add(small_label(panel,m['name'].to_s,points:8),0,Wx::ALIGN_CENTER_VERTICAL|Wx::RIGHT,12);heading.add(task_tag(panel,m['id']=='unassigned' ? 'Sem responsável' : role_name(m['role'])),0,Wx::ALIGN_CENTER_VERTICAL);heading.add_stretch_spacer
+        bs.add(heading,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::TOP,16);bs.add_spacer(7);separator(panel,bs);bs.add_spacer(7)
+        bs.add(small_label(panel,"#{m['assigned']} atribuídas · #{m['done']} concluídas · #{m['open']} abertas · #{m['overdue']} em atraso"),0,Wx::LEFT|Wx::BOTTOM,16)
+        meter=Wx::Panel.new(panel);meter.set_min_size([-1,6]);meter.evt_paint do
+          meter.paint do |dc|
+            w=meter.get_client_size.width;dc.set_background(Wx::Brush.new(@line));dc.clear;dc.set_brush(Wx::Brush.new(@accent));dc.set_pen(Wx::TRANSPARENT_PEN);dc.draw_rectangle(0,0,(w*m['completionRate'].to_f.clamp(0,100)/100).round,6)
+          end
         end
+        bs.add(meter,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT,16)
+        bs.add(small_label(panel,"#{m['completionRate'].to_f.round}% concluídas · #{m['completedInPeriod']} atribuídas concluídas no período · #{m['completedBy']} concluídas pela pessoa"),0,Wx::ALL,16)
+        bs.add(small_label(panel,"Tempo total #{manager_hours(m['avgElapsedHours'])} · em andamento #{manager_hours(m['avgFlowHours'])}"),0,Wx::LEFT|Wx::BOTTOM,16)
+        ss.add(panel,0,Wx::EXPAND|Wx::BOTTOM,12)
       end
-      ss.add(plot,0,Wx::EXPAND|Wx::ALL,7);sc.fit_inside;s.add(sc,1,Wx::EXPAND)
-      s.add(button(p,'Exportar CSV'){export_report(report)},0,Wx::ALL,5)
+      section_heading(sc,ss,'Conclusões ao longo do tempo')
+      daily=Array(report['daily']);@debug_manager_daily_count=daily.length if @debug_file;@debug_manager_period_days=report['periodDays'] if @debug_file;maximum=[daily.map{|d|d['completed'].to_i}.max.to_i,1].max
+      if daily.empty?
+        ss.add(small_label(sc,'Ainda sem conclusões. Os dados aparecerão conforme as tarefas forem concluídas.'),0,Wx::ALL,12)
+      else
+        plot=Wx::ScrolledWindow.new(sc,Wx::ID_ANY,style:Wx::HSCROLL|Wx::BORDER_NONE);plot.set_min_size([240,180]);plot.set_background_colour(@surface);plot.set_scroll_rate(10,0);plot.set_virtual_size([daily.length*41+28,180]);@debug_manager_chart=plot if @debug_file
+        if @debug_file
+          plot.evt_scrollwin{|e|e.skip;call_after{write_debug if native_window_alive?(plot)}}
+          plot.evt_mousewheel{|e|e.skip;call_after{write_debug if native_window_alive?(plot)}}
+        end
+        plot.evt_paint do
+          plot.paint do |dc|
+            plot.prepare_dc(dc);dc.set_background(Wx::Brush.new(@surface));dc.clear;dc.set_brush(Wx::Brush.new(@accent_base||@accent));dc.set_pen(Wx::TRANSPARENT_PEN);dc.set_text_foreground(@fg);dc.set_font(Wx::Font.new(7,Wx::FONTFAMILY_MODERN,Wx::FONTSTYLE_NORMAL,Wx::FONTWEIGHT_NORMAL,false,@font_face))
+            h=plot.get_client_size.height
+            daily.each_with_index do |day,i|
+              x=14+i*41+17;bar=[(day['completed'].to_i.to_f/maximum*115).round,1].max
+              dc.draw_rounded_rectangle(x-7,h-44-bar,15,bar,3);count=day['completed'].to_s;tw,th=dc.get_text_extent(count);dc.draw_text(count,x-tw/2,h-40)
+              text=day['date'].to_s[-5,5];tw,th=dc.get_text_extent(text);dc.set_text_foreground(orbis_tone('#a9bbc1'));dc.draw_text(text,x-tw/2,h-22);dc.set_text_foreground(@fg)
+            end
+          end
+        end
+        plot.evt_motion do |e|
+          pos=plot.calc_unscrolled_position(e.x,e.y);xp=pos.respond_to?(:x) ? pos.x : pos[0];idx=((xp-14)/41).floor;day=daily[idx] if idx>=0;plot.set_tool_tip("#{day['date']}: #{day['completed']}") if day
+        end
+        ss.add(plot,0,Wx::EXPAND|Wx::BOTTOM,16)
+      end
+      sc.fit_inside
+    end
+    def manager_number(value)
+      value.to_i.to_s.reverse.scan(/.{1,3}/).join('.').reverse
+    end
+    def manager_hours(value)
+      return '—' if value.nil?
+      n=value.to_f.round(1);text=n==n.to_i ? manager_number(n) : (manager_number(n.floor)+','+((n-n.floor)*10).round.to_s)
+      "#{text} h"
+    end
+    def manager_members(report)
+      Array(report['members']).sort_by{|m|[-m['completedInPeriod'].to_i,m['name'].to_s.unicode_normalize(:nfd).gsub(/\p{Mn}/,'').downcase]}
+    end
+    def manager_csv(report)
+      headers=['Pessoa','Atribuídas','Concluídas','Em aberto','Em atraso','Concluídas no período (atribuídas)','Concluídas pela pessoa','Tempo total (h)','Tempo em andamento (h)']
+      cols=%w[name assigned done open overdue completedInPeriod completedBy avgElapsedHours avgFlowHours]
+      safe=->(v){v=v.to_s;/\A[=+@-]/.match?(v) ? "'"+v : v}
+      body=CSV.generate(col_sep:';',row_sep:"\n",force_quotes:true){|csv|csv<<headers;manager_members(report).each{|m|csv<<cols.map{|k|safe.call(m[k])}}}
+      "\uFEFF"+body.delete_suffix("\n")
     end
     def export_report(report)
-      d=Wx::FileDialog.new(self,'Salvar relatório',default_file:'orbis-relatorio.csv',wildcard:'CSV (*.csv)|*.csv',style:Wx::FD_SAVE|Wx::FD_OVERWRITE_PROMPT);return unless d.show_modal==Wx::ID_OK
-      cols=%w[name assigned done open overdue completionRate completedInPeriod completedBy avgElapsedHours avgFlowHours]
-      safe=->(v){v=v.to_s;/\A[=+@-]/.match?(v) ? "'"+v : v}
-      CSV.open(d.get_path,'wb',col_sep:';'){|csv|csv<<cols;Array(report['members']).each{|m|csv<<cols.map{|k|safe.call(m[k])}}};set_status_text('Relatório exportado.')
+      return unless @is_owner&&!@session_revoked
+      opts={default_file:'orbis-relatorio.csv',wildcard:'CSV (*.csv)|*.csv',style:Wx::FD_SAVE|Wx::FD_OVERWRITE_PROMPT}
+      opts[:default_dir]=ENV['TEST_EXPORT_DIR'] if @debug_file&&ENV['TEST_EXPORT_DIR']&&File.directory?(ENV['TEST_EXPORT_DIR'])
+      d=Wx::FileDialog.new(self,'Salvar relatório',**opts);return unless d.show_modal==Wx::ID_OK&&!@session_revoked
+      File.binwrite(d.get_path,manager_csv(report));set_status_text('Relatório exportado.')
     ensure;d&.destroy;end
     def directory_picker(title,initial='')
       d=Wx::DirDialog.new(self,title,default_path:initial,style:Wx::DD_DEFAULT_STYLE|Wx::DD_DIR_MUST_EXIST);d.show_modal==Wx::ID_OK ? d.get_path : nil
@@ -493,10 +678,45 @@ module WorkspaceNative
       return unless confirm('Criar uma cópia ZIP sem criptografia? Ela contém registros e arquivos privados. Se a pasta estiver ligada ao Google Drive, a cópia poderá ser enviada a essa conta.')
       async('Criando backup…',-> {@api.local('/orbis/backup',body:{'folder'=>path,'confirm'=>true})}){|r|Wx.message_box("Backup criado em #{r['path']}\nSHA-256: #{r['sha256']}",'Backup',Wx::OK,self)}
     end
+    def refresh_local_team_config
+      return unless @api.owner_host
+      async('Consultando rede local…',-> {begin;data=@api.local('/orbis/local');{'teamSaved'=>!!data['teamSaved'],'teamUrl'=>data['teamUrl'].to_s};rescue StandardError;{};end}) do |result|
+        changed=@orbis_local_config!=result;@orbis_local_config=result
+        @tool_refreshers&.fetch('team',nil)&.call if changed
+      end
+    end
+    def request_team_mode(mode,message)
+      root=DockFrame.instances.find{|frame|!frame.instance_variable_get(:@detached)&&native_window_alive?(frame)&&frame.instance_variable_get(:@api).equal?(@api)}||self
+      Wx.message_box(message,'Equipes',Wx::OK,root)
+      root.instance_variable_set(:@pending_team_mode,mode)
+      root.instance_variable_set(:@pending_team_mode,nil) unless root.close
+    end
     def join_team
+      return unless @api.owner_host
       f=form('Participar de equipe existente',[['code','Código do convite','','']]);return unless f
       return unless confirm('Vincular a equipe? Seus dados locais permanecem separados. Será necessário reabrir o Orbis.')
-      async('Conectando…',-> {@api.local('/orbis/team/join',body:{'code'=>f['code'].strip})}){|_|Wx.message_box('Equipe vinculada. Abra o Orbis novamente.','Equipes',Wx::OK,self);close}
+      code=f['code'].to_s.strip;raise 'Código de convite inválido.' unless code.match?(/\Aorbis1\|https:\/\/[^|]+\|[0-9a-f]{64}\|[A-Za-z0-9_-]{32,160}\z/)
+      async('Conectando…',-> {@api.local('/orbis/team/join',body:{'code'=>code})}){|_|request_team_mode('team','Equipe vinculada. Abra o Orbis novamente.')}
+    end
+    def rejoin_saved_team
+      return unless @api.owner_host
+      async('Consultando equipe salva…',-> {
+        config=@api.local('/orbis/local');raise 'Nenhuma equipe salva neste computador.' unless config['teamSaved']
+        @api.local('/orbis/team/join',body:{'code'=>''}) if config['teamUrl'].to_s.empty?
+        true
+      }){|_|request_team_mode('team','Equipe pronta. Abra o Orbis novamente.')}
+    end
+    def disconnect_saved_team
+      return unless @api.owner_host
+      return unless confirm('Desconectar a equipe salva deste computador? Os dados permanecem com o anfitrião; será necessário novo convite para voltar.')
+      async('Desconectando equipe…',-> {@api.local('/orbis/team/leave',body:{})}) do |_|
+        WorkspaceNative::SessionPreference.set_team_mode(File.dirname(File.dirname(@pref_file)),'local');set_status_text('Conexão com a equipe removida.');refresh_local_team_config
+      end
+    end
+    def return_local_workspace
+      return if @api.owner_host
+      return unless confirm('Voltar ao seu workspace local? A equipe permanece salva neste computador.')
+      request_team_mode('local','Abra o Orbis novamente para voltar ao workspace local.')
     end
     def tour
       steps=[
@@ -545,20 +765,27 @@ module WorkspaceNative
     end
     def settings
       return super unless @api.orbis?
-      menu=Wx::Menu.new
-      entries={'Verificar atualizações'=>-> {check_desktop_update(true)},'Atualizar sessão'=>-> {refresh_state(true)},'Personalizar aparência'=>-> {appearance_dialog},'Meu perfil'=>-> {profile},'Primeiros passos'=>-> {orbis_first_access},'Rever tour'=>-> {tour},'Voltar a um painel'=>-> {@layout_model.reset;render_layout}}
+      sections=[
+        ["Orbis · Interface #{WorkspaceNative::UpdaterWorkspace::RUBY_VERSION_NAME}",'Layout modular com até quatro ferramentas por janela.',[['Voltar a um painel',-> {@layout_model.reset;render_layout}]]],
+        ['Atualizações','Verificação do canal Ruby nativo.',[['Verificar atualizações',-> {check_desktop_update(true)}]]],
+        ['Equipe e perfil','Perfil pessoal, membros, convites e tarefas atribuídas.',[['Meu perfil',-> {profile}],['Equipes',-> {navigate('team')}]]],
+        ['Aparência','Tema, cor de destaque, fonte e tamanho do texto.',[['Personalizar aparência',-> {appearance_dialog}],['Rever tour',-> {tour}]]],
+        ['Sessão',"Acesso: #{@is_owner ? 'Proprietário' : (@write ? 'Leitura e edição' : 'Somente leitura')}",[['Atualizar sessão',-> {refresh_session}]]]
+      ]
       if @is_owner
-        entries['Identidade da empresa']=-> {brand_dialog}
-        entries['Cota de armazenamento']=-> {f=form('Armazenamento',[['quota','Limite em GiB','60',''],['warning','Alerta em GiB','15','']]);if f;async('Salvando cota…',-> {@api.request('storage_config',body:{'quotaBytes'=>f['quota'].to_i*1073741824,'warningBytes'=>f['warning'].to_i*1073741824})}){};end}
+        sections<<['Permissões de espaço','Códigos separados limitados ao espaço escolhido.',[['Gerenciar acessos',-> {manage_space_access}]]]
+        sections<<['Espaços de trabalho','Só é possível remover um espaço não padrão e vazio.',[['Remover espaço vazio',-> {remove_empty_space}]]]
+        sections<<['IA local / ponte','Código exclusivo para a ponte do computador.',[['Criar código da ponte',-> {bridge_token}]]]
+        sections<<['Administração','Identidade visual e cota de armazenamento.',[['Identidade da empresa',-> {brand_dialog}],['Configurar cota',-> {configure_quota}]]]
       end
       if @api.owner_host
-        entries.merge!('Parear celular'=>-> {pair_phone},'Participar de equipe existente'=>-> {join_team},'Convidar membro'=>-> {invite_member},'Armazenamento central / NAS'=>-> {central_storage},'Backup / Google Drive'=>-> {backup_workspace},'Encerrar servidor'=>-> {if confirm('Desconectar dispositivos e encerrar o servidor?');async('Encerrando…',-> {@api.local('/orbis/native/stop',body:{})}){|_|close};end})
+        sections<<['Rede e armazenamento','Pareie dispositivos, compartilhe espaços e mantenha seus dados no local escolhido.',[['Primeiros passos',-> {orbis_first_access}],['Parear celular',-> {pair_phone}],['Participar de equipe existente',-> {join_team}],['Convidar membro',-> {invite_member}],['Armazenamento central / NAS',-> {central_storage}],['Backup / Google Drive',-> {backup_workspace}],['Encerrar servidor',-> {if confirm('Desconectar dispositivos e encerrar o servidor?');async('Encerrando…',-> {@api.local('/orbis/native/stop',body:{})}){|_|close};end}]]]
       end
-      entries.each{|label,fn|id=next_id;menu.append(id,label);evt_menu(id){guarded(&fn)}}
-      @sidebar.popup_menu(menu)
-    ensure
-      menu&.destroy
+      if @api.owner_host&&@orbis_local_config&&@orbis_local_config['teamSaved'];sections<<['Equipe vinculada','A equipe salva permanece no anfitrião.',[['Reabrir equipe salva',-> {rejoin_saved_team}],['Desconectar equipe salva',-> {disconnect_saved_team}]]];end
+      sections<<['Equipe remota','Seus dados locais permanecem separados.',[['Voltar ao meu workspace',-> {return_local_workspace}]]] unless @api.owner_host
+      settings_dialog(sections)
     end
+
   end
 end
 if defined?(WorkspaceNative::WorkspaceFrame)

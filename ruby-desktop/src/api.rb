@@ -6,12 +6,13 @@ require 'digest'
 require 'openssl'
 require 'securerandom'
 require 'fileutils'
+require_relative 'session_preference'
 class WorkspaceApi
   class Error < StandardError
     attr_reader :status
     def initialize(message,status=0);super(message);@status=status;end
   end
-  attr_reader :flavor,:token,:base,:owner_host
+  attr_reader :flavor,:token,:base,:owner_host,:startup_notice
   TOKEN=/\A[A-Za-z0-9_-]{32,160}\z/
   def initialize(base:,token:,flavor:,owner_host:false,test_mode:false)
     @base=URI(base);@token=token;@flavor=flavor;@owner_host=owner_host
@@ -70,10 +71,16 @@ class WorkspaceApi
     raise Error,'Host local incorreto' unless TOKEN.match?(secret)&&secret.bytesize==actual.bytesize&&OpenSSL.fixed_length_secure_compare(secret,actual)
     raise Error,'Encerre a edição antiga do Orbis antes de abrir esta.' unless local['nativeHost']==true&&local['version']=='1.1.2'
     team=local['teamUrl']
-    if team && team!=''
+    if team && team!=''&&WorkspaceNative::SessionPreference.team_mode(profile)!='local'
       u=URI(team);raise Error,'Endereço de equipe inválido' unless u.scheme=='http'&&u.host=='127.0.0.1'&&u.port!=39370&&u.userinfo.nil?&&u.path=='/'&&u.query.nil?&&u.fragment.nil?
-      peer=bootstrap_local(team);raise Error,'Equipe indisponível' unless peer['team']==true
-      new(base:team,token:peer.fetch('token'),flavor:'orbis')
+      begin
+        peer=bootstrap_local(team);raise Error,'Equipe indisponível' unless peer['team']==true
+        new(base:team,token:peer.fetch('token'),flavor:'orbis')
+      rescue Error,KeyError,JSON::ParserError,Net::OpenTimeout,Net::ReadTimeout,Errno::ECONNREFUSED,SocketError
+        api=new(base:'http://127.0.0.1:39370/',token:secret,flavor:'orbis',owner_host:true)
+        api.instance_variable_set(:@startup_notice,'Equipe remota indisponível. Workspace local aberto; o vínculo salvo foi preservado.')
+        api
+      end
     else
       new(base:'http://127.0.0.1:39370/',token:secret,flavor:'orbis',owner_host:true)
     end

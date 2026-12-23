@@ -224,9 +224,17 @@ def stage_ui(out,flavor,source,go):
   p=out/'assets'/old
   if p.is_file():p.unlink()
  assets_project=PROJECT if flavor=='orbis' else WORKSPACE/'mirandesk'
- shared_assets=WORKSPACE/'ruby-desktop'/'assets'
+ shared_assets=HERE/'assets' if flavor=='orbis' else WORKSPACE/'ruby-desktop'/'assets'
  for name in ('JetBrainsMono-Regular.ttf','JetBrainsMono-LICENSE.txt',flavor+'-logo.png'):
   shutil.copy2(shared_assets/name,out/'assets'/name)
+ shutil.copy2(shared_assets/(brand+'.ico'),out/'assets'/(brand+'.ico'))
+ if flavor=='orbis':
+  font_dir=shared_assets/'fonts';manifest=json.loads((font_dir/'FONT-MANIFEST.json').read_text());target=out/'assets'/'fonts';target.mkdir(exist_ok=True)
+  for name,meta in manifest.items():
+   src=font_dir/name
+   if not re.fullmatch(r'[A-Za-z0-9-]+[.](?:ttf|txt)',name) or not src.is_file() or src.is_symlink() or src.stat().st_size!=meta['bytes'] or sha(src)!=meta['sha256']:raise RuntimeError('Unverified font asset '+name)
+   shutil.copy2(src,target/name)
+  shutil.copy2(font_dir/'FONT-MANIFEST.json',target/'FONT-MANIFEST.json')
  qr=source/'QRCode-LICENSE.txt'
  if not qr.is_file():raise RuntimeError('QRCode license missing from source')
  shutil.copy2(qr,out/'QRCode-LICENSE.txt')
@@ -256,7 +264,7 @@ def stage_ui(out,flavor,source,go):
   subprocess.run([go,'build','-buildvcs=false','-trimpath',f'-ldflags=-s -w -H windowsgui -X main.flavor={flavor} -X main.manifestSHA={digest}','-o',str(out/(brand+'.exe')),'.'],cwd=builddir,env=env,check=True)
  print('Launcher',out/(brand+'.exe'),sha(out/(brand+'.exe')))
 def main():
- ap=ArgumentParser();ap.add_argument('--toolchain',type=Path,default=Path('/tmp/ruby-native-toolchain'));ap.add_argument('--output',type=Path);ap.add_argument('--flavor',choices=['orbis','mirandesk'],default='orbis');ap.add_argument('--source',type=Path,default=WORKSPACE/'ruby-desktop'/'src');ap.add_argument('--go',default=str(WORKSPACE/'mirandesk'/'desktop'/'toolchain'/'go'/'bin'/'go'));ap.add_argument('--prepare-only',action='store_true');ap.add_argument('--existing-runtime',action='store_true');ap.add_argument('--zip',type=Path,help='Create portable ZIP after final staging (never upload)')
+ ap=ArgumentParser();ap.add_argument('--toolchain',type=Path,default=Path('/tmp/ruby-native-toolchain'));ap.add_argument('--output',type=Path);ap.add_argument('--flavor',choices=['orbis','mirandesk'],default='orbis');ap.add_argument('--source',type=Path,default=HERE/'src');ap.add_argument('--go',default=shutil.which('go') or 'go');ap.add_argument('--prepare-only',action='store_true');ap.add_argument('--existing-runtime',action='store_true');ap.add_argument('--zip',type=Path,help='Create portable ZIP after final staging (never upload)')
  a=ap.parse_args();out=(a.output or HERE/'staging'/('Orbis' if a.flavor=='orbis' else 'Mirandesk')).resolve()
  report=import_closure(out/'runtime') if a.existing_runtime else prepare_runtime(a.toolchain,out)
  (out/'runtime-audit.json').write_text(json.dumps(report,indent=2),encoding='utf-8')

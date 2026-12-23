@@ -53,18 +53,48 @@ InstallDir "$LOCALAPPDATA\Programs\${PRODUCT}Ruby"
  UninstallIcon "${APP_ICON}"
 !endif
 
+!if "${PRODUCT}" == "Mirandesk"
+ !define BRAND_BG "080808"
+ !define BRAND_TEXT "F5F5F5"
+ !define BRAND_MUTED "969696"
+ !define BRAND_ACCENT "FFFFFF"
+ !define BRAND_PANEL "141414"
+ !define BRAND_WIZARD "brand/mirandesk-wizard.bmp"
+ !define BRAND_HEADER "brand/mirandesk-header.bmp"
+ !define BRAND_LINE "Um espaço para criar, organizar e trabalhar."
+!else
+ !define BRAND_BG "192126"
+ !define BRAND_TEXT "E9F5F3"
+ !define BRAND_MUTED "B5C3C8"
+ !define BRAND_ACCENT "8BD8C8"
+ !define BRAND_PANEL "233139"
+ !define BRAND_WIZARD "brand/orbis-wizard.bmp"
+ !define BRAND_HEADER "brand/orbis-header.bmp"
+ !define BRAND_LINE "Seu workspace. Seu espaço. Seus dados."
+!endif
+
+!define MUI_BGCOLOR "${BRAND_BG}"
+!define MUI_TEXTCOLOR "${BRAND_TEXT}"
+; NSIS MUI2 bug #443: themed check/radio controls ignore SetCtlColors.
+; Classic rendering for these controls only keeps their text legible.
+!define MUI_FORCECLASSICCONTROLS
+!define MUI_HEADERIMAGE
+!define MUI_HEADERIMAGE_RIGHT
+!define MUI_HEADERIMAGE_BITMAP "${BRAND_HEADER}"
+!define MUI_WELCOMEFINISHPAGE_BITMAP "${BRAND_WIZARD}"
+!define MUI_INSTFILESPAGE_COLORS "${BRAND_TEXT} ${BRAND_PANEL}"
 !define MUI_ABORTWARNING
-!define MUI_WELCOMEPAGE_TITLE "Instalar ${PRODUCT} Ruby"
-!define MUI_WELCOMEPAGE_TEXT "Versão ${BUILD_VERSION} (prévia).$\r$\n$\r$\nInstala somente o programa para este usuário do Windows, sem pedir privilégios de administrador. Os dados e configurações do aplicativo ficam separados e não serão excluídos."
-!define MUI_COMPONENTSPAGE_TEXT_TOP "Selecione os atalhos adicionais desejados. O aplicativo principal é obrigatório."
+!define MUI_WELCOMEPAGE_TITLE "${PRODUCT} para Windows"
+!define MUI_WELCOMEPAGE_TEXT "${BRAND_LINE}$\r$\n$\r$\nEsta instalação inclui todos os componentes necessários para o aplicativo nativo.$\r$\n$\r$\nVersão ${BUILD_VERSION}$\r$\n$\r$\nSeus dados e configurações permanecem intactos. Não é necessária uma conta de administrador."
+!define MUI_FINISHPAGE_TITLE "Tudo pronto."
 !define MUI_FINISHPAGE_RUN "$INSTDIR\app\${PRODUCT}.exe"
 !define MUI_FINISHPAGE_RUN_TEXT "Abrir ${PRODUCT} agora"
 !define MUI_FINISHPAGE_RUN_NOTCHECKED
-!define MUI_FINISHPAGE_TEXT "Instalação concluída. Use o menu Iniciar para abrir o aplicativo. Esta edição usa Ruby nativo no Windows."
+!define MUI_FINISHPAGE_TEXT "${PRODUCT} foi instalado neste computador.$\r$\n$\r$\nAbra pelo menu Iniciar quando quiser. Seus projetos e configurações existentes permanecem intactos."
 !define MUI_UNCONFIRMPAGE_TEXT_TOP "Remove o aplicativo e seus atalhos. Seus dados, projetos, credenciais e pasta NAS permanecem intactos."
 
 !insertmacro MUI_PAGE_WELCOME
-!insertmacro MUI_PAGE_COMPONENTS
+Page custom BrandOptions BrandOptionsLeave
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
@@ -79,6 +109,9 @@ VIAddVersionKey /LANG=${LANG_PORTUGUESEBR} "FileVersion" "${BUILD_VERSION}"
 VIAddVersionKey /LANG=${LANG_PORTUGUESEBR} "ProductVersion" "${BUILD_VERSION}"
 VIAddVersionKey /LANG=${LANG_PORTUGUESEBR} "LegalCopyright" "Erike Miranda"
 
+Var BrandDialog
+Var BrandShortcut
+Var BrandShortcutChoice
 Var Stage
 Var Previous
 Var MarkRead
@@ -174,6 +207,7 @@ Function .onInit
   ; Fixed install location even if command-line /D is supplied. Never point
   ; the installer at app data, the NAS or an arbitrary existing folder.
   StrCpy $INSTDIR "$LOCALAPPDATA\Programs\${PRODUCT}Ruby"
+  StrCpy $BrandShortcutChoice ${BST_UNCHECKED}
   ${IfNot} ${RunningX64}
     MessageBox MB_OK|MB_ICONSTOP "Este instalador exige Windows de 64 bits." /SD IDOK
     SetErrorLevel 2
@@ -334,10 +368,43 @@ Section /o "Atalho na Área de Trabalho" DesktopShortcut
   DetailPrint "Não foi possível criar o atalho opcional."
 SectionEnd
 
-!insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
- !insertmacro MUI_DESCRIPTION_TEXT ${Core} "Aplicativo nativo para Windows, componentes locais e atalho no menu Iniciar."
- !insertmacro MUI_DESCRIPTION_TEXT ${DesktopShortcut} "Cria opcionalmente um atalho na Área de Trabalho."
-!insertmacro MUI_FUNCTION_DESCRIPTION_END
+Function BrandOptions
+  !insertmacro MUI_HEADER_TEXT "Personalize sua instalação" "02 / OPÇÕES"
+  nsDialogs::Create 1018
+  Pop $BrandDialog
+  StrCmp $BrandDialog error 0 +2
+  Abort
+  SetCtlColors $BrandDialog "" "${BRAND_BG}"
+  ${NSD_CreateLabel} 4u 5u 290u 16u "INSTALAÇÃO LOCAL  •  WINDOWS 64 BITS"
+  Pop $0
+  SetCtlColors $0 "${BRAND_ACCENT}" "${BRAND_BG}"
+  ${NSD_CreateLabel} 4u 29u 290u 30u "O aplicativo e seus componentes serão instalados para o seu usuário atual. O atalho no menu Iniciar é incluído automaticamente."
+  Pop $0
+  SetCtlColors $0 "${BRAND_TEXT}" "${BRAND_BG}"
+  ${NSD_CreateCheckbox} 4u 69u 290u 18u "Criar atalho na Área de Trabalho"
+  Pop $BrandShortcut
+  System::Call 'UXTHEME::SetWindowTheme(p$BrandShortcut,w" ",w" ")'
+  SetCtlColors $BrandShortcut "${BRAND_TEXT}" "${BRAND_BG}"
+  ${NSD_SetState} $BrandShortcut $BrandShortcutChoice
+  ${NSD_CreateLabel} 4u 102u 290u 14u "PRIVACIDADE E SEGURANÇA"
+  Pop $0
+  SetCtlColors $0 "${BRAND_ACCENT}" "${BRAND_BG}"
+  ${NSD_CreateLabel} 4u 120u 290u 36u "Seus arquivos pessoais, credenciais e configurações não serão substituídos. A instalação não abre o aplicativo nem interrompe outros processos."
+  Pop $0
+  SetCtlColors $0 "${BRAND_MUTED}" "${BRAND_BG}"
+  GetDlgItem $0 $HWNDPARENT 1
+  SendMessage $0 ${WM_SETTEXT} 0 "STR:Instalar"
+  nsDialogs::Show
+FunctionEnd
+
+Function BrandOptionsLeave
+  ${NSD_GetState} $BrandShortcut $BrandShortcutChoice
+  ${If} $BrandShortcutChoice == ${BST_CHECKED}
+    !insertmacro SelectSection ${DesktopShortcut}
+  ${Else}
+    !insertmacro UnselectSection ${DesktopShortcut}
+  ${EndIf}
+FunctionEnd
 
 Function un.onInit
   SetShellVarContext current

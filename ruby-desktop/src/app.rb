@@ -1,16 +1,43 @@
 # frozen_string_literal: true
-require_relative 'workspace'
 require 'rbconfig'
 require 'fileutils'
 require 'fiddle'
+# Stable, distinct Windows taskbar identities, independent of rubyw.exe.
+# The actual windows also set the complete original icon bundle.
+if RbConfig::CONFIG['host_os'] =~ /mingw|mswin/
+  begin
+    shell32=Fiddle.dlopen('shell32.dll')
+    app_id=(ENV.fetch('ORBIS_FLAVOR','mirandesk')=='orbis' ? 'ErikeMiranda.Orbis.Ruby' : 'ErikeMiranda.Mirandesk.Ruby').encode('UTF-16LE').b+"\0\0"
+    Fiddle::Function.new(shell32['SetCurrentProcessExplicitAppUserModelID'],[Fiddle::TYPE_VOIDP],Fiddle::TYPE_INT).call(Fiddle::Pointer[app_id])
+  rescue StandardError
+  end
+end
+# Set DPI awareness before wx initializes any native HWND. The thread fallback
+# covers hosts with an existing process-awareness manifest. No-op on Linux.
+if RbConfig::CONFIG['host_os'] =~ /mingw|mswin/
+  begin
+    user32=Fiddle.dlopen('user32.dll');pmv2=-4 # DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2
+    ok=Fiddle::Function.new(user32['SetProcessDpiAwarenessContext'],[Fiddle::TYPE_INTPTR_T],Fiddle::TYPE_INT).call(pmv2)
+    if ok==0
+      Fiddle::Function.new(user32['SetThreadDpiAwarenessContext'],[Fiddle::TYPE_INTPTR_T],Fiddle::TYPE_INTPTR_T).call(pmv2)
+    end
+  rescue StandardError
+    # Legacy Windows versions retain their existing awareness mode.
+  end
+end
+require_relative 'workspace'
 require_relative 'secret_store'
+require_relative 'session_preference'
 if RbConfig::CONFIG['host_os'] =~ /mingw|mswin/
   begin
     root=ENV['ORBIS_APP_ROOT']||File.dirname(__FILE__)
-    font=File.join(root,'assets','JetBrainsMono-Regular.ttf')
-    if File.file?(font)
-      path=font.encode('UTF-16LE').b+"\0\0";gdi=Fiddle.dlopen('gdi32.dll')
-      Fiddle::Function.new(gdi['AddFontResourceExW'],[Fiddle::TYPE_VOIDP,Fiddle::TYPE_INT,Fiddle::TYPE_VOIDP],Fiddle::TYPE_INT).call(Fiddle::Pointer[path],0x10,0)
+    fonts=[File.join(root,'assets','JetBrainsMono-Regular.ttf')]
+    font_dir=File.join(root,'assets','fonts')
+    fonts.concat(Dir.children(font_dir).grep(/\A[A-Za-z0-9-]+\.ttf\z/).sort.map{|f|File.join(font_dir,f)}) if File.directory?(font_dir)
+    gdi=Fiddle.dlopen('gdi32.dll');register=Fiddle::Function.new(gdi['AddFontResourceExW'],[Fiddle::TYPE_VOIDP,Fiddle::TYPE_INT,Fiddle::TYPE_VOIDP],Fiddle::TYPE_INT)
+    fonts.each do |font|
+      next unless File.file?(font)
+      path=font.encode('UTF-16LE').b+"\0\0";register.call(Fiddle::Pointer[path],0x10,0)
     end
   rescue StandardError
   end
@@ -32,7 +59,7 @@ Wx::App.run do
       require_relative 'private_flavor'
       code=nil
       if SecretStore.available?
-        [File.join(profile,'RubyUI','session.bin'),File.join(profile,'NativeUI','session.bin')].each do |path|
+        WorkspaceNative::SessionPreference.remembered_paths(profile).each do |path|
           next unless File.file?(path)
           begin
             code=SecretStore.decrypt(File.binread(path))
@@ -44,6 +71,7 @@ Wx::App.run do
       end
       unless api&&session
         dlg=Wx::PasswordEntryDialog.new(nil,'Use o código de acesso do workspace privado.','Mirandesk')
+        WorkspaceNative::DockFrame.apply_mirandesk_icon(dlg)
         if dlg.show_modal!=Wx::ID_OK
           dlg.destroy;exit
         end
@@ -51,8 +79,7 @@ Wx::App.run do
         api=WorkspaceApi.new(base:MIRANDESK_ENDPOINT,token:code,flavor:'mirandesk')
         session=api.request('session')
         if SecretStore.available?&&Wx.message_box('Lembrar acesso neste Windows de forma criptografada?','Mirandesk',Wx::YES_NO|Wx::ICON_QUESTION)==Wx::YES
-          FileUtils.mkdir_p(File.join(profile,'RubyUI'))
-          File.binwrite(File.join(profile,'RubyUI','session.bin'),SecretStore.encrypt(code))
+          WorkspaceNative::SessionPreference.remember(profile,SecretStore.encrypt(code))
         end
       end
     end
@@ -60,13 +87,16 @@ Wx::App.run do
     @workspace_frame=WorkspaceNative::WorkspaceFrame.new(api,session,preferences:pref)
     frame=@workspace_frame
     set_top_window(frame)
-    frame.center_on_screen
+    restored_maximized=frame.restore_main_window_geometry
+    frame.center_on_screen if restored_maximized.nil?
     frame.show(true)
     frame.iconize(false)
-    frame.maximize(true)
+    frame.maximize(true) if restored_maximized.nil?||restored_maximized
     frame.raise_window
     frame.layout
     frame.refresh
+    frame.restore_detached_windows
+    frame.set_status_text(api.startup_notice) if api.respond_to?(:startup_notice)&&api.startup_notice
     set_exit_on_frame_delete(true)
     frame.call_after do
       unless frame.being_deleted?

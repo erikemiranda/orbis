@@ -1,61 +1,225 @@
 # frozen_string_literal: true
 # Native wxWidgets layout and drawing. No HTML engine, browser or WebView.
+require 'wx/rtc'
 module WorkspaceNative
   class FlatButton < Wx::Panel
-    def initialize(parent,label,fg,bg,line,font,primary:false,enabled:true,handler:nil)
-      super(parent,Wx::ID_ANY,style:Wx::BORDER_NONE|Wx::TAB_TRAVERSAL)
-      @label=label;@fg=fg;@bg=bg;@line=line;@font=font;@active=enabled;@primary=primary;@handler=handler;@hover=false
+    def initialize(parent,label,fg,bg,line,font,primary:false,primary_bg:nil,primary_ink:nil,subtle:false,enabled:true,handler:nil)
+      super(parent,Wx::ID_ANY,style:Wx::BORDER_NONE|Wx::TAB_TRAVERSAL|Wx::FULL_REPAINT_ON_RESIZE)
+      @label=label;@fg=fg;@bg=bg;@line=line;@font=font;@active=enabled;@primary=primary;@primary_bg=primary_bg||fg;@primary_ink=primary_ink||bg;@subtle=subtle;@handler=handler;@hover=false
       set_background_colour(bg);set_cursor(Wx::Cursor.new(enabled ? Wx::CURSOR_HAND : Wx::CURSOR_ARROW))
-      set_min_size([[label.length*8+22,38].max,32])
+      set_min_size([[label.length*8+32,38].max,40])
+      set_name(label);set_tool_tip(label)
       evt_paint do
         paint do |dc|
           dc.set_background(Wx::Brush.new(@bg));dc.clear
-          fill=@primary&&@active ? @fg : (@hover&&@active ? @line : @bg)
-          dc.set_brush(Wx::Brush.new(fill));dc.set_pen(Wx::Pen.new(@active ? @line : Wx::Colour.new('#333333')))
+          fill=@primary&&@active ? @primary_bg : (@hover&&@active ? @line : @bg)
+          dc.set_brush(Wx::Brush.new(fill));dc.set_pen(Wx::Pen.new(@active ? (@primary ? @primary_bg : @line) : Wx::Colour.new('#333333')))
           w,h=get_client_size.width,get_client_size.height
-          dc.draw_rounded_rectangle(0,0,w-1,h-1,3)
-          dc.set_font(@font);dc.set_text_foreground(@primary&&@active ? @bg : (@active ? @fg : Wx::Colour.new('#777777')))
-          tw,th=dc.get_text_extent(@label);dc.draw_text(@label,[(w-tw)/2,4].max,[(h-th)/2,2].max)
+          if @tab_style
+            dc.set_pen(Wx::Pen.new(@tab_style==:selected ? @primary_bg : @line,@tab_style==:selected ? 2 : 1));dc.draw_line(0,h-1,w,h-1)
+          elsif @subtle
+            dc.set_pen(Wx::TRANSPARENT_PEN);dc.draw_rounded_rectangle(0,0,w-1,h-1,@corner_radius||3) if @hover&&@active
+          else
+            dc.draw_rounded_rectangle(0,0,w-1,h-1,@corner_radius||3)
+          end
+          dc.set_font(@font);dc.set_text_foreground(@primary&&@active ? @primary_ink : (@active ? @fg : Wx::Colour.new('#777777')))
+          if @label=='↻'
+            cx=w/2;cy=h/2;r=6
+            dc.set_pen(Wx::Pen.new(@active ? @fg : Wx::Colour.new('#777777'),1))
+            pts=(0..12).map{|i|angle=(40+i*25)*Math::PI/180;[cx+(r*Math.cos(angle)).round,cy+(r*Math.sin(angle)).round]}
+            pts.each_cons(2){|a,b|dc.draw_line(*a,*b)};x,y=pts.last
+            dc.draw_line(x,y,x-4,y);dc.draw_line(x,y,x,y-4)
+          elsif @label=='▦'
+            cx=w/2;cy=h/2;dc.set_pen(Wx::Pen.new(@active ? @fg : Wx::Colour.new('#777777'),1));dc.set_brush(Wx::TRANSPARENT_BRUSH)
+            dc.draw_rectangle(cx-7,cy-6,14,13);dc.draw_line(cx-7,cy-2,cx+7,cy-2);dc.draw_line(cx-4,cy-8,cx-4,cy-4);dc.draw_line(cx+4,cy-8,cx+4,cy-4)
+          else
+            label=@label.dup;if dc.get_text_extent(label)[0]>w-8;label=label[0...-1] while label.size>1&&dc.get_text_extent(label+'…')[0]>w-8;label+='…';end;tw,th=dc.get_text_extent(label);dc.draw_text(label,[(w-tw)/2,4].max,[(h-th)/2,2].max)
+          end
         end
       end
       evt_enter_window{|e|@hover=true;refresh;e.skip};evt_leave_window{|e|@hover=false;refresh;e.skip}
-      evt_left_up{|_|@handler.call if @active}
-      evt_key_down{|e|if [Wx::K_SPACE,Wx::K_RETURN].include?(e.get_key_code)&&@active;@handler.call;else;e.skip;end}
+      evt_left_up{|_|warn("BUTTON hit #{@label} active=#{@active}") if ENV['DOCK_TRACE'];call_after{warn("BUTTON run #{@label}") if ENV['DOCK_TRACE'];@handler.call if @active} if @active}
+      evt_key_down{|e|if [Wx::K_SPACE,Wx::K_RETURN].include?(e.get_key_code)&&@active;call_after{@handler.call if @active};else;e.skip;end}
     end
     def enable(value=true);@active=value;refresh;true;end
     def set_foreground_colour(c);@fg=c;refresh;true;end
     def enabled?;@active;end
+    def set_label(value);@label=value.to_s;refresh;true;end
+    def get_label;@label;end
+  end
+  # Combobox renderer matching the old app: native popup menu, native
+  # keyboard navigation and focus, but no platform-specific bevel/gradient.
+  class FlatChoice < Wx::Panel
+    def initialize(parent,choices,fg,bg,line,font)
+      super(parent,Wx::ID_ANY,style:Wx::BORDER_NONE|Wx::TAB_TRAVERSAL|Wx::FULL_REPAINT_ON_RESIZE)
+      @choices=Array(choices).map(&:to_s);@selection=@choices.empty? ? -1 : 0
+      @fg=fg;@bg=bg;@line=line;@font=font;@enabled=true;@hover=false
+      set_background_colour(bg);set_name('Seleção');set_can_focus(true)
+      set_cursor(Wx::Cursor.new(Wx::CURSOR_HAND));set_min_size([[@choices.map(&:length).max.to_i*7+32,85].max,38])
+      evt_paint do
+        paint do |dc|
+          w,h=get_client_size.width,get_client_size.height
+          dc.set_background(Wx::Brush.new(@bg));dc.clear
+          dc.set_pen(Wx::Pen.new(has_focus? ? @fg : @line))
+          dc.set_brush(Wx::Brush.new(@bg));dc.draw_rounded_rectangle(0,0,w-1,h-1,@corner_radius||3)
+          dc.set_font(@font);dc.set_text_foreground(@enabled ? @fg : @line)
+          label=@choices[@selection].to_s
+          label=label[0...-1] while label.length>1&&dc.get_text_extent(label)[0]>w-34
+          label+='…' if label!=@choices[@selection].to_s
+          _,th=dc.get_text_extent(label);dc.draw_text(label,11,(h-th)/2)
+          dc.set_pen(Wx::Pen.new(@enabled ? @fg : @line,1));dc.draw_line(w-16,h/2-2,w-12,h/2+2);dc.draw_line(w-12,h/2+2,w-8,h/2-2)
+        end
+      end
+      evt_left_up{|_|set_focus;open_choices if @enabled}
+      evt_set_focus{|e|refresh;e.skip};evt_kill_focus{|e|refresh;e.skip}
+      evt_key_down do |e|
+        if @enabled&&[Wx::K_RETURN,Wx::K_SPACE].include?(e.get_key_code);open_choices
+        elsif @enabled&&[Wx::K_UP,Wx::K_DOWN].include?(e.get_key_code)
+          pick((@selection+(e.get_key_code==Wx::K_DOWN ? 1 : -1)).clamp(0,@choices.length-1)) unless @choices.empty?
+        elsif @enabled&&[Wx::K_HOME,Wx::K_END].include?(e.get_key_code)
+          pick(e.get_key_code==Wx::K_HOME ? 0 : @choices.length-1) unless @choices.empty?
+        else;e.skip;end
+      end
+    end
+    def open_choices
+      return if @choices.empty?
+      menu=Wx::Menu.new
+      map={}
+      @choices.each_with_index do |label,i|
+        id=14000+i;map[id]=i;menu.append_radio_item(id,label);menu.check(id,true) if i==@selection
+      end
+      result=get_popup_menu_selection_from_user(menu,0,get_client_size.height)
+      pick(map[result]) if map.key?(result)
+    ensure
+      menu=nil # wxRuby owns the menu; Destroy() is for menu items only.
+    end
+    def pick(idx)
+      return if idx.nil?||idx==@selection
+      set_selection(idx);call_after{@handler&.call(nil)}
+    end
+    def evt_choice(_id,&handler);@handler=handler;end
+    def get_selection;@selection;end
+    def set_selection(i);@selection=i.to_i;refresh;end
+    def append(label);@choices<<label.to_s;refresh;@choices.size-1;end
+    def clear;@choices.clear;@selection=-1;refresh;end
+    def enable(value=true);@enabled=value;super(value);refresh;true;end
+    def set_background_colour(c);@bg=c;super(c);refresh;true;end
+    def set_foreground_colour(c);@fg=c;super(c);refresh;true;end
+    def set_font(f);@font=f;super(f);refresh;true;end
+  end
+  # CSS uses letter-spacing on title/section/eyebrow text. Native StaticText
+  # has no tracking setting, so draw those purely typographic labels at
+  # the web reference's fractional point sizes and tracking.
+  class TrackedLabel < Wx::Panel
+    def initialize(parent,text,font,color,tracking:,height:)
+      super(parent,Wx::ID_ANY,style:Wx::BORDER_NONE)
+      @text=text.to_s;@font=font;@color=color;@tracking=tracking
+      set_name(@text);set_background_colour(parent.get_background_colour);set_min_size([-1,height])
+      evt_paint do
+        paint do |dc|
+          dc.set_background(Wx::Brush.new(get_parent.get_background_colour));dc.clear
+          dc.set_font(@font);dc.set_text_foreground(@color)
+          _,th=dc.get_text_extent(@text);y=[(get_client_size.height-th)/2,0].max
+          x=0.0;available=get_client_size.width
+          @text.each_char do |ch|
+            width=dc.get_text_extent(ch)[0];break if x+width>available
+            dc.draw_text(ch,x.round,y);x+=width+@tracking
+          end
+        end
+      end
+    end
   end
   module VisualWorkspace
     SECTIONS={
       'home'=>['ESPAÇO DE TRABALHO','Seu espaço de trabalho.','Organize ideias, projetos e referências num único plano.'],
       'tasks'=>['ORGANIZAÇÃO / LISTAS','Tarefas.','Prazos, prioridades, projetos e próximos passos.'],
-      'notes'=>['CONHECIMENTO / ESCRITA','Notas.','Registre ideias, referências e conexões.'],
-      'kanban'=>['ORGANIZAÇÃO / FLUXO','Kanban.','Organize os cartões e arraste entre as etapas.'],
-      'calendar'=>['ORGANIZAÇÃO / TEMPO','Calendário.','Compromissos, prazos e eventos.'],
-      'timeline'=>['ORGANIZAÇÃO / PRAZOS','Cronograma.','Planeje as tarefas ao longo do tempo.'],
+      'notes'=>['ESCREVER / MARKDOWN','Notas.','Ideias, conhecimento e referências conectadas.'],
+      'kanban'=>['ORGANIZAÇÃO / QUADRO','Kanban.','Arraste cartões entre as etapas ou altere o status.'],
+      'calendar'=>['TEMPO / AGENDA','Calendário.','Organize eventos e os prazos das suas tarefas.'],
+      'timeline'=>['TEMPO / LINHA DO TEMPO','Cronograma.','Acompanhe etapas e duração de cada tarefa.'],
       'chat'=>['COMUNICAÇÃO / CAIXA DE ENTRADA','Chat.','Seu fluxo privado entre dispositivos: texto, áudios e arquivos originais.'],
-      'files'=>['ARMAZENAMENTO / DOCUMENTOS','Arquivos.','Organize os seus arquivos originais.'],
-      'graph'=>['CONHECIMENTO / CONEXÕES','Rede de notas.','Explore as relações entre suas ideias.'],
-      'boards'=>['CRIAÇÃO / REFERÊNCIAS','Referências.','Um espaço visual para organizar inspirações.'],
-      'ai'=>['ASSISTENTE / OPCIONAL','IA opcional.','Use seus documentos como contexto quando desejar.'],
+      'files'=>['ACERVO / GERENCIADOR','Arquivos.','Originais privados, espaço alocado e controle sobre o que fica.'],
+      'graph'=>['CONHECIMENTO / GRAFO','Rede de notas.','Veja as conexões entre as suas ideias. Clique em um nó para abrir.'],
+      'boards'=>['CRIAÇÃO / CANVAS','Referências.','Crie quadros livres. Arraste ou cole imagens, adicione notas e organize sua composição.'],
+      'ai'=>['IA / CONTROLE PRIVADO','Assistente.','Um chat opcional para trabalhar com o contexto que você escolher.'],
       'team'=>['EQUIPE / COLABORAÇÃO','Equipes.','Pessoas, convites e permissões.'],
-      'manager'=>['EQUIPE / INDICADORES','Gestão.','Acompanhe o andamento e os resultados.']
+      'manager'=>['ADMINISTRAÇÃO / ESTATÍSTICAS','Gestão.','Acompanhe o andamento das tarefas, sem monitoramento de pessoas.']
     }.freeze
     def button(parent,label,opts={},enabled:true,&handler)
       enabled=opts[:enabled] if opts.key?(:enabled)
       # Native button semantics retained where dialogs expect Wx button events.
-      FlatButton.new(parent,label,@fg,@bg,@line,get_font,primary:label.start_with?('+ ','Salvar','Enviar'),enabled:enabled,handler:-> {guarded(&handler)})
+      compact=@layout_model&&@layout_model.leaves.size>1&&@modal_depth.to_i==0&&parent!=@sidebar&&parent!=@topbar
+      font=compact ? Wx::Font.new(9,Wx::FONTFAMILY_MODERN,Wx::FONTSTYLE_NORMAL,Wx::FONTWEIGHT_NORMAL,false,@font_face) : get_font
+      if opts[:points];points=opts[:points]*(@api.orbis? ? (@orbis_font_size||10)/10.0 : 1.0);font=Wx::Font.new(points.round,Wx::FONTFAMILY_MODERN,Wx::FONTSTYLE_NORMAL,Wx::FONTWEIGHT_NORMAL,false,@font_face);font.set_fractional_point_size(points) if font.respond_to?(:set_fractional_point_size);end
+      b=FlatButton.new(parent,label,@fg,parent.get_background_colour,@line,font,primary:opts.key?(:primary) ? opts[:primary] : label.start_with?('+ ','＋ ','Salvar','Enviar'),primary_bg:@brand=='Orbis' ? (@accent_base||@accent) : @fg,primary_ink:@brand=='Orbis' ? (@accent_ink||@bg) : @bg,subtle:opts[:subtle]||false,enabled:enabled,handler:-> {guarded(&handler)})
+      b.set_min_size([[label.length*7+24,32].max,32]) if compact
+      b.instance_variable_set(:@tab_style,opts[:tab_style]) if opts.key?(:tab_style);b.instance_variable_set(:@corner_radius,opts[:radius]) if opts[:radius]
+      if @debug_file
+        @debug_buttons||=[]
+        @debug_buttons<<[label,b]
+        @debug_buttons.select!{|_,w|native_window_alive?(w)} if @debug_buttons.length>250
+      end
+      b
+    end
+    def choice_control(parent,_id,choices:)
+      FlatChoice.new(parent,choices,@fg,@brand=='Orbis' ? orbis_tone('#232d34') : Wx::Colour.new('#0a0a0a'),@line,get_font)
     end
     def small_label(p,text,color=nil,points:9)
-      l=colored_label(p,text);l.set_font(Wx::Font.new(points,Wx::FONTFAMILY_MODERN,Wx::FONTSTYLE_NORMAL,Wx::FONTWEIGHT_NORMAL,false,@font_face));l.set_foreground_colour(color||Wx::Colour.new(@brand=='Mirandesk' ? '#999999' : '#b6c4c9'));l
+      l=colored_label(p,text);scaled=points+(@api.orbis? ? (@orbis_font_size||10)-10 : 0);l.set_font(Wx::Font.new([scaled,6].max,Wx::FONTFAMILY_MODERN,Wx::FONTSTYLE_NORMAL,Wx::FONTWEIGHT_NORMAL,false,@font_face));l.instance_variable_set(:@base_points,points);l.instance_variable_set(:@label_tone,color ? :explicit : :muted);l.set_foreground_colour(color||(@brand=='Mirandesk' ? Wx::Colour.new('#999999') : orbis_tone('#b6c4c9')));l
     end
     def sidebar_footer(s)
-      @storage_label=small_label(@sidebar,'Armazenamento',points:9);s.add(@storage_label,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT,20)
-      storage=@session['storage']||{};free=(storage['freeBytes'].to_f/1073741824).round(1)
-      gauge=Wx::Gauge.new(@sidebar,Wx::ID_ANY,100);gauge.set_min_size([-1,4]);used=storage['usedBytes'].to_f;total=used+storage['freeBytes'].to_f;gauge.set_value(total>0 ? (used/total*100).round.clamp(0,100) : 0);s.add(gauge,0,Wx::EXPAND|Wx::ALL,20)
-      s.add(small_label(@sidebar,"#{free} GiB livres",points:8),0,Wx::LEFT|Wx::BOTTOM,20)
-      s.add(button(@sidebar,'Configurações ⚙'){settings},0,Wx::EXPAND|Wx::ALL,12)
+      if @api.orbis?
+        info=@session['profile']||{};profile_panel=bordered_card(@sidebar,@surface);pr=Wx::BoxSizer.new(Wx::HORIZONTAL);profile_panel.set_sizer(pr)
+        avatar=Wx::Panel.new(profile_panel);avatar.set_min_size([38,38]);avatar.set_background_colour(@surface);name=info['name'].to_s
+        @sidebar_profile_avatar=avatar
+        avatar.evt_paint do
+          avatar.paint do |dc|
+            dc.set_background(Wx::Brush.new(@surface));dc.clear;dc.set_pen(Wx::Pen.new(@accent));dc.set_brush(Wx::TRANSPARENT_BRUSH);dc.draw_circle(19,19,17);dc.set_font(get_font);dc.set_text_foreground(@accent);current=@session['profile']||{};n=current['name'].to_s;initials=n.split.first(2).map{|word|word[0]}.join.upcase;initials='?' if initials.empty?;symbol=WorkspaceNative::OrbisFeatures::AVATARS.fetch(current['avatar'],'') rescue '';initials=symbol unless symbol.empty?||current['avatar']=='initials';w,h=dc.get_text_extent(initials);dc.draw_text(initials,19-w/2,19-h/2)
+          end
+        end
+        pr.add(avatar,0,Wx::ALIGN_CENTER_VERTICAL|Wx::ALL,6);stack=Wx::BoxSizer.new(Wx::VERTICAL);l=colored_label(profile_panel,name.empty? ? 'Meu perfil' : name);role=small_label(profile_panel,@is_owner ? 'Proprietário' : 'Membro',points:8);@sidebar_profile_name=l;@sidebar_profile_role=role;stack.add(l,0,Wx::BOTTOM,3);stack.add(role,0);pr.add(stack,1,Wx::ALIGN_CENTER_VERTICAL|Wx::RIGHT,7);edit=small_label(profile_panel,'✎',@accent,points:10);pr.add(edit,0,Wx::ALIGN_CENTER_VERTICAL|Wx::ALL,7);[profile_panel,avatar,l,role,edit].each{|w|w.evt_left_up{|_|profile}};s.add(profile_panel,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT,20);s.add_spacer(8)
+      end
+      card=Wx::Panel.new(@sidebar);card.set_background_colour(@sidebar_bg);cs=Wx::BoxSizer.new(Wx::VERTICAL);card.set_sizer(cs)
+      @sidebar_storage_card=card
+      card.evt_paint do
+        card.paint do |dc|
+          w,h=card.get_client_size.width,card.get_client_size.height
+          dc.set_background(Wx::Brush.new(@sidebar_bg));dc.clear;dc.set_pen(Wx::Pen.new(@line));dc.set_brush(Wx::TRANSPARENT_BRUSH);dc.draw_rounded_rectangle(0,0,w-1,h-1,3)
+          storage=@state['storage']||@session['storage']||{};total=storage['quotaBytes'].to_f;used=storage['usedBytes'].to_f
+          dc.set_pen(Wx::Pen.new(@line,2));dc.draw_line(10,40,w-10,40) if total>0
+          dc.set_pen(Wx::Pen.new(@fg,2));fill=total>0 ? ((w-20)*(used/total).clamp(0,1)).round : 0;dc.draw_line(10,40,10+fill,40) if fill>0
+        end
+      end
+      cs.add(small_label(card,'Armazenamento',@fg,points:9),0,Wx::LEFT|Wx::TOP,11)
+      cs.add_spacer(24)
+      @sidebar_storage_label=small_label(card,'',points:8);cs.add(@sidebar_storage_label,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::BOTTOM,10)
+      if @api.orbis?;@sidebar_disk_label=small_label(card,'',points:8);cs.add(@sidebar_disk_label,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::BOTTOM,10);end
+      refresh_sidebar_summary
+      s.add(card,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::BOTTOM,20)
+      actions=Wx::BoxSizer.new(Wx::HORIZONTAL)
+      config=small_label(@sidebar,'Configurações ⚙',points:8);@debug_settings_button=config if @debug_file;config.set_cursor(Wx::Cursor.new(Wx::CURSOR_HAND));config.evt_left_up{|_|settings};actions.add(config,1,Wx::ALIGN_CENTER_VERTICAL)
+      exit_label=small_label(@sidebar,'Sair ↗',points:8);@debug_exit_button=exit_label if @debug_file;exit_label.set_cursor(Wx::Cursor.new(Wx::CURSOR_HAND));exit_label.evt_left_up{|_|@api.orbis? ? close : sign_out};actions.add(exit_label,0,Wx::ALIGN_CENTER_VERTICAL)
+      s.add(actions,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::BOTTOM,20)
+    end
+    def refresh_sidebar_summary
+      storage=@state['storage']||@session['storage']||{}
+      signature=[storage,@session['profile'],@is_owner,@orbis_appearance].to_json
+      return if @sidebar_summary_signature==signature
+      @sidebar_summary_signature=signature
+      if native_window_alive?(@sidebar_storage_label)
+        label=storage['quotaBytes'].nil? ? "#{fmt_bytes(storage['usedBytes'])} em uso" : "#{fmt_bytes(storage['freeBytes'])} livres / #{fmt_bytes(storage['quotaBytes'])}"
+        @sidebar_storage_label.set_label(@api.orbis? ? label.tr('.',',') : label);@sidebar_storage_label.wrap(@brand=='Orbis' ? 184 : 168)
+      end
+      if native_window_alive?(@sidebar_disk_label)
+        disk=storage['physicalFreeBytes'];@sidebar_disk_label.set_label(disk.is_a?(Numeric) ? "#{fmt_bytes(disk).tr('.',',')} livres no disco" : '');@sidebar_disk_label.show(disk.is_a?(Numeric))
+      end
+      if native_window_alive?(@sidebar_profile_name)
+        profile=@session['profile']||{};@sidebar_profile_name.set_label(profile['name'].to_s.empty? ? 'Meu perfil' : profile['name'].to_s)
+        @sidebar_profile_role.set_label(@is_owner ? 'Proprietário' : 'Membro')
+        @sidebar_profile_avatar.refresh if native_window_alive?(@sidebar_profile_avatar)
+      end
+      if native_window_alive?(@sidebar_storage_card);@sidebar_storage_card.layout;@sidebar_storage_card.refresh;end
+      @sidebar.layout if native_window_alive?(@sidebar)
     end
     def layout_changed
       count=@layout_model.leaves.size
@@ -64,223 +228,696 @@ module WorkspaceNative
       end
       @last_visual_count=count
     end
+    def responsive_layout_changed
+      return if @reflow_queued
+      @reflow_queued=true
+      call_after do
+        @reflow_queued=false
+        next if @rendering||@drag||@voice||@canvas_drag
+        @responsive_buckets||={}
+        @layout_model.leaves.each do |view|
+          bucket=tool_render_signature(view)
+          next if @responsive_buckets[view]==bucket||(@notes_dirty&&view=='notes')
+          @tool_refreshers&.fetch(view,nil)&.call if %w[home notes tasks calendar kanban files chat graph boards timeline ai manager team].include?(view)
+        end
+      end
+    end
     def wrap_sizer
       Wx::WrapSizer.new(Wx::HORIZONTAL,0)
     end
     def toolbar(p,s,labels)
-      bar=wrap_sizer
-      labels.each{|label,enabled,callback|bar.add(button(p,label,enabled:enabled,&callback),0,Wx::RIGHT|Wx::BOTTOM,6)}
-      s.add(bar,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::TOP,12)
+      target=(@heading_actions||{}).delete(p.object_id)
+      team_heading=target&&@heading_team_actions==p.object_id
+      if team_heading
+        group=Wx::BoxSizer.new(Wx::VERTICAL)
+        usable=[(tool_width('team')*0.56).round,300].max
+        line=Wx::BoxSizer.new(Wx::HORIZONTAL);used=0
+        labels.each do |label,enabled,callback,appearance|
+          width=[label.length*8+38,42].max
+          if used>0&&used+width+7>usable
+            group.add(line,0,Wx::EXPAND|Wx::BOTTOM,6);line=Wx::BoxSizer.new(Wx::HORIZONTAL);used=0
+          end
+          btn=button(p,label,appearance||{},enabled:enabled,&callback);btn.set_min_size([width,44])
+          line.add(btn,0,Wx::RIGHT,7);used+=width+7
+        end
+        group.add(line,0,Wx::EXPAND);target.add(group,0,Wx::ALIGN_BOTTOM|Wx::RIGHT,0)
+      else
+        bar=target ? Wx::BoxSizer.new(Wx::HORIZONTAL) : wrap_sizer
+        labels.each do |label,enabled,callback,appearance|
+          b=button(p,label,appearance||{},enabled:enabled,&callback);b.set_min_size([[label.size*8+38,40].max,42]) if target
+          bar.add(b,0,target ? Wx::RIGHT : Wx::RIGHT|Wx::BOTTOM,6)
+        end
+        if target;target.add(bar,0,Wx::ALIGN_BOTTOM|Wx::RIGHT,0)
+        else
+          if @layout_model.leaves.size>1
+            s.add(bar,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::TOP,@brand=='Orbis' ? 17 : 16);s.add_spacer(4)
+          else;s.add(bar,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::TOP,12);end
+        end
+      end
+    end
+    def tracked_label(p,value,css_px,tracking:,height:,color:@fg)
+      scale=@api.orbis? ? (@orbis_font_size||10)/10.0 : 1.0
+      f=Wx::Font.new((css_px*0.75*scale).round,Wx::FONTFAMILY_MODERN,Wx::FONTSTYLE_NORMAL,Wx::FONTWEIGHT_NORMAL,false,@font_face)
+      f.set_fractional_point_size(css_px*0.75*scale) if f.respond_to?(:set_fractional_point_size)
+      TrackedLabel.new(p,value,f,color,tracking:tracking*css_px*scale,height:(height*scale).round)
+    end
+    def tool_render_signature(view)
+      width=tool_width(view)
+      [@layout_model.leaves.size==1,width<400,width<500,width<650,width<760,width<850,width<1100]
     end
     def build_tool(view,parent)
       mount_tool(view,parent) do |p,s|
+        (@responsive_buckets||={})[view]=tool_render_signature(view)
         if @space.empty?
           s.add(colored_label(p,'Selecione ou crie um espaço.'),0,Wx::ALL,12);next
         end
         # In docked panes the window title is already visible; preserve work area.
         if @layout_model.leaves.size==1
           eyebrow,title,subtitle=SECTIONS.fetch(view)
-          s.add(small_label(p,eyebrow,points:8),0,Wx::LEFT|Wx::TOP,24)
-          h=colored_label(p,title,large:true);h.set_font(Wx::Font.new(27,Wx::FONTFAMILY_MODERN,Wx::FONTSTYLE_NORMAL,Wx::FONTWEIGHT_NORMAL,false,@font_face))
-          h.set_min_size([240,46]);s.add(h,0,Wx::EXPAND|Wx::LEFT|Wx::TOP|Wx::BOTTOM,10)
-          s.add(small_label(p,subtitle,points:10),0,Wx::LEFT|Wx::BOTTOM,24)
+          eyebrow='VISÃO GERAL / '+active_space_name.upcase if view=='home'
+          subtitle='Arraste cartões entre as etapas ou altere a coluna.' if view=='kanban'&&@api.orbis?
+          subtitle='Converse com os membros deste espaço: texto, áudios e arquivos originais.' if view=='chat'&&@api.orbis?
+          if view=='team'&&@api.orbis?;eyebrow='ORGANIZAÇÃO / '+active_space_name.upcase;subtitle='Colabore em um espaço partilhado pela rede privada. Cada pessoa tem seu perfil e permissões.';end
+          narrow=tool_width(view)<760
+          heading=Wx::BoxSizer.new(narrow ? Wx::VERTICAL : Wx::HORIZONTAL)
+          text_stack=Wx::BoxSizer.new(Wx::VERTICAL)
+          text_stack.add(tracked_label(p,eyebrow,10,tracking:0.09,height:14,color:(@brand=='Mirandesk' ? Wx::Colour.new('#777777') : orbis_tone('#a9bbc1'))),0,Wx::EXPAND|Wx::BOTTOM,3)
+          h=tracked_label(p,title,narrow ? 28 : 42,tracking:-0.055,height:narrow ? 34 : 48);text_stack.add(h,0,Wx::EXPAND|Wx::BOTTOM,10)
+          sub=small_label(p,subtitle,points:narrow ? 9 : 10);sub.wrap([tool_width(view)-30,180].max) if narrow;sub.wrap([(tool_width(view)*0.40).round,200].max) if view=='team';sub.wrap([[(tool_width(view)*0.60).round,200].max,600].min) if view=='boards';text_stack.add(sub,0,Wx::EXPAND)
+          heading.add(text_stack,1,Wx::EXPAND)
+          (@heading_actions||={})[p.object_id]=heading if tool_width(view)>=850&&%w[home notes tasks kanban calendar timeline chat files graph boards team].include?(view)
+          @heading_team_actions=p.object_id if view=='team'
+          s.add(heading,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::TOP,narrow ? 18 : (@brand=='Orbis' ? 30 : 26));s.add_spacer(narrow ? 2 : (%w[kanban ai].include?(view) ? 27 : 31))
         end
         public_send(view,p,s)
+        @heading_actions&.delete(p.object_id)
       end
     end
     def scroll_rows(p,s)
       sc=Wx::ScrolledWindow.new(p,Wx::ID_ANY,style:Wx::VSCROLL|Wx::BORDER_NONE);sc.set_background_colour(@bg);sc.set_scroll_rate(0,12)
-      v=Wx::BoxSizer.new(Wx::VERTICAL);sc.set_sizer(v);s.add(sc,1,Wx::EXPAND|Wx::ALL,12);[sc,v]
+      v=Wx::BoxSizer.new(Wx::VERTICAL);sc.set_sizer(v);margin=@layout_model.leaves.size==1 ? (@brand=='Orbis' ? 30 : 26) : 16;s.add(sc,1,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::BOTTOM,margin);[sc,v]
     end
     def separator(p,s)
       line=Wx::Panel.new(p);line.set_background_colour(@line);line.set_min_size([-1,1]);s.add(line,0,Wx::EXPAND)
     end
     def show_context(p,commands)
       return if commands.empty?
-      menu=Wx::Menu.new;commands.each{|title,fn|id=next_id;menu.append(id,title);evt_menu(id){guarded(&fn)}}
-      p.popup_menu(menu)
-    ensure;menu&.destroy;end
+      menu=Wx::Menu.new;map={}
+      commands.each_with_index{|(title,fn),i|id=16000+i;map[id]=fn;menu.append(id,title)}
+      id=p.get_popup_menu_selection_from_user(menu)
+      guarded(&map[id]) if map[id]
+    ensure
+      menu=nil
+    end
     def task_commands(r)
-      return {} unless @write
+      return {'Abrir'=>-> {task_readonly(r)}} unless @write
       {'Editar'=>-> {edit_task(r)},(r['status']=='done' ? 'Reabrir' : 'Concluir')=>-> {r['status']=='done' ? mutate('task',r.merge('status'=>'todo')) : action('task_complete',{'id'=>r['id']})},'Prioridade alta'=>-> {mutate('task',r.merge('priority'=>'high'))},'Criar subtarefa'=>-> {edit_task({'id'=>uid,'title'=>'','status'=>'todo','priority'=>'normal','recurrence'=>'none','parentId'=>r['id']})},'Duplicar'=>-> {mutate('task',r.merge('id'=>uid,'title'=>r['title']+' (cópia)','status'=>'todo'))},'Mover à lixeira'=>-> {mutate('task',{'id'=>r['id']},'delete') if confirm('Mover tarefa à lixeira?')}}
     end
-    def task_row(parent,v,r,compact:false)
-      separator(parent,v)
-      row=Wx::Panel.new(parent);row.set_background_colour(@bg);hs=Wx::BoxSizer.new(Wx::HORIZONTAL);row.set_sizer(hs)
-      check=Wx::CheckBox.new(row,Wx::ID_ANY,'');check.set_value(r['status']=='done');check.enable(@write)
-      check.evt_checkbox(check.get_id){|_|if check.get_value;action('task_complete',{'id'=>r['id']});else;mutate('task',r.merge('status'=>'todo'));end}
+    def task_readonly(r)
+      content=[r['description'].to_s.empty? ? 'Sem descrição' : r['description'],WorkspaceFrame::TASK_STATUS[r['status']],r['dueDate'].to_s.empty? ? 'Sem prazo' : format_pt_date(r['dueDate'])+' '+r['dueTime'].to_s].compact.join("\n\n")
+      Wx.message_box(content,r['title'].to_s,Wx::OK|Wx::ICON_INFORMATION,self)
+    end
+    def task_tag(parent,value)
+      t=Wx::Panel.new(parent);t.set_background_colour(@bg);t.set_min_size([[value.to_s.length*6+14,36].max,22])
+      t.evt_paint do
+        t.paint do |dc|
+          w,h=t.get_client_size.width,t.get_client_size.height
+          dc.set_background(Wx::Brush.new(@bg));dc.clear;dc.set_pen(Wx::Pen.new(@line));dc.set_brush(Wx::TRANSPARENT_BRUSH);dc.draw_rounded_rectangle(0,0,w-1,h-1,@brand=='Orbis' ? 8 : 3)
+          f=Wx::Font.new(8,Wx::FONTFAMILY_MODERN,Wx::FONTSTYLE_NORMAL,Wx::FONTWEIGHT_NORMAL,false,@font_face);f.set_fractional_point_size(7.5) if f.respond_to?(:set_fractional_point_size);f.set_strikethrough(true) if value=='Concluído'&&f.respond_to?(:set_strikethrough);dc.set_font(f);dc.set_text_foreground(value=='Concluído' ? (@brand=='Orbis' ? orbis_tone('#92a3aa') : Wx::Colour.new('#777777')) : @fg)
+          tw,th=dc.get_text_extent(value.to_s);dc.draw_text(value.to_s,(w-tw)/2,(h-th)/2)
+        end
+      end
+      t
+    end
+    def tool_width(view=nil)
+      if view&&@leaf_windows&&@leaf_windows[view]
+        w=@leaf_windows[view].get_client_size.width
+        return w if w>80
+      end
+      r=@workspace.get_screen_rect
+      root=preview_rect(@layout_model.tree,view||@layout_model.focused,r.x,r.y,r.width,r.height)
+      return root[2] if root&&root[2]>80
+      [get_client_size.width-236,300].max
+    end
+    def task_row(parent,v,r,compact:false,separator_first:true)
+      separator(parent,v) if separator_first
+      row=Wx::Panel.new(parent);row.set_background_colour(parent.get_background_colour)
+      width=parent.get_client_size.width; width=tool_width if width<80
+      narrow=width<500
+      outer=Wx::BoxSizer.new(Wx::VERTICAL);row.set_sizer(outer)
+      hs=Wx::BoxSizer.new(Wx::HORIZONTAL);outer.add(hs,0,Wx::EXPAND)
+      check=Wx::Panel.new(row,Wx::ID_ANY);check.set_min_size([22,25]);check.set_name(r['status']=='done' ? 'Reabrir tarefa' : 'Concluir tarefa');check.set_cursor(Wx::Cursor.new(Wx::CURSOR_HAND));check.set_can_focus(true);check.enable(@write)
+      @debug_task_rows[r['id']]={'check'=>check} if @debug_file&&@debug_task_parent.equal?(parent)
+      check.evt_paint do
+        check.paint do |dc|
+          dc.set_background(Wx::Brush.new(row.get_background_colour));dc.clear;dc.set_pen(Wx::Pen.new(Wx::Colour.new('#777777')));dc.set_brush(Wx::Brush.new(r['status']=='done' ? (@api.orbis? ? @accent : @fg) : Wx::Colour.new('#383838')));dc.draw_rounded_rectangle(4,6,13,13,2)
+          if r['status']=='done';dc.set_pen(Wx::Pen.new(@bg,2));dc.draw_line(6,12,9,15);dc.draw_line(9,15,15,8);end
+        end
+      end
+      toggle=-> {if @write;r['status']=='done' ? mutate('task',r.merge('status'=>'todo')) : action('task_complete',{'id'=>r['id']});end}
+      check.evt_left_up{|_|toggle.call};check.evt_key_down{|e|if [Wx::K_RETURN,Wx::K_SPACE].include?(e.get_key_code);toggle.call;else;e.skip;end}
       hs.add(check,0,Wx::ALIGN_CENTER_VERTICAL|Wx::ALL,8)
-      center=Wx::BoxSizer.new(Wx::VERTICAL);title=colored_label(row,r['title'].to_s);center.add(title,0,Wx::EXPAND|Wx::BOTTOM,4)
-      note=item('notes',r['noteId']);meta=[r['project'],r['dueDate'].to_s.empty? ? nil : "Prazo #{r['dueDate']} #{r['dueTime']}",note ? "Nota: #{note['title']}" : nil].compact.reject(&:empty?).join(' · ')
-      center.add(small_label(row,meta),0,Wx::EXPAND);hs.add(center,1,Wx::ALIGN_CENTER_VERTICAL|Wx::TOP|Wx::BOTTOM,10)
-      badges=Wx::BoxSizer.new(Wx::VERTICAL)
-      badges.add(small_label(row,WorkspaceFrame::PRIORITIES[r['priority']]||'Normal',points:8),0,Wx::ALIGN_RIGHT|Wx::BOTTOM,3)
-      badges.add(small_label(row,WorkspaceFrame::TASK_STATUS[r['status']]||r['status'].to_s,points:8),0,Wx::ALIGN_RIGHT)
-      hs.add(badges,0,Wx::ALIGN_CENTER_VERTICAL|Wx::ALL,5)
-      hs.add(button(row,'Editar',enabled:@write){edit_task(r)},0,Wx::ALIGN_CENTER_VERTICAL|Wx::ALL,6)
-      [row,title].each{|w|w.evt_right_down{|_|show_context(row,task_commands(r))};w.evt_left_dclick{|_|edit_task(r) if @write}}
+      center=Wx::BoxSizer.new(Wx::VERTICAL);title=colored_label(row,r['title'].to_s);f=title.get_font;f.set_fractional_point_size(@brand=='Orbis' ? 11.25*(@orbis_font_size||10)/10.0 : 10.5) if f.respond_to?(:set_fractional_point_size);title.set_font(f);title.set_foreground_colour(@brand=='Orbis' ? orbis_tone('#92a3aa') : Wx::Colour.new('#777777')) if r['status']=='done';center.add(title,0,Wx::EXPAND|Wx::BOTTOM,4)
+      note=item('notes',r['noteId']);parent_task=item('tasks',r['parentId'])
+      meta=[r['project'],parent_task ? "Subtarefa de #{parent_task['title']}" : nil,(!r['startDate'].to_s.empty?&&!r['startTime'].to_s.empty?) ? "Início #{format_pt_date(r['startDate'])} #{r['startTime']}" : nil,r['dueDate'].to_s.empty? ? nil : "Prazo #{format_pt_date(r['dueDate'])} #{r['dueTime']}",(!r['recurrence'].to_s.empty?&&r['recurrence']!='none') ? 'Recorrente' : nil,note ? "Nota: #{note['title']}" : nil].compact.reject(&:empty?).join(' · ')
+      meta='Sem prazo' if meta.empty?
+      # The original web task row wraps the growing text column, not the
+      # entire pane. Reserve the real action/badge width before wrapping so
+      # long metadata does not intrude into buttons in a split pane.
+      reserved=narrow ? 65 : (42+(get_client_size.width>=760 ? 135 : 0)+72+(note ? 66 : 0))
+      text_width=[width-reserved,100].max
+      # Keep metadata and title in explicit text rows; Gtk native Wrap
+      # can change the label without updating its previous best height.
+      # The note reference is its own visual line in compact panes.
+      if @layout_model.leaves.size>1&&note
+        meta=meta.sub(" · Nota: #{note['title']}","\n· Nota: #{note['title']}")
+      end
+      meta_label=small_label(row,meta,points:8);meta_label.wrap(text_width);title.wrap(text_width)
+      [title,meta_label].each do |label|
+        label.invalidate_best_size if label.respond_to?(:invalidate_best_size)
+        best=label.get_best_size;line_height=label.get_char_height rescue 14
+        height=[best.height,(label.get_label.count("\n")+1)*[line_height+2,13].max].max
+        label.set_min_size([-1,height])
+      end
+      center.add(meta_label,0,Wx::EXPAND)
+      if @api.orbis?
+        # On the original compact layout a short creator + unassigned
+        # label fits one row when no note action consumes its width.
+        inline_people=@layout_model.leaves.size>1&&width>=525&&!note&&!r['createdBy'].to_s.empty?&&r['assigneeId'].to_s.empty?&&r['createdByName'].to_s.size<=16
+        people=inline_people ? Wx::BoxSizer.new(Wx::HORIZONTAL) : wrap_sizer
+        if inline_people
+          person=(@orbis_members||[]).find{|m|m['id']==r['createdBy']}||{}
+          person=person.merge('name'=>r['createdByName'].to_s.empty? ? person.fetch('name','Membro') : r['createdByName'],'avatar'=>r['createdByAvatar']||person['avatar'])
+          people.add(native_avatar(row,person,25),0,Wx::ALIGN_CENTER_VERTICAL|Wx::RIGHT,5)
+          summary=small_label(row,"Criado por #{person['name']}   Sem responsável",points:8);people.add(summary,0,Wx::ALIGN_CENTER_VERTICAL)
+        else
+        [['createdBy','createdByName','createdByAvatar','Criado por ','Criador não registrado'],['assigneeId','assigneeName','assigneeAvatar','Responsável: ','Sem responsável']].each do |id_key,name_key,avatar_key,prefix,fallback|
+          if !r[id_key].to_s.empty?
+            person=(@orbis_members||[]).find{|m|m['id']==r[id_key]}||{}
+            person=person.merge('name'=>r[name_key].to_s.empty? ? person.fetch('name','Membro') : r[name_key],'avatar'=>r[avatar_key]||person['avatar'])
+            group=Wx::BoxSizer.new(Wx::HORIZONTAL);group.add(native_avatar(row,person,25),0,Wx::ALIGN_CENTER_VERTICAL|Wx::RIGHT,5)
+            group.add(small_label(row,prefix+person['name'].to_s,points:8),0,Wx::ALIGN_CENTER_VERTICAL)
+            people.add(group,0,Wx::ALIGN_CENTER_VERTICAL|Wx::RIGHT,10)
+          else
+            people.add(small_label(row,fallback,points:8),0,Wx::ALIGN_CENTER_VERTICAL|Wx::RIGHT,8)
+          end
+        end
+        end
+        center.add(people,0,Wx::EXPAND|Wx::TOP,5)
+      end
+      hs.add(center,1,Wx::ALIGN_CENTER_VERTICAL|Wx::TOP|Wx::BOTTOM,10)
+      controls=narrow ? Wx::BoxSizer.new(Wx::HORIZONTAL) : hs
+      if get_client_size.width>=760
+        badges=Wx::BoxSizer.new(Wx::HORIZONTAL)
+        badges.add(task_tag(row,WorkspaceFrame::PRIORITIES[r['priority']]||'Normal'),0,Wx::ALIGN_CENTER_VERTICAL|Wx::RIGHT,5)
+        badges.add(task_tag(row,WorkspaceFrame::TASK_STATUS[r['status']]||r['status'].to_s),0,Wx::ALIGN_CENTER_VERTICAL)
+        controls.add(badges,0,Wx::ALIGN_CENTER_VERTICAL|Wx::ALL,5)
+      end
+      if note
+        link=button(row,'Nota',{subtle:true}){if allowed_to_change?;@selected_note=note['id'];already=@layout_model.leaves.include?('notes');navigate('notes');@tool_refreshers['notes'].call if already;end};controls.add(link,0,Wx::ALIGN_CENTER_VERTICAL|Wx::ALL,4)
+      end
+      edit=button(row,'Editar'){@write ? edit_task(r) : task_readonly(r)};controls.add(edit,0,Wx::ALIGN_CENTER_VERTICAL|Wx::ALL,6)
+      if @debug_file&&@debug_task_parent.equal?(parent);@debug_task_rows[r['id']].merge!('title'=>title,'edit'=>edit);end
+      outer.add(controls,0,Wx::EXPAND|Wx::LEFT,30) if narrow
+      [row,title].each{|w|w.evt_right_down{|_|show_context(row,task_commands(r))};w.evt_left_dclick{|_|@write ? edit_task(r) : task_readonly(r)}}
       v.add(row,0,Wx::EXPAND);row
     end
     def tasks(p,s)
       toolbar(p,s,[['+ Nova tarefa',@write,-> {edit_task}]])
       filters=Wx::BoxSizer.new(Wx::HORIZONTAL);search=text(p,'Buscar tarefas',@task_query.to_s)
-      search.set_hint('Buscar tarefas ou projetos…')
-      filters.add(search,1,Wx::EXPAND|Wx::RIGHT,6)
+      search.set_hint('Buscar tarefas ou projetos…');@debug_task_search=search if @debug_file
+      if @api.orbis?;search.set_background_colour(orbis_tone('#1e292f'));f=search.get_font;f.set_fractional_point_size(11.25*(@orbis_font_size||10)/10.0) if f.respond_to?(:set_fractional_point_size);search.set_font(f);end
+      search.set_min_size([[tool_width('tasks')-175,370].min.clamp(100,370),44]);filters.add(search,0,Wx::EXPAND|Wx::RIGHT,6)
       opts={'all'=>'Todas','open'=>'Pendentes','todo'=>'A fazer','doing'=>'Em andamento','done'=>'Concluídas','high'=>'Prioridade alta'}
-      choice=Wx::Choice.new(p,Wx::ID_ANY,choices:opts.values);choice.set_selection(opts.keys.index(@tasks_filter)||0);filters.add(choice,0,Wx::EXPAND)
-      s.add(filters,0,Wx::EXPAND|Wx::ALL,12);sc,v=scroll_rows(p,s)
+      choice=choice_control(p,Wx::ID_ANY,choices:opts.values);choice.set_selection(opts.keys.index(@tasks_filter)||0);@debug_task_filter=choice if @debug_file;choice.set_min_size([154,44]) if @api.orbis?&&tool_width('tasks')>=540;filters.add(choice,0,Wx::EXPAND)
+      margin=@layout_model.leaves.size==1 ? 26 : (@brand=='Orbis' ? 17 : 16);s.add(filters,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT,margin);s.add_spacer(@layout_model.leaves.size>1 ? 10 : margin);sc,v=scroll_rows(p,s)
       render=proc do
         v.clear(true);q=search.get_value.downcase
+        if @debug_file;@debug_task_parent=sc;@debug_task_rows={};end
         rs=rows('tasks').select{|r|([r['title'],r['project'],r['description']].join(' ').downcase.include?(q))&&case @tasks_filter;when 'all' then true;when 'open' then r['status']!='done';when 'high' then r['priority']=='high';else r['status']==@tasks_filter;end}
-        rs.sort_by{|r|[r['status']=='done' ? 1 : 0,r['dueDate'].to_s.empty? ? '9999' : r['dueDate'].to_s]}.each{|r|task_row(sc,v,r)}
+        rs.sort_by{|r|r['order'].to_f}.each{|r|task_row(sc,v,r)}
         v.add(small_label(sc,'Nenhuma tarefa encontrada.'),0,Wx::ALL,12) if rs.empty?
-        sc.layout;sc.fit_inside
+        sc.layout;sc.fit_inside;call_after{write_debug if @debug_file&&native_window_alive?(sc)}
       end
-      search.evt_text(search.get_id){|_|@task_query=search.get_value;render.call}
+      debounce=Wx::Timer.new(search);search.instance_variable_set(:@filter_timer,debounce);search.evt_timer(debounce.get_id){render.call};search.evt_text(search.get_id){|_|@task_query=search.get_value;debounce.start_once(140)}
       choice.evt_choice(choice.get_id){|_|@tasks_filter=opts.keys[choice.get_selection];render.call};render.call
+      trash=rows('tasks',trash:true)
+      unless trash.empty?
+        s.add(button(p,"Lixeira de tarefas (#{trash.size})"){
+          names=trash.map{|r|r['title'].to_s+' · '+r['id'][0,5]}
+          f=form('Restaurar tarefas',[['task','Tarefa',names.first,names]])
+          mutate('task',{'id'=>trash[names.index(f['task'])||0]['id']},'restore') if f&&@write
+        },0,Wx::ALL,12)
+      end
+    end
+    # Layout from measured native glyph widths, not a fixed pixel offset. The
+    # same rectangles drive painting and input, including long titles and people.
+    def kanban_wrap(dc,value,width)
+      lines=[]
+      value.to_s.split("\n",-1).each do |paragraph|
+        line=''
+        paragraph.split(/\s+/).each do |word|
+          next if word.empty?
+          candidate=line.empty? ? word : "#{line} #{word}"
+          if dc.get_text_extent(candidate)[0]<=width;line=candidate;next;end
+          lines<<line unless line.empty?;line=word.dup
+          while line.length>1&&dc.get_text_extent(line)[0]>width
+            n=1;n+=1 while n<line.length&&dc.get_text_extent(line[0,n+1])[0]<=width
+            lines<<line.slice!(0,n)
+          end
+        end
+        lines<<line unless line.empty?
+      end
+      lines.empty? ? [''] : lines
+    end
+    def kanban_font(css_px,bold=false)
+      scale=@api.orbis? ? (@orbis_font_size||10)/10.0 : 1.0
+      points=css_px*0.75*scale;f=Wx::Font.new(points.round,Wx::FONTFAMILY_MODERN,Wx::FONTSTYLE_NORMAL,bold ? (Wx.const_defined?(:FONTWEIGHT_SEMIBOLD) ? Wx::FONTWEIGHT_SEMIBOLD : Wx::FONTWEIGHT_BOLD) : Wx::FONTWEIGHT_NORMAL,false,@font_face)
+      f.set_fractional_point_size(points) if f.respond_to?(:set_fractional_point_size);f
+    end
+    def kanban_card_plan(t,width)
+      result={};width=[width,186].max;limit=width-24
+      Wx::MemoryDC.draw_on(Wx::Bitmap.new(1,1)) do |dc|
+        title_font=kanban_font(@api.orbis? ? 15 : 14,true);meta_font=kanban_font(@api.orbis? ? 12 : 11);person_font=kanban_font(11);chip_font=kanban_font(10);action_font=kanban_font(14)
+        y=12;pieces=[]
+        dc.set_font(title_font);title_lines=kanban_wrap(dc,t['title'],limit);line_h=[dc.get_text_extent('Ag')[1]+2,19].max
+        title_lines.each{|line|pieces<<[line,12,y,title_font,@fg];y+=line_h};title_end=y
+        y+=5;dc.set_font(meta_font);meta=[t['project'],t['dueDate'].to_s.empty? ? 'Sem prazo' : [format_pt_date(t['dueDate']),t['dueTime']].compact.reject(&:empty?).join(' ')].compact.reject(&:empty?).join(' · ')
+        muted=@api.orbis? ? orbis_tone('#a9bbc1') : Wx::Colour.new('#999999')
+        kanban_wrap(dc,meta,limit).each{|line|pieces<<[line,12,y,meta_font,muted];y+=[dc.get_text_extent('Ag')[1]+2,15].max}
+        y+=5;dc.set_font(chip_font);priority=WorkspaceFrame::PRIORITIES[t['priority']]||'Normal';pw=dc.get_text_extent(priority)[0]+14;chip=[12,y,pw,20];pieces<<[priority,19,y+2,chip_font,@fg];y+=20
+        avatars=[]
+        if @api.orbis?
+          y+=7;dc.set_font(person_font);ph=[dc.get_text_extent('Ag')[1]+2,15].max
+          creator=t['createdByName'].to_s;assignee=t['assigneeName'].to_s
+          groups=[[creator.empty? ? 'Criador não registrado' : "Criado por #{creator}",creator],[assignee.empty? ? 'Sem responsável' : "Responsável: #{assignee}",assignee]]
+          x=12;row_height=0
+          groups.each do |value,name|
+            icon=name.empty? ? 0 : 25;natural=dc.get_text_extent(value)[0]+icon
+            if x>12&&x+natural>width-12;y+=row_height+5;x=12;row_height=0;end
+            available=width-12-x-icon;lines=kanban_wrap(dc,value,[available,20].max)
+            if icon>0;avatars<<[x+10,y+10,name.split.first[0].upcase,person_font];end
+            lines.each_with_index{|line,i|pieces<<[line,x+icon,y+i*ph,person_font,muted]}
+            row_height=[row_height,lines.size*ph,icon>0 ? 25 : 0].max
+            x+=natural+10
+          end
+          y+=row_height
+        end
+        y+=10;dc.set_font(action_font)
+        edit=[12,y,76,44];move=[95,y,[92,limit-83].min,44];move_label=!@api.orbis?&&t['status']=='done' ? 'Reabrir' : 'Mover →'
+        result={pieces:pieces,chip:chip,avatars:avatars,edit:edit,move:move,move_label:move_label,action_font:action_font,title_end:title_end,title_lines:title_lines.size,height:y+56,width:width}
+      end
+      result
     end
     def kanban(p,s)
       cols=Array(@state['kanbanColumns']);cols=WorkspaceFrame::TASK_STATUS.map{|id,title|{'id'=>id,'title'=>title,'kind'=>id}} if cols.empty?
-      toolbar(p,s,[['+ Cartão',@write,-> {edit_task}],['Configurar colunas',@api.orbis?&&@is_owner,-> {edit_columns(cols)}]])
-      sc=Wx::ScrolledWindow.new(p,Wx::ID_ANY,style:Wx::HSCROLL|Wx::VSCROLL|Wx::BORDER_NONE);sc.set_background_colour(@bg);sc.set_scroll_rate(12,12);hs=Wx::BoxSizer.new(Wx::HORIZONTAL);sc.set_sizer(hs);targets={};@kanban_debug_targets=targets;@kanban_debug_cards={}
-      drag=nil
-      cols.each do |c|
-        column=Wx::Panel.new(sc);column.set_background_colour(@surface);column.set_min_size([200,240]);targets[c['id']]=column
+      actions=[['+ Cartão',@write,-> {edit_task}]];actions<<['Configurar colunas',@is_owner,-> {edit_columns(cols)}] if @api.orbis?;toolbar(p,s,actions)
+      sc=Wx::ScrolledWindow.new(p,Wx::ID_ANY,style:Wx::HSCROLL|Wx::VSCROLL|Wx::BORDER_NONE);sc.set_background_colour(@bg);sc.set_scroll_rate(12,12);hs=Wx::BoxSizer.new(Wx::HORIZONTAL);sc.set_sizer(hs);targets={};@kanban_debug_targets=targets;@kanban_debug_cards={};@kanban_debug_plans={}
+      drag=nil;column_cards={};headers={};reflow_pending=false
+      # Native captured drag needs edge scrolling when a modular pane only
+      # exposes a portion of the board. Stop immediately on release/capture loss.
+      edge_timer=Wx::Timer.new(sc)
+      sc.evt_timer(edge_timer.get_id) do
+        next unless drag&&native_window_alive?(sc)
+        pos=Wx.get_mouse_position;drag[:moved]||=(pos.x-drag[:start].x).abs+(pos.y-drag[:start].y).abs>7
+        next unless drag[:moved]
+        r=sc.get_screen_rect;edge=26
+        next unless pos.x.between?(r.x,r.x+r.width)&&pos.y.between?(r.y,r.y+r.height)
+        origin=sc.get_view_start;ox=origin.respond_to?(:x) ? origin.x : origin[0];oy=origin.respond_to?(:y) ? origin.y : origin[1]
+        dx=pos.x<r.x+edge ? -1 : pos.x>r.x+r.width-edge ? 1 : 0
+        dy=pos.y<r.y+edge ? -1 : pos.y>r.y+r.height-edge ? 1 : 0
+        virtual=sc.get_virtual_size;client=sc.get_client_size
+        vw,vh=virtual.respond_to?(:width) ? [virtual.width,virtual.height] : virtual
+        cw,ch=client.respond_to?(:width) ? [client.width,client.height] : client
+        max_x=[((vw-cw)/12.0).ceil,0].max
+        max_y=[((vh-ch)/12.0).ceil,0].max
+        warn("KANBAN edge #{ox},#{oy} delta=#{dx},#{dy} max=#{max_x},#{max_y}") if ENV['DOCK_TRACE']&&(dx!=0||dy!=0)
+        nx=(ox+dx).clamp(0,max_x);ny=(oy+dy).clamp(0,max_y)
+        if nx!=ox||ny!=oy
+          sc.scroll(nx,ny);write_debug if @debug_file
+        end
+      end
+      sc.evt_window_destroy{|e|edge_timer.stop if e.get_event_object==sc;e.skip}
+      wide=@layout_model.leaves.size==1&&tool_width('kanban')>=760
+      gutter=wide ? (@api.orbis? ? 30 : 26) : 16
+      initial_width=[210,(tool_width('kanban')-gutter*2-14*(cols.size-1))/cols.size].max
+      reflow=-> {
+        next unless native_window_alive?(sc)
+        reflow_pending=false
+        min_height=column_cards.filter_map do |column,cards|
+          next unless native_window_alive?(column)
+          height=cards.sum{|card|card.get_min_size.height+9}
+          header=headers[column];head_height=native_window_alive?(header) ? header.get_best_size.height : 46
+          head_height+height+50
+        end.max||420
+        column_cards.each_key{|column|column.set_min_size([210,[420,min_height].max]) if native_window_alive?(column)&&column.get_min_size.height!=[420,min_height].max}
+        sc.layout;sc.fit_inside;write_debug if @debug_file
+      }
+      request_reflow=-> {unless reflow_pending;reflow_pending=true;call_after{reflow.call};end}
+      inside=->(r,x,y){x>=r[0]&&x<r[0]+r[2]&&y>=r[1]&&y<r[1]+r[3]}
+      cols.each_with_index do |c,index|
+        next_column=cols[(index+1)%cols.size]
+        column=Wx::Panel.new(sc);color=@brand=='Mirandesk' ? Wx::Colour.new('#080808') : orbis_tone('#20282f');column.set_background_colour(color);column.set_min_size([210,420]);targets[c['id']]=column;column_cards[column]=[]
+        column.evt_paint do
+          column.paint do |dc|
+            w,h=column.get_client_size.width,column.get_client_size.height;dc.set_background(Wx::Brush.new(@bg));dc.clear;dc.set_pen(Wx::Pen.new(@line));dc.set_brush(Wx::Brush.new(column.get_background_colour));dc.draw_rounded_rectangle(0,0,w-1,h-1,@api.orbis? ? 10 : 5)
+          end
+        end
         cs=Wx::BoxSizer.new(Wx::VERTICAL);column.set_sizer(cs)
-        rs=rows('tasks').select{|t|(t['kanbanColumnId']||t['status'])==c['id']}
-        label=colored_label(column,c['title']);cs.add(label,0,Wx::ALL,12);cs.add(small_label(column,"#{rs.size} cartões"),0,Wx::LEFT|Wx::BOTTOM,12)
+        rs=rows('tasks').select{|t|(t['kanbanColumnId']||t['status'])==c['id']}.sort_by{|t|t['order'].to_f}
+        head=Wx::Panel.new(column);head.set_background_colour(color);head_sizer=Wx::BoxSizer.new(Wx::HORIZONTAL);head.set_sizer(head_sizer);headers[column]=head
+        labels=Wx::BoxSizer.new(Wx::VERTICAL);label=colored_label(head,c['title']);label.set_font(kanban_font(@api.orbis? ? 15 : 14,true));label.wrap([initial_width-65,100].max)
+        labels.add(label,0,Wx::BOTTOM,3);count=small_label(head,"#{rs.size} cartões"+(@api.orbis? ? " · #{WorkspaceFrame::TASK_STATUS[c['kind']]}" : ""));count.set_font(kanban_font(@api.orbis? ? 12 : 11));count.wrap([initial_width-65,100].max);labels.add(count,0);head_sizer.add(labels,1,Wx::EXPAND)
+        plus=button(head,'+',{subtle:true,points:12},enabled:@write){edit_task({'id'=>uid,'title'=>'','status'=>c['kind'],'kanbanColumnId'=>c['id'],'priority'=>'normal','recurrence'=>'none'})};plus.set_min_size([28,32]);head_sizer.add(plus,0,Wx::ALIGN_CENTER_VERTICAL)
+        cs.add(head,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::TOP,12);cs.add_spacer(23)
         rs.each do |t|
-          card=Wx::Panel.new(column);card.set_background_colour(@bg);card.set_min_size([-1,66]);@kanban_debug_cards[t['id']]=card
+          card=Wx::Panel.new(column);card.set_background_colour(@brand=='Mirandesk' ? Wx::Colour.new('#121212') : orbis_tone('#2b373e'))
+          plan=kanban_card_plan(t,initial_width-24);card.set_min_size([-1,plan[:height]]);column_cards[column]<<card;@kanban_debug_cards[t['id']]=card;@kanban_debug_plans[t['id']]=plan
+          card.evt_size do |ev|
+            width=card.get_client_size.width
+            if width>=186&&width!=plan[:width]
+              plan=kanban_card_plan(t,width);card.set_min_size([-1,plan[:height]]);@kanban_debug_plans[t['id']]=plan;card.refresh;request_reflow.call
+            end
+            ev.skip
+          end
           card.evt_paint do
             card.paint do |dc|
-              dc.set_background(Wx::Brush.new(@bg));dc.clear;dc.set_pen(Wx::Pen.new(@line));dc.set_brush(Wx::Brush.new(@bg));dc.draw_rounded_rectangle(0,0,card.get_client_size.width-1,card.get_client_size.height-1,3)
-              dc.set_font(get_font);dc.set_text_foreground(@fg);dc.draw_text(t['title'].to_s,10,10)
-              dc.set_font(Wx::Font.new(8,Wx::FONTFAMILY_MODERN,Wx::FONTSTYLE_NORMAL,Wx::FONTWEIGHT_NORMAL,false,@font_face));dc.set_text_foreground(Wx::Colour.new('#999999'));dc.draw_text([WorkspaceFrame::PRIORITIES[t['priority']],t['dueDate'],t['project']].compact.reject(&:empty?).join(' · '),10,39)
+              dc.set_background(Wx::Brush.new(column.get_background_colour));dc.clear;dc.set_pen(Wx::Pen.new(@line));dc.set_brush(Wx::Brush.new(card.get_background_colour));dc.draw_rounded_rectangle(0,0,card.get_client_size.width-1,card.get_client_size.height-1,@api.orbis? ? 8 : 3)
+              dc.set_brush(Wx::TRANSPARENT_BRUSH);dc.draw_rounded_rectangle(*plan[:chip],@api.orbis? ? 8 : 3)
+              plan[:avatars].each do |x,y,letter,font|
+                dc.set_pen(Wx::Pen.new(@accent));dc.set_brush(Wx::TRANSPARENT_BRUSH);dc.draw_circle(x,y,10);dc.set_font(font);dc.set_text_foreground(@accent);tw,th=dc.get_text_extent(letter);dc.draw_text(letter,x-tw/2,y-th/2)
+              end
+              plan[:pieces].each{|line,x,y,font,color|dc.set_font(font);dc.set_text_foreground(color);dc.draw_text(line,x,y)}
+              dc.set_font(plan[:action_font]);dc.set_text_foreground(@fg)
+              [[plan[:edit],'Editar'],[plan[:move],plan[:move_label]]].each_with_index do |(r,label_text),j|
+                if j==1;dc.set_pen(Wx::Pen.new(@line));dc.set_brush(Wx::TRANSPARENT_BRUSH);dc.draw_rounded_rectangle(*r,3);end
+                tw,th=dc.get_text_extent(label_text);dc.draw_text(label_text,r[0]+(r[2]-tw)/2,r[1]+(r[3]-th)/2)
+              end
             end
           end
-          card.set_cursor(Wx::Cursor.new(Wx::CURSOR_HAND));card.evt_left_dclick{|_|edit_task(t) if @write}
+          card.set_cursor(Wx::Cursor.new(Wx::CURSOR_HAND));card.set_can_focus(true)
           card.evt_right_down{|_|show_context(card,task_commands(t).merge(cols.to_h{|dest|["Mover → #{dest['title']}",-> {move_task(t,dest)}]})) if @write}
+          open_task=-> {@write ? edit_task(t) : task_readonly(t)}
+          card.evt_key_down{|e|if [Wx::K_RETURN,Wx::K_SPACE].include?(e.get_key_code);call_after{open_task.call};else;e.skip;end}
           if @write
             card.evt_left_down do |_|
-              drag={source:card,task:t,start:Wx.get_mouse_position};@canvas_drag=true;card.capture_mouse unless card.has_capture?
+              drag={source:card,task:t,start:Wx.get_mouse_position};@canvas_drag=true;card.capture_mouse unless card.has_capture?;edge_timer.start(65);warn('KANBAN down '+t['id']) if ENV['DOCK_TRACE']
             end
             card.evt_motion do |e|
               if drag&&drag[:source]==card&&e.left_is_down
                 pos=Wx.get_mouse_position;drag[:moved]||=(pos.x-drag[:start].x).abs+(pos.y-drag[:start].y).abs>7
-                targets.each_value{|col|r=col.get_screen_rect;col.set_background_colour(pos.x.between?(r.x,r.x+r.width)&&pos.y.between?(r.y,r.y+r.height) ? @line : @surface);col.refresh}
+                targets.each_value{|col|r=col.get_screen_rect;col.set_background_colour(pos.x.between?(r.x,r.x+r.width)&&pos.y.between?(r.y,r.y+r.height) ? @line : color);col.refresh}
               end
               e.skip
             end
-            card.evt_left_up do |_|
+            card.evt_left_up do |e|
               if drag&&drag[:source]==card
-                pos=Wx.get_mouse_position;info=drag;drag=nil;@canvas_drag=false;card.release_mouse if card.has_capture?
-                targets.each_value{|col|col.set_background_colour(@surface);col.refresh}
-                dest=cols.find{|d|r=targets[d['id']].get_screen_rect;pos.x.between?(r.x,r.x+r.width)&&pos.y.between?(r.y,r.y+r.height)}
-                move_task(t,dest) if info[:moved]&&dest&&dest['id']!=c['id']
+                pos=Wx.get_mouse_position;info=drag;drag=nil;edge_timer.stop;@canvas_drag=false;card.release_mouse if card.has_capture?
+                targets.each_value{|col|col.set_background_colour(color);col.refresh}
+                viewport=sc.get_screen_rect
+                dest=cols.find{|d|r=targets[d['id']].get_screen_rect;pos.x.between?(r.x,r.x+r.width)&&pos.y.between?(r.y,r.y+r.height)} if pos.x.between?(viewport.x,viewport.x+viewport.width)&&pos.y.between?(viewport.y,viewport.y+viewport.height)
+                warn("KANBAN up #{t['id']} moved=#{info[:moved]} target=#{dest&&dest['id']} pos=#{pos.x},#{pos.y}") if ENV['DOCK_TRACE']
+                if info[:moved]
+                  move_task(t,dest) if dest&&dest['id']!=c['id']
+                elsif inside.call(plan[:move],e.x,e.y);move_task(t,next_column)
+                elsif inside.call(plan[:edit],e.x,e.y)||e.y<=plan[:title_end];open_task.call
+                end
               end
             end
-            card.evt_mouse_capture_lost{|_|drag=nil;@canvas_drag=false} if card.respond_to?(:evt_mouse_capture_lost)
+            card.evt_mouse_capture_lost{|_|warn('KANBAN capture lost') if ENV['DOCK_TRACE'];drag=nil;edge_timer.stop;@canvas_drag=false;targets.each_value{|col|col.set_background_colour(color);col.refresh}} if card.respond_to?(:evt_mouse_capture_lost)
+          else
+            card.evt_left_up{|e|open_task.call if e.y<=plan[:title_end]||inside.call(plan[:edit],e.x,e.y)}
           end
-          cs.add(card,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::BOTTOM,8)
+          cs.add(card,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT,12);cs.add_spacer(9)
         end
-        cs.add(button(column,'+ Cartão',enabled:@write){edit_task({'id'=>uid,'title'=>'','status'=>c['kind'],'kanbanColumnId'=>c['id'],'priority'=>'normal','recurrence'=>'none'})},0,Wx::EXPAND|Wx::ALL,8);cs.add_stretch_spacer
-        hs.add(column,1,Wx::EXPAND|Wx::ALL,5)
+        cs.add_spacer(12);hs.add(column,1,Wx::ALIGN_TOP|Wx::RIGHT,index==cols.size-1 ? 0 : 14)
       end
-      sc.fit_inside;s.add(sc,1,Wx::EXPAND|Wx::ALL,10);call_after{write_debug} if @debug_file
+      s.add(sc,1,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::BOTTOM,gutter);sc.fit_inside;request_reflow.call
+      if @debug_file
+        @kanban_debug_viewport=sc;sc.evt_scrollwin{|e|e.skip;call_after{write_debug if native_window_alive?(sc)}};sc.evt_mousewheel{|e|e.skip;call_after{write_debug if native_window_alive?(sc)}}
+      end
     end
     def notes(p,s)
-      toolbar(p,s,[['Rede de notas',true,-> {navigate('graph')}],['+ Nova nota',@write,-> {new_note}],['Lixeira',true,-> {if allowed_to_change?;@notes_trash=!@notes_trash;@tool_refreshers['notes'].call;end}]])
+      phone_width=get_client_size.width<760&&@layout_model.leaves.size==1
+      phone_orbis=phone_width&&@brand=='Orbis'
+      if phone_orbis
+        bar=wrap_sizer
+        options=@notes_trash ? [['Voltar às notas',true,-> {@notes_trash=false;@tool_refreshers['notes'].call}]] : [['Rede de notas',true,-> {navigate('graph')}],['+ Nova nota',@write,-> {new_note}]]
+        options.each{|label,enabled,fn|b=button(p,label,{points:12},enabled:enabled,&fn);b.set_min_size([label.start_with?('+') ? 139 : [(label.size*9.6+22).round,110].max,44]);bar.add(b,0,Wx::RIGHT,6)}
+        s.add_spacer(11);s.add(bar,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT,16);s.add_spacer(15)
+      else
+        toolbar(p,s,@notes_trash ? [['Voltar às notas',true,-> {@notes_trash=false;@tool_refreshers['notes'].call}]] : [['Rede de notas',true,-> {navigate('graph')}],['+ Nova nota',@write,-> {new_note}]])
+      end
       records=rows('notes',trash:!!@notes_trash)
       @selected_note=records.first&.fetch('id',nil) unless records.any?{|r|r['id']==@selected_note}
-      docked=@layout_model.leaves.size>1
+      docked=@layout_model.leaves.size>1||tool_width('notes')<850
+      outer=p;outer_s=s;editor_scroll=nil
+      if docked
+        editor_scroll=Wx::ScrolledWindow.new(outer,Wx::ID_ANY,style:Wx::VSCROLL|Wx::BORDER_NONE)
+        editor_scroll.set_background_colour(@bg);editor_scroll.set_scroll_rate(0,12)
+        p=Wx::Panel.new(editor_scroll);p.set_background_colour(@bg);s=Wx::BoxSizer.new(Wx::VERTICAL);p.set_sizer(s)
+        p.set_min_size([[tool_width('notes')-18,240].max,440])
+        scroll_sizer=Wx::BoxSizer.new(Wx::VERTICAL);scroll_sizer.add(p,0,Wx::EXPAND);editor_scroll.set_sizer(scroll_sizer)
+        outer_s.add(editor_scroll,1,Wx::EXPAND|Wx::LEFT|Wx::RIGHT,10)
+      end
+      fit_editor=-> {if editor_scroll;min=s.get_min_size;p.set_min_size([[tool_width('notes')-18,240].max,min.height]);p.layout;editor_scroll.fit_inside;end}
       wrap=Wx::BoxSizer.new(docked ? Wx::VERTICAL : Wx::HORIZONTAL)
       left=Wx::Panel.new(p);left.set_background_colour(@bg);ls=Wx::BoxSizer.new(docked ? Wx::HORIZONTAL : Wx::VERTICAL);left.set_sizer(ls)
-      search=text(left,'',@notes_query.to_s);search.set_hint('Buscar notas…');search.set_min_size(docked ? [160,32] : [190,32]);ls.add(search,0,(docked ? Wx::ALIGN_TOP : Wx::EXPAND)|Wx::ALL,6)
+      search=text(left,'',@notes_query.to_s);search.set_hint('Buscar notas…');search.set_min_size(phone_width ? [[(tool_width('notes')*0.34).round,220].min,42] : (docked ? [[(tool_width('notes')*0.34).round,200].min,42] : [190,42]));if phone_orbis
+        search.set_min_size([[(tool_width('notes')*0.367).round,235].min,44]);search.set_background_colour(orbis_tone('#1e292f'));font=Wx::Font.new(12,Wx::FONTFAMILY_MODERN,Wx::FONTSTYLE_NORMAL,Wx::FONTWEIGHT_NORMAL,false,@font_face);search.set_font(font);ls.add(search,0,Wx::ALIGN_CENTER_VERTICAL|Wx::RIGHT,7)
+      else
+        ls.add(search,0,(phone_width ? Wx::ALIGN_CENTER_VERTICAL : (docked ? Wx::ALIGN_TOP : Wx::EXPAND))|Wx::ALL,6)
+      end
       listp=Wx::ScrolledWindow.new(left,Wx::ID_ANY,style:Wx::VSCROLL|Wx::BORDER_NONE);listp.set_background_colour(@bg);listp.set_scroll_rate(0,12)
-      listp.set_min_size(docked ? [180,96] : [205,-1])
-      lv=Wx::BoxSizer.new(Wx::VERTICAL);listp.set_sizer(lv);ls.add(listp,1,Wx::EXPAND|Wx::LEFT|Wx::RIGHT,6)
+      listp.set_min_size(docked ? [phone_width ? 160 : 180,[records.size*65,65].max.clamp(65,195)] : [218,-1])
+      lv=Wx::BoxSizer.new(Wx::VERTICAL);listp.set_sizer(lv);ls.add(listp,phone_width ? 0 : 1,Wx::EXPAND|Wx::LEFT|Wx::RIGHT,phone_orbis ? 0 : 6)
       select_note=->(r){if allowed_to_change?;@selected_note=r['id'];@tool_refreshers['notes'].call;end}
       redraw=proc do
         lv.clear(true)
-        records.select{|r|[r['title'],r['body']].join(' ').downcase.include?(search.get_value.downcase)}.sort_by{|r|r['updatedAt'].to_s}.reverse.each do |r|
-          c=Wx::Panel.new(listp);c.set_background_colour(r['id']==@selected_note ? @surface : @bg);cv=Wx::BoxSizer.new(Wx::VERTICAL);c.set_sizer(cv)
-          title=colored_label(c,r['title'].to_s);date=small_label(c,r['updatedAt'].to_s[0,10],points:8)
-          cv.add(title,0,Wx::EXPAND|Wx::LEFT|Wx::TOP,6);cv.add(date,0,Wx::ALL,6);separator(c,cv)
+        records.select{|r|[r['title'],r['body']].join(' ').downcase.include?(search.get_value.downcase)}.each_with_index.sort{|(a,i),(b,j)|(b['updatedAt'].to_s<=>a['updatedAt'].to_s).nonzero?||i<=>j}.map(&:first).each do |r|
+          c=Wx::Panel.new(listp);c.set_background_colour(r['id']==@selected_note ? (phone_orbis ? orbis_tone('#2c3941') : @surface) : @bg);cv=Wx::BoxSizer.new(Wx::VERTICAL);c.set_sizer(cv)
+          if phone_width
+            c.evt_paint do
+              c.paint do |dc|
+                dc.set_background(Wx::Brush.new(c.get_background_colour));dc.clear;dc.set_pen(Wx::Pen.new(r['id']==@selected_note ? @fg : @line));dc.set_brush(Wx::TRANSPARENT_BRUSH);if phone_orbis;dc.draw_rounded_rectangle(0,0,c.get_client_size.width-1,c.get_client_size.height-1,8);else;dc.draw_rectangle(0,0,c.get_client_size.width-1,c.get_client_size.height-1);end
+              end
+            end
+          elsif r['id']==@selected_note
+            c.evt_paint do
+              c.paint do |dc|
+                dc.set_background(Wx::Brush.new(@surface));dc.clear;dc.set_pen(Wx::Pen.new(@fg,2));dc.draw_line(1,0,1,c.get_client_size.height)
+              end
+            end
+          end
+          title=colored_label(c,r['title'].to_s);if phone_orbis;f=title.get_font;f.set_fractional_point_size(11.25*(@orbis_font_size||10)/10.0) if f.respond_to?(:set_fractional_point_size);title.set_font(f);title.wrap(142);end;date=small_label(c,format_pt_date((Time.parse(r['updatedAt'].to_s).getlocal.to_date.to_s rescue r['updatedAt'].to_s[0,10])),points:8)
+          if phone_orbis
+            cv.add(title,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::TOP,9);cv.add(date,0,Wx::LEFT|Wx::RIGHT|Wx::TOP,9);cv.add_spacer(9)
+          else
+            cv.add(title,0,Wx::EXPAND|Wx::LEFT|Wx::TOP,9);cv.add(date,0,Wx::ALL,9);separator(c,cv)
+          end
           [c,title,date].each{|w|w.set_cursor(Wx::Cursor.new(Wx::CURSOR_HAND));w.evt_left_up{|_|if @notes_trash;mutate('note',{'id'=>r['id']},'restore') if @write&&confirm('Restaurar esta nota?');else;select_note.call(r);end};w.evt_right_down{|_|show_context(c,@notes_trash ? {'Restaurar'=>-> {mutate('note',{'id'=>r['id']},'restore')}} : {'Abrir'=>-> {select_note.call(r)},'Duplicar'=>-> {mutate('note',r.slice('title','body','links').merge('id'=>uid))},'Mover à lixeira'=>-> {mutate('note',{'id'=>r['id']},'delete') if @write&&confirm('Mover à lixeira?')}})}}
           lv.add(c,0,Wx::EXPAND)
         end
-        listp.fit_inside;listp.layout
+        if phone_width;listp.set_min_size([160,lv.get_min_size.height.clamp(60,220)]);end
+        listp.fit_inside;listp.layout;left.layout
       end
       search.evt_text(search.get_id){|_|@notes_query=search.get_value;redraw.call};redraw.call
-      wrap.add(left,docked ? 0 : 0,Wx::EXPAND|Wx::ALL,6)
-      if @notes_trash;s.add(wrap,1,Wx::EXPAND);return;end
+      wrap.add(left,0,Wx::EXPAND|Wx::RIGHT,docked ? 6 : 14);if docked;wrap.add_spacer(6) if phone_orbis;separator(p,wrap);wrap.add_spacer(12);end
+      if @notes_trash;s.add(wrap,1,Wx::EXPAND);fit_editor.call;return;end
       n=item('notes',@selected_note)
       if n
         right=Wx::Panel.new(p);right.set_background_colour(@bg);rs=Wx::BoxSizer.new(Wx::VERTICAL);right.set_sizer(rs)
-        title=text(right,'Título',n['title']);title.set_font(Wx::Font.new(18,Wx::FONTFAMILY_MODERN,Wx::FONTSTYLE_NORMAL,Wx::FONTWEIGHT_NORMAL,false,@font_face));title.set_min_size([-1,40])
-        body=text(right,'Texto',n['body'],multi:true);body.set_min_size([-1,35]);body.set_hint('Escreva em Markdown. Use [[Nome da nota]] para vincular.')
-        title.enable(@write);body.enable(@write)
-        rs.add(title,0,Wx::EXPAND|Wx::ALL,5);separator(right,rs)
-        links=Array(n['links']).dup;previewing=false
-        preview=Wx::TextCtrl.new(right,Wx::ID_ANY,'',style:Wx::TE_MULTILINE|Wx::TE_READONLY|Wx::TE_RICH2);preview.set_background_colour(@bg);preview.set_foreground_colour(@fg);preview.set_font(get_font);preview.hide
-        status=small_label(right,'Salvo',points:8)
-        mark=-> {@notes_dirty=true;status.set_label('● Não salvo')}
-        title.evt_text(title.get_id){|_|mark.call};body.evt_text(body.get_id){|_|mark.call}
-        save=-> {found=body.get_value.scan(/\[\[([^\]]+)\]\]/).flatten.filter_map{|name|records.find{|x|x['title'].to_s.casecmp?(name.strip)||x['id']==name}&.fetch('id',nil)};mutate('note',n.merge('title'=>title.get_value,'body'=>body.get_value,'links'=>(links+found).uniq))}
-        actions=wrap_sizer
-        actions.add(button(right,'Visualizar'){previewing=!previewing;if previewing;render_markdown(preview,body.get_value);end;body.show(!previewing);preview.show(previewing);right.layout},0,Wx::ALL,3)
-        actions.add(button(right,'Salvar',enabled:@write){save.call},0,Wx::ALL,3)
-        actions.add(status,0,Wx::ALIGN_CENTER_VERTICAL|Wx::ALL,4)
-        actions.add(button(right,'Vincular nota',enabled:@write){others=records.reject{|r|r['id']==n['id']||links.include?(r['id'])};unless others.empty?;names=others.map{|r|r['title']+' · '+r['id'][0,5]};f=form('Vincular nota',[['target','Nota relacionada',names.first,names]]);if f;links<<others[names.index(f['target'])]['id'];mark.call;save.call;end;end},0,Wx::ALL,3)
-        if docked&&!links.empty?;actions.add(button(right,'↗ Vínculos'){show_context(right,links.filter_map{|id|rel=item('notes',id);rel ? [rel['title'],-> {select_note.call(rel)}] : nil}.to_h)},0,Wx::ALL,3);end
-        actions.add(button(right,'Lixeira',enabled:@write){if confirm('Mover esta nota para a lixeira?');@notes_dirty=false;mutate('note',{'id'=>n['id']},'delete');end},0,Wx::ALL,3)
-        rs.add(actions,0,Wx::EXPAND);rs.add(body,1,Wx::EXPAND|Wx::ALL,6);rs.add(preview,1,Wx::EXPAND|Wx::ALL,6)
-        linked=links.filter_map{|id|item('notes',id)}
-        unless linked.empty?||docked
-          toolbar(right,rs,linked.map{|rel|["↗ #{rel['title']}",true,-> {select_note.call(rel)}]})
+        title=Wx::TextCtrl.new(right,Wx::ID_ANY,n['title'].to_s,style:Wx::BORDER_NONE);title.set_background_colour(@bg);title.set_foreground_colour(@fg);title.set_font(Wx::Font.new(18,Wx::FONTFAMILY_MODERN,Wx::FONTSTYLE_NORMAL,Wx::FONTWEIGHT_NORMAL,false,@font_face));title.set_min_size([-1,docked ? 58 : 40])
+        body_parent=right
+        if phone_orbis
+          body_parent=Wx::Panel.new(right);body_parent.set_background_colour(orbis_tone('#1e272c'));body_parent.set_sizer(Wx::BoxSizer.new(Wx::VERTICAL));body_parent.evt_paint do
+            body_parent.paint do |dc|
+              dc.set_background(Wx::Brush.new(@bg));dc.clear;dc.set_pen(Wx::Pen.new(orbis_tone('#4a5e66')));dc.set_brush(Wx::Brush.new(orbis_tone('#1e272c')));dc.draw_rounded_rectangle(0,0,body_parent.get_client_size.width-1,body_parent.get_client_size.height-1,8)
+            end
+          end
         end
-        backlinks=records.select{|x|Array(x['links']).include?(n['id'])};unless backlinks.empty?||docked;rs.add(small_label(right,'REFERÊNCIAS RECEBIDAS'),0,Wx::ALL,5);toolbar(right,rs,backlinks.map{|r|[r['title'],true,-> {select_note.call(r)}]});end
+        body=Wx::RTC::RichTextCtrl.new(body_parent,Wx::ID_ANY,'',style:Wx::TE_MULTILINE|(phone_orbis ? Wx::BORDER_NONE : Wx::BORDER_SIMPLE))
+        note_bg=@brand=='Mirandesk' ? Wx::Colour.new('#050505') : orbis_tone('#1e272c');body.set_background_colour(note_bg);body.set_foreground_colour(@fg)
+        note_font=Wx::Font.new(10,Wx::FONTFAMILY_MODERN,Wx::FONTSTYLE_NORMAL,Wx::FONTWEIGHT_NORMAL,false,@font_face);note_font.set_fractional_point_size(@brand=='Orbis'&&!phone_orbis ? 10.5 : 9.75) if note_font.respond_to?(:set_fractional_point_size)
+        attr=Wx::RTC::RichTextAttr.new;attr.set_font(note_font);attr.set_text_colour(@fg);attr.set_background_colour(note_bg);attr.set_line_spacing(@brand=='Orbis'&&!phone_orbis ? 14 : 13)
+        body.set_basic_style(attr);body.set_default_style(attr);body.set_value(n['body'].to_s);body.set_margins(phone_orbis ? 12 : 14,12);body.set_hint('Escreva em Markdown. Use [[Nome da nota]] para vincular.')
+        body.set_min_size([-1,docked ? (phone_width ? [(get_client_size.height*0.46).round,225].max : [(get_client_size.height*0.24).round,120].max) : 35])
+        # Markdown is plain source, never import rich clipboard styles/images.
+        body.evt_text_paste(body.get_id) do |event|
+          pasted=false;Wx::Clipboard.open{|cb|data=Wx::TextDataObject.new;if cb.get_data(data);body.write_text(data.get_text);pasted=true;end};event.skip unless pasted
+        end
+        title.enable(@write);body.enable(@write)
+        rs.add(title,0,Wx::EXPAND|Wx::ALL,docked ? 0 : 5);separator(right,rs)
+        links=Array(n['links']).dup;previewing=false
+        if @pending_note_draft&&@pending_note_draft[:id]==n['id']
+          draft=@pending_note_draft;@pending_note_draft=nil;title.change_value(draft[:title]);body.change_value(draft[:body]);links=draft[:links].dup;@notes_dirty=true
+        end
+        @note_draft_controls={title:title,body:body,links:links}
+        preview=Wx::RTC::RichTextCtrl.new(right,Wx::ID_ANY,'',style:Wx::TE_MULTILINE|Wx::BORDER_NONE);preview.set_background_colour(@bg);preview.set_foreground_colour(@fg);preview.set_font(get_font);preview.set_editable(false);preview.hide
+        preview.evt_text_url(preview.get_id) do |event|
+          url=event.respond_to?(:get_string) ? event.get_string.to_s : ''
+          rel=item('notes',url.delete_prefix('note:')) if url.start_with?('note:')
+          select_note.call(rel) if rel
+        end
+        status=small_label(right,@notes_dirty ? '● Alterações não salvas' : 'Salvo',points:8)
+        mark=-> {unless @notes_dirty;@notes_dirty=true;status.set_label('● Alterações não salvas');right.layout;fit_editor.call;end;write_debug if @debug_file}
+        title.evt_text(title.get_id){|_|mark.call};body.evt_text(body.get_id){|_|mark.call}
+        save=-> {name=title.get_value.strip;name='Sem título' if name.empty?;found=body.get_value.scan(/\[\[([^\]]+)\]\]/).flatten.filter_map{|name|records.find{|x|x['title'].to_s.casecmp?(name.strip)||x['id']==name}&.fetch('id',nil)};mutate('note',n.merge('title'=>name,'body'=>body.get_value,'links'=>(links+found).uniq))}
+        actions=wrap_sizer;refresh_links=nil
+        action_style=phone_orbis ? {points:12} : {}
+        size_action=->(b,label){if phone_orbis;b.set_min_size([[(label.size*9.6+24).round,44].max,44]);end;b}
+        mode_button=nil;mode_button=button(right,'Visualizar',action_style){previewing=!previewing;if previewing;render_markdown(preview,body.get_value);end;mode_button.set_label(previewing ? 'Editar' : 'Visualizar');body_parent.show(!previewing) if phone_orbis;body.show(!previewing);preview.show(previewing);right.layout;fit_editor.call;write_debug if @debug_file};actions.add(size_action.call(mode_button,'Visualizar'),0,Wx::ALL,3);@markdown_preview=preview;@markdown_button=mode_button
+        save_btn=button(right,'Salvar',action_style,enabled:@write){save.call};actions.add(size_action.call(save_btn,'Salvar'),0,Wx::ALL,3)
+        actions.add(status,0,Wx::ALIGN_CENTER_VERTICAL|Wx::ALL,4)
+        link_btn=button(right,'Vincular nota',action_style,enabled:@write){others=records.reject{|r|r['id']==n['id']||links.include?(r['id'])};unless others.empty?;names=others.map{|r|r['title']+' · '+r['id'][0,5]};f=form('Vincular nota',[['target','Nota relacionada',names.first,names]]);if f;links<<others[names.index(f['target'])]['id'];mark.call;refresh_links&.call;end;end};actions.add(size_action.call(link_btn,'Vincular nota'),0,Wx::ALL,3)
+        if docked&&!links.empty?;actions.add(button(right,'↗ Vínculos'){show_context(right,links.filter_map{|id|rel=item('notes',id);rel ? [rel['title'],-> {select_note.call(rel)}] : nil}.to_h)},0,Wx::ALL,3);end
+        trash_btn=button(right,'Lixeira',action_style.merge(subtle:true),enabled:@write){if @write&&confirm('Mover esta nota para a lixeira?');@notes_dirty=false;mutate('note',{'id'=>n['id']},'delete');end};actions.add(size_action.call(trash_btn,'Lixeira'),0,Wx::ALL,3);@note_draft_controls[:write_buttons]=[save_btn,link_btn,trash_btn]
+        rs.add_spacer(8) if docked;rs.add(actions,0,Wx::EXPAND);rs.add_spacer(8) if docked;body.set_min_size([-1,[(get_client_size.height*0.48).round,320].max]) unless docked;if phone_orbis;body_parent.get_sizer.add(body,1,Wx::EXPAND|Wx::ALL,3);body_parent.set_min_size([-1,[(get_client_size.height*0.46).round,225].max]);rs.add(body_parent,0,Wx::EXPAND);else;rs.add(body,0,Wx::EXPAND|Wx::ALL,docked ? 0 : 6);end;preview.set_min_size([-1,phone_width ? [(get_client_size.height*0.46).round,225].max : [(get_client_size.height*0.24).round,120].max]) if docked;rs.add(preview,docked ? 0 : 1,Wx::EXPAND|Wx::ALL,6)
+        rs.add(small_label(right,'VÍNCULOS'),0,Wx::ALL,5)
+        link_panel=Wx::Panel.new(right);link_panel.set_background_colour(@bg);link_sizer=wrap_sizer;link_panel.set_sizer(link_sizer);rs.add(link_panel,0,Wx::EXPAND|Wx::ALL,5)
+        refresh_links=-> do
+          link_sizer.clear(true);linked=links.filter_map{|id|rel=item('notes',id);rel if rel&&rel['deletedAt'].to_s.empty?}
+          if linked.empty?
+            link_sizer.add(small_label(link_panel,'Nenhuma nota vinculada.'),0,Wx::ALL,5)
+          else
+            linked.each do |rel|
+              link_sizer.add(button(link_panel,rel['title']){select_note.call(rel)},0,Wx::RIGHT,5)
+              link_sizer.add(button(link_panel,'×',enabled:@write){links.delete(rel['id']);mark.call;refresh_links.call},0,Wx::RIGHT,6) if @write
+            end
+          end
+          link_panel.layout;right.layout;fit_editor.call
+        end
+        refresh_links.call
+        backlinks=records.select{|r|r['id']!=n['id']&&(Array(r['links']).include?(n['id'])||r['body'].to_s.scan(/\[\[([^\]]+)\]\]/).flatten.any?{|name|name.strip.casecmp?(n['title'].to_s)||name.strip==n['id']})}
+        rs.add(small_label(right,'REFERÊNCIAS RECEBIDAS'),0,Wx::ALL,5)
+        if backlinks.empty?;rs.add(small_label(right,'Nenhuma nota aponta para esta nota.'),0,Wx::ALL,5)
+        else;toolbar(right,rs,backlinks.map{|r|[r['title'],true,-> {select_note.call(r)}]});end
+        trashed=rows('notes',trash:true)
+        unless trashed.empty?;rs.add(button(right,"Lixeira de notas (#{trashed.size})"){if allowed_to_change?;@notes_trash=true;@tool_refreshers['notes'].call;end},0,Wx::ALL,5);end
         [title,body].each{|w|w.evt_key_down{|e|if e.control_down&&e.get_key_code==83&&@write;save.call;else;e.skip;end}}
-        wrap.add(right,1,Wx::EXPAND|Wx::ALL,6)
+        wrap.add(right,1,Wx::EXPAND|Wx::ALL,docked ? 0 : 6)
+      else
+        wrap.add(small_label(p,'Seu caderno começa aqui. Crie uma nota e conecte-a com outras.'),1,Wx::EXPAND|Wx::ALL,12)
       end
-      s.add(wrap,1,Wx::EXPAND|Wx::ALL,5)
+      s.add(wrap,1,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::BOTTOM,docked ? 6 : 26);fit_editor.call
     end
     def render_markdown(ctrl,source)
-      out=source.lines.map do |line|
-        line.sub(/\A#+\s+/,'').sub(/\A\s*[-*+]\s+/,'• ').gsub(/\*\*([^*]+)\*\*/,'\1').gsub(/`([^`]+)`/,'\1').gsub(/\[\[([^\]]+)\]\]/,'↗ \1')
-      end.join
-      ctrl.change_value(out)
+      ctrl.set_editable(true);ctrl.clear;ctrl.begin_suppress_undo;ctrl.begin_text_colour(@fg)
+      code=false
+      source.to_s.split("\n",-1).each do |line|
+        if line.start_with?('```');code=!code;next;end
+        heading=line.match(/\A(\#{1,6})\s+(.+)/)
+        if code
+          ctrl.begin_text_colour(Wx::Colour.new('#aaaaaa'));ctrl.write_text(line+"\n");ctrl.end_text_colour;next
+        end
+        if heading;ctrl.begin_bold;ctrl.begin_font_size(heading[1].size==1 ? 19 : 14);line=heading[2];end
+        line=line.sub(/\A\s*[-*+]\s+/,'• ')
+        offset=0
+        line.to_enum(:scan,/\[\[[^\]]+\]\]|\*\*[^*]+\*\*|`[^`]+`/).each do
+          m=Regexp.last_match;ctrl.write_text(line[offset...m.begin(0)]);token=m[0]
+          if token.start_with?('[[')
+            name=token[2...-2].strip
+            target=rows('notes').find{|r|r['id']==name||r['title'].to_s.casecmp?(name)}
+            if target
+              ctrl.begin_url("note:#{target['id']}");ctrl.begin_underline;ctrl.begin_text_colour(@accent);ctrl.write_text(target['title'].to_s);ctrl.end_text_colour;ctrl.end_underline;ctrl.end_url
+            else;ctrl.write_text(token);end
+          elsif token.start_with?('**')
+            ctrl.begin_bold;ctrl.write_text(token[2...-2]);ctrl.end_bold
+          else
+            ctrl.begin_text_colour(Wx::Colour.new('#aaaaaa'));ctrl.write_text(token[1...-1]);ctrl.end_text_colour
+          end
+          offset=m.end(0)
+        end
+        ctrl.write_text(line[offset..].to_s+"\n")
+        if heading;ctrl.end_font_size;ctrl.end_bold;end
+      end
+      ctrl.end_text_colour;ctrl.end_suppress_undo
+      ctrl.set_editable(false);ctrl.set_insertion_point(0)
+    ensure
+      ctrl.set_editable(false) if ctrl
     end
     MONTHS=%w[janeiro fevereiro março abril maio junho julho agosto setembro outubro novembro dezembro].freeze
     def calendar(p,s)
       @calendar_mode||='month'
-      toolbar(p,s,[['+ Evento',@write,-> {edit_event}],['‹',true,-> {calendar_move(-1)}],['Hoje',true,-> {@calendar=Date.today;@tool_refreshers['calendar'].call}],['›',true,-> {calendar_move(1)}]])
-      header=Wx::BoxSizer.new(Wx::HORIZONTAL);header.add(colored_label(p,"#{MONTHS[@calendar.month-1]} de #{@calendar.year}"),1,Wx::ALIGN_CENTER_VERTICAL|Wx::ALL,6);header.add(button(p,@calendar.strftime('%d/%m/%Y')){f=form('Ir para data',[['date','Data (AAAA-MM-DD)',@calendar.to_s,'']]);if f;@calendar=Date.iso8601(f['date']);@tool_refreshers['calendar'].call;end},0,Wx::ALL,4)
-      selector=Wx::Choice.new(p,Wx::ID_ANY,choices:%w[Dia Semana Mês]);selector.set_selection(%w[day week month].index(@calendar_mode));selector.evt_choice(selector.get_id){|_|@calendar_mode=%w[day week month][selector.get_selection];@tool_refreshers['calendar'].call};header.add(selector,0,Wx::ALL,6);s.add(header,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT,12)
-      canvas=Wx::Panel.new(p);canvas.set_background_colour(@bg)
+      toolbar(p,s,[['+ Evento',@write,-> {edit_event}]])
+      wide=@layout_model.leaves.size==1&&tool_width('calendar')>=850
+      bar=wide ? Wx::BoxSizer.new(Wx::HORIZONTAL) : Wx::WrapSizer.new(Wx::HORIZONTAL,0)
+      [['‹',-> {calendar_move(-1)}],['Hoje',-> {@calendar=Date.today;@tool_refreshers['calendar'].call}],['›',-> {calendar_move(1)}]].each{|label,fn|b=button(p,label,&fn);b.set_min_size([label=='Hoje' ? 50 : 29,32]) unless wide;bar.add(b,0,Wx::ALIGN_CENTER_VERTICAL|Wx::RIGHT|Wx::BOTTOM,5)}
+      date_text=@calendar_mode=='month' ? "#{MONTHS[@calendar.month-1]} de #{@calendar.year}" : format_pt_date(@calendar.to_s)
+      if wide;date_label=colored_label(p,date_text)
+      else
+        css=@brand=='Orbis' ? 15 : 14;date_label=tracked_label(p,date_text,css,tracking:0,height:25);date_label.set_min_size([[(date_text.length*css*0.62).ceil+2,@brand=='Orbis' ? 145 : 134].max,25])
+      end
+      bar.add(date_label,0,Wx::ALIGN_CENTER_VERTICAL|Wx::RIGHT,5)
+      datepicker=calendar_date_field(p,wide);bar.add(datepicker,0,Wx::RIGHT|Wx::BOTTOM,5)
+      bar.add_stretch_spacer if wide
+      %w[day week month].zip(%w[Dia Semana Mês]).each do |mode,label|
+        b=button(p,label,{primary:@calendar_mode==mode,radius:8,points:8.25}){@calendar_mode=mode;@tool_refreshers['calendar'].call};b.set_min_size([label.size*7+20,29]);bar.add(b,0,Wx::ALIGN_CENTER_VERTICAL|Wx::RIGHT|Wx::BOTTOM,5)
+      end
+      margin=@layout_model.leaves.size==1 ? 26 : (@brand=='Orbis' ? 17 : 16)
+      s.add(bar,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT,margin);s.add_spacer(wide ? 12 : 1)
+      scroll=Wx::ScrolledWindow.new(p,Wx::ID_ANY,style:Wx::VSCROLL|Wx::BORDER_NONE);scroll.set_scroll_rate(0,14);scroll.set_background_colour(@bg)
+      grid_sizer=Wx::BoxSizer.new(Wx::VERTICAL);scroll.set_sizer(grid_sizer)
+      canvas=Wx::Panel.new(scroll);canvas.set_background_colour(@bg)
       first=Date.new(@calendar.year,@calendar.month,1)
       start=@calendar_mode=='month' ? first-first.wday : (@calendar_mode=='week' ? @calendar-@calendar.wday : @calendar)
       columns=@calendar_mode=='day' ? 1 : 7;weeks=@calendar_mode=='month' ? 6 : 1
       days=Array.new(columns*weeks){|i|start+i}
-      entries=days.to_h{|day|[day,rows('events').select{|e|e['start'].to_s[0,10]<=day.to_s&&day.to_s<=e['end'].to_s[0,10]}.map{|e|['event',e]}+rows('tasks').select{|t|t['dueDate']==day.to_s||t['startDate']==day.to_s}.map{|t|['task',t]}]}
-      hit=[]
+      local_day=->(value){Time.parse(value.to_s).getlocal.to_date rescue nil}
+      entries=days.to_h do |day|
+        events=rows('events').select{|e|start=local_day.call(e['start']);finish=local_day.call(e['end']);start&&finish&&start<=day&&day<=finish}.sort_by{|e|e['start'].to_s}
+        tasks=rows('tasks').select{|t|t['dueDate']==day.to_s||t['startDate']==day.to_s}
+        [day,events.map{|e|['event',e]}+tasks.map{|t|['task',t]}]
+      end
+      hit=[];@debug_calendar_canvas=canvas if @debug_file
+      compact=@layout_model.leaves.size>1
+      header_height=columns==1 ? 0 : (compact ? 29 : 28)
+      vh=get_client_size.height
+      cell_height=case @calendar_mode
+        when 'month' then compact ? 47 : (vh*0.13).round.clamp(100,150)
+        when 'week' then compact ? 170 : [(vh*0.54).round,200].max
+        else compact ? 170 : [(vh*0.65).round,200].max
+      end
+      entry_h=compact ? 28 : 22;entry_gap=compact ? 3 : 2;entry_start=29
+      row_heights=days.each_slice(columns).map{|week|[cell_height,entry_start+(week.map{|day|entries[day].size}.max||0)*(entry_h+entry_gap)+3].max}
+      total_height=row_heights.sum+header_height
+      canvas.set_min_size([-1,total_height]);grid_sizer.add(canvas,1,Wx::EXPAND)
       canvas.evt_paint do
         canvas.paint do |dc|
           dc.set_background(Wx::Brush.new(@bg));dc.clear;dc.set_font(Wx::Font.new(8,Wx::FONTFAMILY_MODERN,Wx::FONTSTYLE_NORMAL,Wx::FONTWEIGHT_NORMAL,false,@font_face));dc.set_pen(Wx::Pen.new(@line));hit.clear
-          w=canvas.get_client_size.width;h=canvas.get_client_size.height;cw=w.to_f/columns;ch=[(h-25).to_f/weeks,20].max
-          columns.times{|i|dc.set_text_foreground(@fg);dc.draw_text(columns==1 ? @calendar.to_s : %w[DOM SEG TER QUA QUI SEX SÁB][i],(i*cw+6).to_i,5)}
-          days.each_with_index do |day,i|
-            x=(i%columns*cw).to_i;y=(25+i/columns*ch).to_i;ww=[cw.to_i,1].max;hh=ch.to_i
-            dc.set_brush(Wx::Brush.new(day==@calendar ? @surface : @bg));dc.set_pen(Wx::Pen.new(day==@calendar ? @fg : @line));dc.draw_rectangle(x,y,ww,hh)
-            dc.set_text_foreground(day.month==@calendar.month ? @fg : Wx::Colour.new('#777777'));dc.draw_text(day.day.to_s,x+5,y+3);dc.draw_text('+',x+ww-13,y+4) if @write
-            hit<<[x,y,ww,hh,day,nil,nil]
-            entries[day].each_with_index do |(type,e),j|
-              yy=y+15+j*15;break if yy+14>y+hh
-              dc.set_pen(Wx::TRANSPARENT_PEN);dc.set_brush(Wx::Brush.new(@line));dc.draw_rectangle(x+3,yy,[ww-6,1].max,13);dc.set_text_foreground(@fg)
-              max=[(ww-12)/6,1].max;label=(type=='task' ? '▫ ' : '')+e['title'].to_s;dc.draw_text(label.length>max ? label[0,max-1]+'…' : label,x+5,yy+1)
-              hit<<[x+3,yy,ww-6,15,day,type,e]
+          w=canvas.get_client_size.width;h=canvas.get_client_size.height;cw=w.to_f/columns;extra=[h-total_height,0].max/weeks
+          if columns>1
+            columns.times do |i|
+              x=(i*cw).to_i;dc.set_text_foreground(@fg);dc.set_brush(Wx::Brush.new(@bg));dc.draw_rectangle(x,0,cw.ceil,header_height)
+              text=%w[DOM SEG TER QUA QUI SEX SÁB][i];tw,th=dc.get_text_extent(text);dc.draw_text(text,x+(cw-tw).to_i/2,(header_height-th)/2)
             end
           end
+          days.each_with_index do |day,i|
+            week=i/columns;x=(i%columns*cw).to_i;y=header_height+row_heights.take(week).sum+week*extra;ww=[cw.ceil,1].max;hh=row_heights[week]+extra
+            color=if @brand=='Orbis';day==Date.today ? (@accent_surface||@surface) : (@calendar_mode=='month'&&day.month!=@calendar.month ? orbis_tone('#1b2227') : orbis_tone('#20282f'));elsif day==Date.today;Wx::Colour.new('#141414');elsif @calendar_mode=='month'&&day.month!=@calendar.month;Wx::Colour.new('#030303');else;Wx::Colour.new('#080808');end
+            dc.set_brush(Wx::Brush.new(color));dc.set_pen(Wx::TRANSPARENT_PEN);dc.draw_rectangle(x,y,ww,hh)
+            dc.set_pen(Wx::Pen.new(@line));dc.draw_line(x,y,x+ww,y);dc.draw_line(x,y,x,y+hh);dc.draw_line(x+ww-1,y,x+ww-1,y+hh) if i%columns==columns-1;dc.draw_line(x,y+hh-1,x+ww,y+hh-1) if week==weeks-1
+            if day==Date.today;dc.set_pen(Wx::Pen.new(@brand=='Orbis' ? (@accent_base||@accent) : @fg));dc.set_brush(Wx::TRANSPARENT_BRUSH);dc.draw_rectangle(x,y,ww,hh);end
+            dc.set_text_foreground(day.month==@calendar.month ? @fg : Wx::Colour.new('#777777'));dc.draw_text(columns==1 ? format_pt_date(day.to_s) : day.day.to_s,x+(compact ? 4 : 7),y+7);if @write;dc.set_font(Wx::Font.new(compact ? 10 : 12,Wx::FONTFAMILY_MODERN,Wx::FONTSTYLE_NORMAL,Wx::FONTWEIGHT_NORMAL,false,@font_face));dc.draw_text('+',x+ww-(compact ? 14 : 20),y+4);dc.set_font(Wx::Font.new(8,Wx::FONTFAMILY_MODERN,Wx::FONTSTYLE_NORMAL,Wx::FONTWEIGHT_NORMAL,false,@font_face));end
+            hit<<[x,y,ww,hh,day,nil,nil]
+            entries[day].each_with_index do |(type,e),j|
+              yy=y+entry_start+j*(entry_h+entry_gap);break if yy+entry_h>y+hh
+              fill=@brand=='Orbis' ? (type=='task' ? orbis_tone('#2e4145') : (@accent_surface||@surface)) : Wx::Colour.new(type=='task' ? '#161616' : '#212121')
+              dc.set_pen(Wx::TRANSPARENT_PEN);dc.set_brush(Wx::Brush.new(fill));if @brand=='Orbis';dc.draw_rounded_rectangle(x+4,yy,[ww-8,1].max,entry_h,7);else;dc.draw_rectangle(x+4,yy,[ww-8,1].max,entry_h);end
+              dc.set_brush(Wx::Brush.new(@brand=='Orbis' ? (type=='task' ? Wx::Colour.new('#9dbcd5') : (@accent_base||@accent)) : (type=='task' ? @line : @fg)));dc.draw_rectangle(x+4,yy,2,entry_h);dc.set_text_foreground(@fg)
+              time=if type=='task'
+                if e['dueDate']==day.to_s&&e['startDate']==day.to_s&&!e['startTime'].to_s.empty?&&!e['dueTime'].to_s.empty?;e['startTime']+'–'+e['dueTime'];else;e['dueDate']==day.to_s ? e['dueTime'] : e['startTime'];end
+              elsif @calendar_mode!='month'
+                Time.parse(e['start'].to_s).getlocal.strftime('%H:%M') rescue nil
+              end
+              prefix=compact ? '' : (type=='task' ? (e['status']=='done' ? '✓ ' : '□ ') : '')
+              label=prefix+[time,e['title']].compact.reject(&:empty?).join(' ')
+              label=label[0...-1] while label.length>1&&dc.get_text_extent(label)[0]>ww-23
+              dc.draw_text(label,x+9,yy+4)
+              hit<<[x+4,yy,ww-8,entry_h,day,type,e]
+            end
+          end
+          if @debug_file;@debug_calendar_hits=hit.map{|x,y,w,h,day,type,e|[x,y,w,h,day.to_s,type,e&&e['id']]};call_after{write_debug if native_window_alive?(canvas)};end
         end
       end
       canvas.evt_size{|e|canvas.refresh;e.skip}
@@ -288,8 +925,10 @@ module WorkspaceNative
       canvas.evt_left_up do |e|
         target=clicked.call(e);next unless target
         x,y,w,h,day,type,record=target;@calendar=day
-        if type=='event';edit_event(record) if @write
-        elsif type=='task';edit_task(record) if @write
+        if type=='event'
+          if @write;edit_event(record)
+          else;Wx.message_box([record['notes'],record['start'],record['end']].compact.join("\n"),record['title'].to_s,Wx::OK|Wx::ICON_INFORMATION,self);end
+        elsif type=='task';@write ? edit_task(record) : task_readonly(record)
         elsif e.x>=x+w-19&&@write;edit_event
         else;canvas.refresh;end
       end
@@ -297,28 +936,121 @@ module WorkspaceNative
         target=clicked.call(e);next unless target;@calendar=target[4]
         show_context(canvas,{'+ Evento'=>-> {edit_event},'+ Tarefa'=>-> {edit_task({'id'=>uid,'title'=>'','status'=>'todo','priority'=>'normal','recurrence'=>'none','dueDate'=>@calendar.to_s})}}) if @write
       end
-      s.add(canvas,1,Wx::EXPAND|Wx::ALL,12)
+      scroll.fit_inside;s.add(scroll,1,Wx::EXPAND|Wx::LEFT|Wx::RIGHT,margin)
+    end
+    # Native, editable date field and actual wx calendar popup. Match the
+    # original control's flat border and spacing without an HTML renderer.
+    def calendar_date_field(parent,wide)
+      field=Wx::Panel.new(parent,Wx::ID_ANY,style:Wx::BORDER_NONE)
+      fill=@brand=='Orbis' ? orbis_tone('#1e292f') : Wx::Colour.new('#0a0a0a')
+      line=@brand=='Orbis' ? orbis_tone('#4a5e66') : @line
+      w=@brand=='Orbis' ? 159 : 146;h=@brand=='Orbis' ? 47 : 45
+      field.set_min_size([w,h]);field.set_background_colour(parent.get_background_colour)
+      field.evt_paint do
+        field.paint do |dc|
+          dc.set_background(Wx::Brush.new(parent.get_background_colour));dc.clear;dc.set_pen(Wx::Pen.new(line));dc.set_brush(Wx::Brush.new(fill));dc.draw_rounded_rectangle(0,0,field.get_client_size.width-1,field.get_client_size.height-1,@brand=='Orbis' ? 8 : 3)
+        end
+      end
+      row=Wx::BoxSizer.new(Wx::HORIZONTAL);field.set_sizer(row)
+      locale=Wx::Locale.get_language_canonical_name(Wx::Locale.get_system_language).to_s rescue 'en_US'
+      day_first=locale.downcase.start_with?('pt','es','fr','de','it','en_gb')
+      date_format=day_first ? '%d/%m/%Y' : '%m/%d/%Y';date_hint=day_first ? 'DD/MM/AAAA' : 'MM/DD/AAAA'
+      input=Wx::TextCtrl.new(field,Wx::ID_ANY,@calendar.strftime(date_format),style:Wx::BORDER_NONE|Wx::TE_PROCESS_ENTER)
+      input.set_background_colour(fill);input.set_foreground_colour(@fg);input.set_tool_tip("Data (#{date_hint} ou AAAA-MM-DD); Enter para aplicar")
+      points=@brand=='Orbis' ? 11.25*(@orbis_font_size||10)/10.0 : 10.5;f=Wx::Font.new(points.round,Wx::FONTFAMILY_MODERN,Wx::FONTSTYLE_NORMAL,Wx::FONTWEIGHT_NORMAL,false,@font_face);f.set_fractional_point_size(points) if f.respond_to?(:set_fractional_point_size);input.set_font(f)
+      input.set_min_size([82,26]);row.add(input,1,Wx::ALIGN_CENTER_VERTICAL|Wx::LEFT,12)
+      parse=->(v){str=v.to_s.strip;str.match?(/\A\d{4}-\d{2}-\d{2}\z/) ? Date.iso8601(str) : (str.match?(/\A\d{1,2}\/\d{1,2}\/\d{4}\z/) ? Date.strptime(str,date_format) : raise(ArgumentError,'Data inválida.'))}
+      input.evt_text_enter(input.get_id) do |_|
+        guarded do
+          date=parse.call(input.get_value);@calendar=date;call_after{@tool_refreshers['calendar'].call unless @session_revoked}
+        end
+      end
+      icon=Wx::Panel.new(field,Wx::ID_ANY);icon.set_background_colour(fill);icon.set_min_size([28,30]);icon.set_can_focus(true);icon.set_name('Selecionar data');icon.set_tool_tip('Selecionar data');icon.set_cursor(Wx::Cursor.new(Wx::CURSOR_HAND));row.add(icon,0,Wx::ALIGN_CENTER_VERTICAL|Wx::RIGHT,7)
+      icon.evt_paint do
+        icon.paint do |dc|
+          dc.set_background(Wx::Brush.new(fill));dc.clear;draw_tool_icon(dc,'calendar',6,7,16,@fg)
+        end
+      end
+      choose=-> do
+        d=nil;@modal_depth+=1
+        begin
+          initial=parse.call(input.get_value) rescue @calendar
+          d=Wx::Dialog.new(self,Wx::ID_ANY,'Selecionar data',size:[340,290]);d.set_background_colour(@bg)
+          s=Wx::BoxSizer.new(Wx::VERTICAL);cal=Wx::CalendarCtrl.new(d,Wx::ID_ANY,initial);s.add(cal,1,Wx::EXPAND|Wx::ALL,12);s.add(d.create_button_sizer(Wx::OK|Wx::CANCEL),0,Wx::EXPAND|Wx::ALL,10);d.set_sizer(s);d.center_on_parent
+          if @debug_file
+            @debug_calendar_modal_cal=cal;@debug_calendar_modal_ok=d.find_window_by_id(Wx::ID_OK)
+            cal.evt_calendar_sel_changed(cal.get_id){|_|call_after{write_debug}}
+            call_after{write_debug}
+          end
+          cal.set_focus
+          if show_workspace_modal(d)==Wx::ID_OK&&!@session_revoked;v=cal.get_date;@calendar=Date.new(v.year,v.month,v.day);call_after{@tool_refreshers['calendar'].call};end
+        ensure
+          d&.destroy;@modal_depth=[@modal_depth-1,0].max
+        end
+      end
+      icon.evt_left_up{|_|choose.call};icon.evt_key_down{|e|if [Wx::K_RETURN,Wx::K_SPACE].include?(e.get_key_code);choose.call;else;e.skip;end}
+      @debug_calendar_date_input=input if @debug_file;@debug_calendar_date_icon=icon if @debug_file
+      field
     end
     def calendar_move(delta)
-      @calendar=case @calendar_mode;when 'day' then @calendar+delta;when 'week' then @calendar+7*delta;else delta>0 ? @calendar>>1 : @calendar<<1;end
+      @calendar=case @calendar_mode;when 'day' then @calendar+delta;when 'week' then @calendar+7*delta;else first=Date.new(@calendar.year,@calendar.month,1);delta>0 ? first>>1 : first<<1;end
       @tool_refreshers['calendar'].call
     end
-    def home(p,s)
-      toolbar(p,s,[['+ Tarefa',@write,-> {edit_task}],['+ Nota',@write,-> {new_note}],['Sincronizar',true,-> {refresh_state(true)}]])
-      sc,v=scroll_rows(p,s)
-      counts=[['A FAZER',rows('tasks').count{|r|r['status']!='done'},'Tarefas em aberto','tasks'],['PRAZOS PRÓXIMOS',rows('tasks').count{|r|r['status']!='done'&&!r['dueDate'].to_s.empty?&&r['dueDate']<=Date.today.to_s},'Até hoje, inclusive','calendar'],['NOTAS',rows('notes').size,'Ideias e documentos','notes'],['EVENTOS',rows('events').size,'No calendário','calendar'],['ARQUIVOS',rows('files').size,'Originais no espaço','files'],['REFERÊNCIAS',rows('boards').size,'Quadros visuais','boards'],['MENSAGENS',rows('messages').size,'Entre seus dispositivos','chat']]
-      grid=Wx::GridSizer.new(2,8,8)
-      counts.each do |name,count,desc,view|
-        c=Wx::Panel.new(sc);c.set_background_colour(@surface);cs=Wx::BoxSizer.new(Wx::VERTICAL);c.set_sizer(cs)
-        cs.add(small_label(c,name,points:8),0,Wx::ALL,12);num=colored_label(c,count.to_s,large:true);num.set_font(Wx::Font.new(26,Wx::FONTFAMILY_MODERN,Wx::FONTSTYLE_NORMAL,Wx::FONTWEIGHT_NORMAL,false,@font_face));num.set_min_size([80,46]);cs.add(num,0,Wx::EXPAND|Wx::LEFT|Wx::BOTTOM,12);cs.add(small_label(c,desc),0,Wx::LEFT|Wx::BOTTOM,12)
-        [c,num].each{|w|w.evt_left_up{|_|navigate(view)}};grid.add(c,1,Wx::EXPAND)
+    def section_heading(p,s,title,action=nil,&callback)
+      row=Wx::BoxSizer.new(Wx::HORIZONTAL);label=tracked_label(p,title,22,tracking:-0.035,height:30);row.add(label,1,Wx::ALIGN_CENTER_VERTICAL)
+      if action
+        if @brand=='Orbis'&&action=='Atualizar';link=button(p,action,{primary:false},&callback);link.set_min_size([112,40]);else;link=small_label(p,action,@fg,points:10);link.set_cursor(Wx::Cursor.new(Wx::CURSOR_HAND));link.evt_left_up{|_|callback.call};end;row.add(link,0,Wx::ALIGN_CENTER_VERTICAL|Wx::RIGHT,5)
       end
-      v.add(grid,0,Wx::EXPAND|Wx::BOTTOM,18);v.add(colored_label(sc,'Próximas tarefas'),0,Wx::BOTTOM,10)
-      rows('tasks').select{|r|r['status']!='done'}.sort_by{|r|r['priority']=='high' ? 0 : 1}.first(5).each{|r|task_row(sc,v,r)}
-      v.add(colored_label(sc,'Notas recentes'),0,Wx::TOP|Wx::BOTTOM,16)
-      rows('notes').last(4).reverse.each{|r|v.add(button(sc,r['title']){@selected_note=r['id'];navigate('notes')},0,Wx::EXPAND|Wx::BOTTOM,4)}
+      s.add_spacer(28);s.add(row,0,Wx::EXPAND|Wx::BOTTOM,@brand=='Orbis'&&action=='Atualizar' ? 6 : 16)
+    end
+    def bordered_card(p,background=@surface)
+      card=Wx::Panel.new(p,Wx::ID_ANY,style:Wx::FULL_REPAINT_ON_RESIZE);card.set_background_colour(background);card.instance_variable_set(:@visual_role,:card)
+      card.evt_size{|e|card.refresh;e.skip}
+      card.evt_paint do
+        card.paint do |dc|
+          w,h=card.get_client_size.width,card.get_client_size.height
+          dc.set_background(Wx::Brush.new(card.instance_variable_get(:@visual_outer_colour)||@bg));dc.clear;dc.set_pen(Wx::Pen.new(card.instance_variable_get(:@visual_border_colour)||@line));dc.set_brush(Wx::Brush.new(card.get_background_colour));dc.draw_rounded_rectangle(0,0,w-1,h-1,card.instance_variable_get(:@visual_radius)||(@brand=='Orbis' ? 10 : 4))
+        end
+      end
+      card
+    end
+    def home(p,s)
+      toolbar(p,s,[['+ Tarefa',@write,-> {edit_task}],['+ Nota',@write,-> {new_note},{primary:false}]])
+      sc,v=scroll_rows(p,s)
+      counts=[['A FAZER',rows('tasks').count{|r|r['status']!='done'},'Tarefas em aberto','tasks'],['PRAZOS PRÓXIMOS',rows('tasks').count{|r|r['status']!='done'&&!r['dueDate'].to_s.empty?&&r['dueDate']<=Date.today.to_s},'Até hoje, inclusive','calendar'],['NOTAS',rows('notes').size,'Conhecimento conectado','notes'],['ARQUIVOS',rows('files').size,fmt_bytes(rows('files').sum{|r|r['bytes'].to_i}),'files'],['REFERÊNCIAS',rows('boards').size,'Quadros visuais','boards'],['MENSAGENS',rows('messages').size,'Entre seus dispositivos','chat']]
+      width=tool_width('home');compact=@layout_model.leaves.size>1;cols=width>=1100 ? 6 : (width>=681 ? 3 : (width>=371 ? 2 : 1))
+      background=@brand=='Mirandesk' ? Wx::Colour.new('#0a0a0a') : @surface
+      grid=Wx::GridSizer.new(cols,12,14)
+      counts.each do |name,count,desc,view|
+        c=bordered_card(sc,background);c.set_min_size([compact ? 110 : 150,compact ? 105 : 140]);cs=Wx::BoxSizer.new(Wx::VERTICAL);c.set_sizer(cs)
+        pad=compact ? 10 : 18
+        label=small_label(c,name,points:8);cs.add(label,0,Wx::TOP|Wx::LEFT,pad);num=colored_label(c,count.to_s,large:true);num.set_font(Wx::Font.new(compact ? 24 : 31,Wx::FONTFAMILY_MODERN,Wx::FONTSTYLE_NORMAL,Wx::FONTWEIGHT_NORMAL,false,@font_face));num.set_foreground_colour(@accent) if @api.orbis?;num.set_min_size([60,compact ? 35 : 48]);cs.add(num,0,Wx::EXPAND|Wx::LEFT,pad);cs.insert_spacer(1,8) unless compact;cs.add_stretch_spacer;sub=small_label(c,desc,points:(compact||@brand=='Orbis') ? 8 : 9);sub.wrap([width/cols-pad*2-15,70].max) if compact||@brand=='Orbis';cs.add(sub,0,Wx::LEFT|Wx::BOTTOM,pad)
+        [c,num,label,sub].each{|w|w.set_cursor(Wx::Cursor.new(Wx::CURSOR_HAND));w.evt_left_up{|_|navigate(view)}};grid.add(c,1,Wx::EXPAND)
+      end
+      v.add(grid,0,Wx::EXPAND)
+      section_heading(sc,v,'Prioridades','Todas →'){navigate('tasks')}
+      tc=bordered_card(sc,background);shell=Wx::BoxSizer.new(Wx::VERTICAL);tv=Wx::BoxSizer.new(Wx::VERTICAL);tc.set_sizer(shell);shell.add(tv,1,Wx::EXPAND|Wx::ALL,18)
+      pending=rows('tasks').select{|r|r['status']!='done'}.sort_by{|r|r['dueDate'].to_s.empty? ? '9999' : r['dueDate']}.first(5)
+      if pending.empty?
+        tv.add(colored_label(tc,'Nenhuma pendência.'),0,Wx::ALL,18)
+      else
+        pending.each_with_index{|r,i|task_row(tc,tv,r,separator_first:i>0)}
+      end
+      v.add(tc,0,Wx::EXPAND|Wx::BOTTOM,@brand=='Mirandesk' && !compact ? 0 : 14)
+      section_heading(sc,v,'Atividade recente','Notas →'){navigate('notes')}
+      nc=bordered_card(sc,background);shell=Wx::BoxSizer.new(Wx::VERTICAL);nv=Wx::BoxSizer.new(Wx::VERTICAL);nc.set_sizer(shell);shell.add(nv,1,Wx::EXPAND|Wx::ALL,18)
+      recent=rows('notes').each_with_index.sort{|(a,i),(b,j)|(b['updatedAt'].to_s<=>a['updatedAt'].to_s).nonzero?||i<=>j}.map(&:first).first(4)
+      recent.each_with_index do |r,i|
+        separator(nc,nv) if i>0
+        row=Wx::Panel.new(nc);row.set_background_colour(background);hs=Wx::BoxSizer.new(Wx::HORIZONTAL);row.set_sizer(hs);labels=Wx::BoxSizer.new(Wx::VERTICAL)
+        labels.add(colored_label(row,r['title']),0,Wx::BOTTOM,5);labels.add(small_label(row,format_pt_date((Time.parse(r['updatedAt'].to_s).getlocal.to_date.to_s rescue r['updatedAt'].to_s[0,10]))),0,Wx::EXPAND)
+        hs.add(labels,1,Wx::ALIGN_CENTER_VERTICAL|Wx::ALL,10);hs.add(button(row,'Abrir'){if allowed_to_change?;@selected_note=r['id'];already=@layout_model.leaves.include?('notes');navigate('notes');@tool_refreshers['notes'].call if already;end},0,Wx::ALIGN_CENTER_VERTICAL|Wx::ALL,10);nv.add(row,0,Wx::EXPAND)
+      end
+      nv.add(small_label(nc,'Comece anotando uma ideia.'),0,Wx::ALL,18) if recent.empty?
+      v.add(nc,0,Wx::EXPAND)
       sc.fit_inside
     end
+
   end
 end
 WorkspaceNative::WorkspaceFrame.prepend(WorkspaceNative::VisualWorkspace)

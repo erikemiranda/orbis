@@ -2,7 +2,7 @@
 require 'json'
 class WorkspaceLayout
   VIEWS=%w[home notes tasks kanban calendar timeline chat files graph boards team manager ai].freeze
-  DIRECTIONS=%w[left right top bottom].freeze
+  DIRECTIONS=%w[left right top bottom center].freeze
   MAX=4
   attr_reader :tree,:focused
   def initialize(tree=nil,focused=nil,allowed: VIEWS)
@@ -10,6 +10,17 @@ class WorkspaceLayout
     @allowed=['home'] if @allowed.empty?
     @tree=validate(tree,[]) || {'view'=>@allowed.first}
     @focused=leaves.include?(focused) ? focused : leaves.first
+  end
+  def self.saved_for_space(saved,space)
+    return {} unless saved.is_a?(Hash)
+    layouts=saved['space_layouts']
+    if layouts.is_a?(Hash)&&layouts[space].is_a?(Hash)
+      layouts[space]
+    elsif saved['space'].nil?||saved['space']==space
+      saved
+    else
+      {}
+    end
   end
   def leaves(t=@tree)
     return [t['view']] if t.key?('view')
@@ -28,6 +39,10 @@ class WorkspaceLayout
   def split(view,target,direction)
     return false unless @allowed.include?(view)&&leaves.include?(target)&&DIRECTIONS.include?(direction)&&view!=target
     existing=leaves.include?(view)
+    if direction=='center'
+      return focus(view) if existing
+      replace(target,{'view'=>view});@focused=view;return true
+    end
     return false if !existing && leaves.length>=MAX
     if existing
       @tree=remove(@tree,view)
@@ -49,7 +64,8 @@ class WorkspaceLayout
   def direction(x,y,w,h)
     return nil if w<=0||h<=0||x<0||x>w||y<0||y>h
     # Distance to edge, normalized across unequal pane aspect ratios.
-    [[x.to_f/w,'left'],[1-x.to_f/w,'right'],[y.to_f/h,'top'],[1-y.to_f/h,'bottom']].min_by(&:first)[1]
+    distance,side=[[x.to_f/w,'left'],[1-x.to_f/w,'right'],[y.to_f/h,'top'],[1-y.to_f/h,'bottom']].min_by(&:first)
+    distance<0.28 ? side : 'center'
   end
   def to_h;{'tree'=>@tree,'focus'=>@focused};end
   private

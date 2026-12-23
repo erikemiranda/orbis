@@ -3,13 +3,17 @@ require 'tmpdir'
 require 'digest'
 module WorkspaceNative
   module UpdaterWorkspace
-    RUBY_VERSION_NAME='2.0.0-preview.3'
-    RUBY_VERSION_CODE=20003
+    RUBY_VERSION_NAME='2.0.0-preview.6'
+    RUBY_VERSION_CODE=20006
+    MIRANDESK_VERSION_NAME='2.0.0-preview.6'
+    MIRANDESK_VERSION_CODE=20006
+    def ruby_version_name;@api.orbis? ? RUBY_VERSION_NAME : MIRANDESK_VERSION_NAME;end
+    def ruby_version_code;@api.orbis? ? RUBY_VERSION_CODE : MIRANDESK_VERSION_CODE;end
     ORBIS_FEED='https://raw.githubusercontent.com/erikemiranda/orbis/main/releases/ruby-latest.json'
     def initialize(*args,**kwargs)
       super
-      set_title("#{@brand} · #{RUBY_VERSION_NAME}")
-      top=@topbar.get_sizer;version=small_label(@topbar,RUBY_VERSION_NAME,points:8);top.add(version,0,Wx::ALIGN_CENTER_VERTICAL|Wx::ALL,7);top.add(button(@topbar,'↻'){refresh_state(true)},0,Wx::ALIGN_CENTER_VERTICAL|Wx::RIGHT,8);@topbar.layout
+      set_title("#{@brand} · #{ruby_version_name}")
+      top=@topbar.get_sizer;if @api.orbis?;version=small_label(@topbar,ruby_version_name,points:8);top.add(version,0,Wx::ALIGN_CENTER_VERTICAL|Wx::ALL,7);end;refresh_btn=button(@topbar,'↻',{tab_style: :unselected}){refresh_state(true)};refresh_btn.set_min_size([28,28]);top.add(refresh_btn,0,Wx::ALIGN_CENTER_VERTICAL|Wx::RIGHT,22);@topbar.layout
       return if @debug_file
       @update_timer=Wx::Timer.new(self);evt_timer(@update_timer.get_id){@update_timer.stop;check_desktop_update};@update_timer.start(850,true)
     end
@@ -43,7 +47,7 @@ module WorkspaceNative
               set_status_text("Atualização disponível: #{info['versionName']}")
               # Background checks must not block opening the workspace.
               download_desktop_update(info) if interactive&&confirm("#{@brand} #{info['versionName']} disponível. Baixar o instalador verificado?")
-            elsif interactive;Wx.message_box("Você está na versão #{RUBY_VERSION_NAME}.",'Atualizações',Wx::OK,self);end
+            elsif interactive;Wx.message_box("Você está na versão #{ruby_version_name}.",'Atualizações',Wx::OK,self);end
           end
         rescue StandardError=>e
           @queue<<proc{@update_checking=false;set_status_text('Não foi possível verificar atualização.');Wx.message_box(e.message,'Atualizações',Wx::OK,self) if interactive}
@@ -55,9 +59,9 @@ module WorkspaceNative
       core.split('.').map(&:to_i)+[preview ? 0 : 1,preview.to_i]
     end
     def validate_update(data)
-      return unless data.is_a?(Hash)&&data['channel']=='ruby'&&data['versionCode'].is_a?(Integer)&&data['versionCode']>RUBY_VERSION_CODE
+      return unless data.is_a?(Hash)&&data['channel']=='ruby'&&data['versionCode'].is_a?(Integer)&&data['versionCode']>ruby_version_code
       version=data['versionName'].to_s;return unless /\A\d+\.\d+\.\d+(?:-preview\.\d+)?\z/.match?(version)
-      return unless (version_order(version)<=>version_order(RUBY_VERSION_NAME))==1
+      return unless (version_order(version)<=>version_order(ruby_version_name))==1
       asset=@api.orbis? ? data['windows'] : data
       return unless asset.is_a?(Hash)&&asset['bytes'].is_a?(Integer)&&asset['bytes'].between?(1,314572800)&&/\A[a-f0-9]{64}\z/.match?(asset['sha256'].to_s)
       if @api.orbis?

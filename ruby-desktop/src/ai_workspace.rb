@@ -3,30 +3,102 @@ require 'tmpdir'
 [File.join(__dir__,'vendor'),File.expand_path('../vendor',__dir__)].each{|root|Dir.glob(File.join(root,'*','lib')).each{|path|$LOAD_PATH.unshift(path)}}
 module WorkspaceNative
   module AiWorkspace
+    # Wheel chaining: native nested scroll controls otherwise swallow the
+    # wheel at their limit and make the composer below the history unreachable.
+    def ai_scroll_chain(inner,page,step,remember)
+      handler=->(e) do
+        origin=inner.get_view_start;oy=origin.respond_to?(:y) ? origin.y : origin[1]
+        vs=inner.get_virtual_size;cs=inner.get_client_size;vh=vs.respond_to?(:height) ? vs.height : vs[1];ch=cs.respond_to?(:height) ? cs.height : cs[1]
+        maximum=[((vh-ch)/step.to_f).ceil,0].max;delta=e.get_wheel_rotation>0 ? -3 : 3
+        if maximum.zero?||(delta<0&&oy<=0)||(delta>0&&oy>=maximum)
+          outer=page.get_view_start;y=outer.respond_to?(:y) ? outer.y : outer[1]
+          page.scroll(0,[y+delta,0].max);call_after{remember.call}
+        else;e.skip;end
+      end
+      inner.evt_mousewheel(&handler);handler
+    end
     def ai(p,s)
       @ai_mode||='off';@ai_model||='';@ai_context||={'notes'=>[],'tasks'=>[],'files'=>[]}
-      choices=['Desligada','Local · Ollama'];choices<<'Online · OpenAI API' if @session.dig('ai','onlineAvailable')
+      ai_allowed=!@api.orbis?||@is_owner
+      choices=ai_allowed ? ['Desligada','Local · Ollama'] : ['Desligada'];choices<<'Online · OpenAI API' if ai_allowed&&@session.dig('ai','onlineAvailable')
+      unless ai_allowed;@ai_key='';@ai_model='';@ai_draft='';@ai_manual='';end
       modes=%w[off local online];@ai_mode='off' if !modes.first(choices.size).include?(@ai_mode)
-      sel=Wx::Choice.new(p,Wx::ID_ANY,choices:choices);sel.set_selection(modes.index(@ai_mode));sel.evt_choice(sel.get_id){|_|@ai_mode=modes[sel.get_selection];@tool_refreshers['ai'].call};s.add(sel,0,Wx::EXPAND|Wx::ALL,10)
-      s.add(small_label(p,'Notas, tarefas, calendário, chat e arquivos não dependem da IA.'),0,Wx::ALL,10)
-      if @ai_mode!='off'
-        toolbar(p,s,[['Selecionar contexto',@write,-> {choose_ai_context}],['Modelo',true,-> {f=form('Modelo de IA',[['model','Nome do modelo',@ai_model,'']]);@ai_model=f['model'] if f}],['Chave da ponte',@ai_mode=='local'&&@is_owner,-> {bridge_token}]])
-        s.add(small_label(p,"#{@ai_mode=='local' ? 'Ollama local' : 'OpenAI API'} · #{@ai_model.empty? ? 'Informe o modelo' : @ai_model}"),0,Wx::ALL,10)
-        s.add(small_label(p,"Contexto selecionado: #{@ai_context.values.sum(&:size)} registros. Só serão enviados após confirmação."),0,Wx::ALL,10)
+      page,v=scroll_rows(p,s);sp=@space;@ai_outer_scroll||={};@debug_ai_page=page if @debug_file
+      remember_scroll=-> {if native_window_alive?(page)&&@space==sp;o=page.get_view_start;@ai_outer_scroll[sp]=o.respond_to?(:y) ? o.y : o[1];write_debug if @debug_file;end}
+      page.evt_scrollwin{|e|e.skip;call_after{remember_scroll.call}};page.evt_mousewheel{|e|e.skip;call_after{remember_scroll.call}}
+      cfg=bordered_card(page,@bg);cfg.instance_variable_set(:@visual_radius,0);cfg.instance_variable_set(:@visual_border_colour,@brand=='Orbis' ? orbis_tone('#40515a') : Wx::Colour.new('#333333'));cv=Wx::BoxSizer.new(Wx::VERTICAL);cfg.set_sizer(cv)
+      if @debug_file;ai_debug_timer=Wx::Timer.new(page);page.evt_timer(ai_debug_timer.get_id){write_debug if native_window_alive?(page)&&page.is_shown_on_screen};ai_debug_timer.start(150);page.evt_window_destroy{|e|ai_debug_timer.stop if e.get_event_object==page;e.skip};end
+      cv.add_spacer(20);cv.add(small_label(cfg,'Modo de IA',@fg,points:9),0,Wx::LEFT|Wx::RIGHT,14);cv.add_spacer(5)
+      sel=choice_control(cfg,Wx::ID_ANY,choices:choices);@debug_ai_mode=sel if @debug_file;@ai_mode_control=sel;sel.set_min_size([-1,44]);sel.set_selection(modes.index(@ai_mode));sel.enable(ai_allowed&&!@ai_submit_pending);sel.evt_choice(sel.get_id){|_|@ai_mode=modes[sel.get_selection];@ai_key='';@ai_model='';@ai_outer_scroll[sp]=0;@nav['ai']&.refresh;@tool_refreshers['ai'].call};cv.add(sel,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::BOTTOM,14);cv.add_spacer(3)
+      privacy=small_label(cfg,'As funções de notas, tarefas, calendário, chat e arquivos não dependem da IA. Nenhuma ação será executada automaticamente.');privacy.wrap([tool_width('ai')-90,170].max);cv.add(privacy,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::BOTTOM,14)
+      if @ai_mode=='off'
+        cv.add(small_label(cfg,ai_allowed ? 'IA desligada. Selecione um modo quando quiser usá-la.' : 'A IA só pode ser usada pelo administrador deste espaço. Você pode consultar o histórico compartilhado.',@fg,points:10),0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::BOTTOM,14)
+      else
+        cv.add(small_label(cfg,'Modelo',@fg,points:10),0,Wx::LEFT|Wx::TOP,10)
+        @debug_ai_checks={} if @debug_file
+        model=text(cfg,'Modelo',@ai_model);@debug_ai_model=model if @debug_file;model.set_min_size([-1,44]);model.set_hint(@ai_mode=='local' ? 'Nome do modelo no Ollama (ex.: llama3.2)' : 'Modelo da sua conta da API');model.evt_text(model.get_id){|_|@ai_model=model.get_value};cv.add(model,0,Wx::EXPAND|Wx::ALL,10)
+        if @ai_mode=='local'
+          l=small_label(cfg,'A ponte no computador recebe somente solicitações autorizadas e as envia ao Ollama local. '+(@session.dig('ai','localAvailable') ? 'Ponte configurada.' : 'Configure e abra a ponte antes do envio.'));l.wrap([tool_width('ai')-90,170].max);cv.add(l,0,Wx::EXPAND|Wx::ALL,10)
+          if @is_owner;bridge_btn=button(cfg,'Criar chave da ponte'){bridge_token};bridge_btn.set_min_size([-1,44]);cv.add(bridge_btn,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::BOTTOM,14);end
+        else
+          key=Wx::TextCtrl.new(cfg,Wx::ID_ANY,@ai_key.to_s,style:Wx::TE_PASSWORD);key.set_background_colour(@surface);key.set_foreground_colour(@fg);key.set_font(get_font);key.set_hint('Chave da sua API OpenAI');key.set_min_size([-1,40]);key.evt_text(key.get_id){|_|@ai_key=key.get_value};cv.add(small_label(cfg,'Chave API (somente nesta sessão)'),0,Wx::ALL,10);cv.add(key,0,Wx::EXPAND|Wx::ALL,10)
+          online=small_label(cfg,'A IA online envia apenas a mensagem e o contexto selecionado à API OpenAI. Pode haver cobrança pela API. Seu código de acesso e a chave não são armazenados nas mensagens.');online.wrap([tool_width('ai')-90,170].max);cv.add(online,0,Wx::EXPAND|Wx::ALL,10)
+        end
+        cv.add(small_label(cfg,'CONTEXTO AUTORIZADO / OPCIONAL',points:8),0,Wx::ALL,10)
+        horizontal=tool_width('ai')>=680;groups=Wx::BoxSizer.new(horizontal ? Wx::HORIZONTAL : Wx::VERTICAL)
+        group_width=horizontal ? [(tool_width('ai')-115)/3,155].max : [tool_width('ai')-95,155].max
+        %w[notes tasks files].zip(%w[Notas Tarefas Arquivos]).each do |type,label|
+          pane=Wx::Panel.new(cfg);pane.set_background_colour(cfg.get_background_colour);ps=Wx::BoxSizer.new(Wx::VERTICAL);pane.set_sizer(ps);ps.add(small_label(pane,label.upcase,points:8),0,Wx::ALL,7)
+          items=Wx::ScrolledWindow.new(pane,Wx::ID_ANY,style:Wx::VSCROLL|Wx::BORDER_SIMPLE);items.set_background_colour(@bg);items.set_scroll_rate(0,12);iv=Wx::BoxSizer.new(Wx::VERTICAL);items.set_sizer(iv)
+          records=rows(type)
+          records.each do |record|
+            row=Wx::BoxSizer.new(Wx::HORIZONTAL);ck=Wx::CheckBox.new(items,Wx::ID_ANY,'');ck.set_foreground_colour(@fg);@debug_ai_checks[record['id']]=ck if @debug_file;ck.set_value(@ai_context[type].include?(record['id']))
+            update=-> {if ck.get_value;@ai_context[type]<<record['id'] unless @ai_context[type].include?(record['id']);else;@ai_context[type].delete(record['id']);end}
+            ck.evt_checkbox(ck.get_id){|_|update.call}
+            caption=small_label(items,(record['title']||record['filename']).to_s,@fg,points:9);caption.wrap([group_width-55,95].max);caption.evt_left_up{|_|ck.set_value(!ck.get_value);update.call}
+            row.add(ck,0,Wx::ALIGN_CENTER_VERTICAL|Wx::RIGHT,6);row.add(caption,1,Wx::EXPAND);iv.add(row,0,Wx::EXPAND|Wx::ALL,5)
+          end
+          iv.add(small_label(items,'Nenhum registro.',points:8),0,Wx::ALL,8) if records.empty?
+          items.fit_inside;ai_scroll_chain(items,page,12,remember_scroll);items.set_min_size([-1,[[iv.get_min_size.height+4,35].max,180].min]);ps.add(items,0,Wx::EXPAND|Wx::ALL,6);groups.add(pane,horizontal ? 1 : 0,Wx::EXPAND|Wx::ALL,4)
+        end
+        cv.add(groups,0,Wx::EXPAND|Wx::ALL,6)
+        cv.add(small_label(cfg,'Trecho adicional autorizado',@fg,points:10),0,Wx::ALL,10)
+        manual=text(cfg,'Trecho',@ai_manual.to_s,multi:true);@debug_ai_manual=manual if @debug_file;manual.set_hint('Trecho manual de um documento, imagem ou anotação (opcional)');manual.set_min_size([-1,80]);manual.evt_text(manual.get_id){|_|@ai_manual=manual.get_value};cv.add(manual,0,Wx::EXPAND|Wx::ALL,10)
+        cv.add(small_label(cfg,'Arquivos TXT/Markdown e PDFs com texto podem fornecer trechos limitados. PDF digitalizado requer OCR; imagens e áudio não são interpretados automaticamente.'),0,Wx::ALL,10)
       end
-      sc,v=scroll_rows(p,s)
-      rows('aiMessages').sort_by{|m|m['createdAt'].to_s}.each do |m|
-        card=Wx::Panel.new(sc);card.set_background_colour(@surface);cv=Wx::BoxSizer.new(Wx::VERTICAL);card.set_sizer(cv)
-        cv.add(small_label(card,m['role']=='assistant' ? 'ASSISTENTE' : 'VOCÊ'),0,Wx::ALL,9)
-        body=colored_label(card,m['text'].to_s);body.wrap([p.get_client_size.width-55,180].max);cv.add(body,0,Wx::ALL,9)
-        cv.add(button(card,'Copiar resposta'){Wx::Clipboard.open{|cb|cb.set_data(Wx::TextDataObject.new(m['text'].to_s))}},0,Wx::ALL,6) if m['role']=='assistant'
-        v.add(card,0,Wx::EXPAND|Wx::BOTTOM,8)
+      v.add(cfg,0,Wx::EXPAND|Wx::BOTTOM,12)
+      history=rows('aiMessages').sort_by{|m|m['createdAt'].to_s}
+      if @ai_mode=='off'&&!history.empty?
+        v.add(tracked_label(page,'Histórico deste espaço',23,tracking:-0.035,height:32),0,Wx::EXPAND|Wx::BOTTOM,10)
       end
-      v.add(small_label(sc,@ai_mode=='off' ? 'IA desligada. Ative um modo quando precisar.' : 'Nenhuma conversa ainda.'),0,Wx::ALL,8) if rows('aiMessages').empty?
-      sc.fit_inside
-      return if @ai_mode=='off'
-      prompt=text(p,'Pergunte à IA',@ai_draft.to_s,multi:true);prompt.set_hint('Pergunte à IA…');prompt.set_min_size([-1,90]);prompt.evt_text(prompt.get_id){|_|@ai_draft=prompt.get_value};s.add(prompt,0,Wx::EXPAND|Wx::ALL,10)
-      toolbar(p,s,[['Trecho adicional',true,-> {f=form('Trecho autorizado',[['manual','Trecho de documento, imagem ou anotação',@ai_manual.to_s,:multi]]);@ai_manual=f['manual'] if f}],[@ai_job ? 'Aguardando resposta…' : 'Enviar para IA ↗',@write&&!@ai_job,-> {submit_ai(prompt.get_value)}]])
+      if @ai_mode!='off'||!history.empty?
+        chat_fill=@brand=='Orbis' ? orbis_tone('#202930') : Wx::Colour.new('#060606')
+        frame=bordered_card(page,chat_fill);frame.instance_variable_set(:@visual_radius,@brand=='Orbis' ? 10 : 0);frame.instance_variable_set(:@visual_border_colour,@brand=='Orbis' ? orbis_tone('#40515a') : Wx::Colour.new('#333333'));fs=Wx::BoxSizer.new(Wx::VERTICAL);frame.set_sizer(fs)
+        messages=Wx::ScrolledWindow.new(frame,Wx::ID_ANY,style:Wx::VSCROLL|Wx::BORDER_NONE);messages.set_background_colour(chat_fill);messages.set_scroll_rate(0,15);ms=Wx::BoxSizer.new(Wx::VERTICAL);messages.set_sizer(ms);fs.add(messages,1,Wx::EXPAND|Wx::ALL,3);frame.evt_mousewheel(&ai_scroll_chain(messages,page,15,remember_scroll))
+        ms.add_spacer(15);width=[[((tool_width('ai')-80)*0.86).to_i,600].min,120].max
+        history.each do |m|
+          own=m['role']!='assistant'
+          fill=@brand=='Orbis' ? (own ? (@accent_surface||@surface) : orbis_tone('#28373e')) : Wx::Colour.new(own ? '#1a1a1a' : '#0b0b0b')
+          card=bordered_card(messages,fill);card.instance_variable_set(:@visual_outer_colour,chat_fill);card.instance_variable_set(:@visual_radius,@brand=='Orbis' ? 11 : 6);card.instance_variable_set(:@visual_border_colour,@brand=='Orbis' ? (@accent_base||@accent) : Wx::Colour.new('#444444'));cs=Wx::BoxSizer.new(Wx::VERTICAL);card.set_sizer(cs)
+          head=Wx::BoxSizer.new(Wx::HORIZONTAL);from=small_label(card,own ? 'VOCÊ' : 'ASSISTENTE',points:8);date=small_label(card,format_pt_date(m['createdAt']),points:8);[from,date].each{|w|w.set_font(kanban_font(@api.orbis? ? 11 : 10))};head.add(from,0,Wx::ALIGN_CENTER_VERTICAL);head.add_stretch_spacer;head.add(date,0,Wx::ALIGN_CENTER_VERTICAL|Wx::LEFT,10);cs.add(head,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::TOP,14)
+          body=small_label(card,m['text'].to_s,@fg,points:9);body.set_font(kanban_font(@api.orbis? ? 13 : 12));body.wrap(width);cs.add(body,0,Wx::EXPAND|Wx::ALL,14)
+          if !own
+            copy=button(card,'Copiar resposta',{subtle:true,points:9}){Wx::Clipboard.open{|cb|cb.set_data(Wx::TextDataObject.new(m['text'].to_s))};set_status_text('Resposta copiada.')};copy.set_min_size([140,30]);cs.add(copy,0,Wx::LEFT|Wx::RIGHT|Wx::BOTTOM,10)
+          end
+          row=Wx::BoxSizer.new(Wx::HORIZONTAL);row.add_stretch_spacer if own;row.add(card,0,Wx::LEFT|Wx::RIGHT,15);row.add_stretch_spacer unless own;ms.add(row,0,Wx::EXPAND|Wx::BOTTOM,10)
+        end
+        messages.fit_inside;frame.set_min_size([-1,[(get_client_size.height*0.48).round,320].max]);v.add(frame,0,Wx::EXPAND|Wx::BOTTOM,8)
+        call_after{messages.scroll(0,messages.get_scroll_range(Wx::VERTICAL)) if native_window_alive?(messages)&&@ai_mode!='off'}
+      end
+      unless @ai_mode=='off'
+        progress=small_label(page,@ai_job||@ai_submit_pending ? 'Solicitação em andamento…' : '',points:9);@ai_progress_label=progress;v.add(progress,0,Wx::EXPAND|Wx::BOTTOM,5)
+        prompt=text(page,'Pergunte à IA',@ai_draft.to_s,multi:true);@debug_ai_prompt=prompt if @debug_file;prompt.set_hint('Pergunte à IA…');prompt.set_min_size([-1,68]);prompt.evt_text(prompt.get_id){|_|@ai_draft=prompt.get_value};prompt.set_editable(@write)
+        compose=Wx::BoxSizer.new(Wx::HORIZONTAL);compose.add(prompt,1,Wx::EXPAND|Wx::RIGHT,8)
+        send=button(page,@ai_job||@ai_submit_pending ? 'Aguardando resposta…' : 'Enviar para IA ↗',enabled:@write&&!@ai_job&&!@ai_submit_pending){submit_ai(prompt.get_value)};send.set_min_size([170,44]);@ai_send_button=send;compose.add(send,0,Wx::ALIGN_BOTTOM);v.add(compose,0,Wx::EXPAND|Wx::BOTTOM,8)
+      end
+      page.fit_inside;call_after do
+        if native_window_alive?(page);page.layout;page.fit_inside;page.scroll(0,@ai_outer_scroll[sp].to_i);write_debug if @debug_file;end
+      end
     end
     def choose_ai_context
       d=Wx::Dialog.new(self,Wx::ID_ANY,'Contexto autorizado',size:[530,600],style:Wx::DEFAULT_DIALOG_STYLE|Wx::RESIZE_BORDER);d.set_background_colour(@bg);outer=Wx::BoxSizer.new(Wx::VERTICAL);sc=Wx::ScrolledWindow.new(d);sc.set_scroll_rate(0,12);v=Wx::BoxSizer.new(Wx::VERTICAL);sc.set_sizer(v);checks={}
@@ -46,17 +118,34 @@ module WorkspaceNative
       end
     end
     def submit_ai(message)
-      return if @ai_job||message.strip.empty?
+      return if @ai_job||@ai_submit_pending||message.strip.empty?||!@write||@offline||(@api.orbis?&&!@is_owner)||!%w[local online].include?(@ai_mode)
       if @ai_model.to_s.strip.empty?;f=form('Modelo de IA',[['model','Nome do modelo','','']]);return unless f;@ai_model=f['model'];end
       raise 'Informe um modelo.' if @ai_model.strip.empty?
-      sp=@space;mode=@ai_mode;ctx=@ai_context.transform_values(&:dup);files=rows('files').select{|r|ctx['files'].include?(r['id'])}
-      prompt=message.strip;prompt+="\n\n---\nTRECHO MANUAL AUTORIZADO:\n"+@ai_manual.strip unless @ai_manual.to_s.strip.empty?
-      raise 'A mensagem com trecho deve ter até 32.000 bytes.' if prompt.bytesize>32000
+      sp=@space;mode=@ai_mode;ctx=@ai_context.transform_values(&:dup);ctx.each_key{|kind|ctx[kind]&=rows(kind).map{|r|r['id']}};raise 'Selecione no máximo 30 registros de cada tipo.' if ctx.values.any?{|v|v.size>30};files=rows('files').select{|r|ctx['files'].include?(r['id'])}
+      raw_message=message.to_s;raw_manual=@ai_manual.to_s;prompt=raw_message.strip;manual=raw_manual.strip
+      raise 'A mensagem deve ter até 32.000 bytes.' if prompt.bytesize>32000
+      delim="\n\n---\nTRECHO MANUAL AUTORIZADO PELO USUÁRIO:\n"
+      unless manual.empty?
+        remaining=[18000,32000-prompt.bytesize-delim.bytesize].min
+        raise "Reduza o trecho manual para #{[remaining,0].max} bytes de texto." if manual.bytesize>remaining
+        prompt+=delim+manual
+      end
       body={'mode'=>mode,'model'=>@ai_model,'prompt'=>prompt,'noteIds'=>ctx['notes'],'taskIds'=>ctx['tasks'],'fileIds'=>files.map{|r|r['id']},'excerpts'=>[]}
       if mode=='online'
         return unless confirm("Enviar mensagem e os #{ctx.values.sum(&:size)} registros selecionados à API OpenAI? Pode haver cobrança.")
-        d=Wx::PasswordEntryDialog.new(self,'Chave API (somente nesta solicitação)','OpenAI API');return unless d.show_modal==Wx::ID_OK;body['apiKey']=d.get_value.strip;body['consent']=true;d.destroy
+        raise 'Informe a chave da API.' if @ai_key.to_s.strip.empty?;body['apiKey']=@ai_key.strip;body['consent']=true
       end
+      pending=Object.new;@ai_submit_pending=pending
+      if native_window_alive?(@ai_send_button);@ai_send_button.enable(false);@ai_send_button.set_label('Aguardando resposta…');end
+      @ai_mode_control.enable(false) if native_window_alive?(@ai_mode_control)
+      @ai_progress_label.set_label('Preparando contexto selecionado…') if native_window_alive?(@ai_progress_label)
+      write_debug if @debug_file
+      on_failure=->(e){
+        next unless @ai_submit_pending.equal?(pending)
+        @ai_submit_pending=nil
+        if e.is_a?(WorkspaceApi::Error)&&e.status==401;handle_poll_error(e);next;end
+        set_status_text(e.message);@tool_refreshers['ai']&.call if sp==@space;Wx.message_box(e.message,@brand,Wx::OK|Wx::ICON_WARNING,self)
+      }
       async('Preparando contexto…',-> {
         files.each do |f|
           raise "#{f['filename']}: use um trecho manual para arquivo sem texto extraível." if f['bytes'].to_i>15*1024*1024
@@ -75,9 +164,14 @@ module WorkspaceNative
             body['excerpts']<<{'fileId'=>f['id'],'label'=>f['filename'].to_s[0,240],'text'=>text.byteslice(0,30000).force_encoding('UTF-8').scrub}
           end
         end
+        raise 'Modo ou espaço alterado; envio cancelado.' unless @space==sp&&@ai_mode==mode&&@ai_submit_pending.equal?(pending)&&!@session_revoked
         @api.request('ai_submit',space:sp,body:body)
-      }) do |r|
-        @ai_draft='';@ai_manual=''
+      },on_error:on_failure) do |r|
+        next unless @ai_submit_pending.equal?(pending)
+        @ai_submit_pending=nil
+        next unless sp==@space&&mode==@ai_mode
+        @ai_draft='' if @ai_draft.to_s==raw_message
+        @ai_manual='' if @ai_manual.to_s==raw_manual
         if r['jobId'];@ai_job={id:r['jobId'],space:sp};@ai_poll=Time.now
         elsif r['status']!='done';raise 'A IA não retornou uma resposta.';end
         refresh_state(true);@tool_refreshers['ai']&.call
@@ -87,7 +181,13 @@ module WorkspaceNative
       super
       return unless @ai_job&&!@busy&&Time.now-(@ai_poll||Time.at(0))>2.5
       job=@ai_job;@ai_poll=Time.now
-      async('Aguardando IA…',-> {@api.request('ai_status',space:job[:space],query:{'jobId'=>job[:id]})}) do |r|
+      async('Aguardando IA…',-> {@api.request('ai_status',space:job[:space],query:{'jobId'=>job[:id]})},on_error:->(e){
+        next unless @ai_job==job
+        if e.is_a?(WorkspaceApi::Error)&&e.status==401;@ai_job=nil;handle_poll_error(e)
+        elsif e.is_a?(WorkspaceApi::Error)&&e.status==404;@ai_job=nil;set_status_text(e.message);@tool_refreshers['ai']&.call
+        else;set_status_text('Aguardando reconexão para receber a resposta da IA.');end
+      }) do |r|
+        next unless @ai_job==job
         if %w[done error].include?(r['status']);@ai_job=nil;set_status_text(r['status']=='done' ? 'Resposta recebida' : (r['error']||'Falha na IA.'));refresh_state(true);end
       end
     end

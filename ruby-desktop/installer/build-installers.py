@@ -17,17 +17,20 @@ HERE = Path(__file__).resolve().parent
 PROJECT = RUBY_ROOT.parent
 WORKSPACE = PROJECT.parent
 FLAVORS = ("Orbis", "Mirandesk")
+FONT_LOCK = RUBY_ROOT / "assets" / "fonts" / "FONT-MANIFEST.json"
+def font_files():
+    raw=json.loads(FONT_LOCK.read_text());return {"assets/fonts/"+name:meta for name,meta in raw.items()} | {"assets/fonts/FONT-MANIFEST.json":{"bytes":FONT_LOCK.stat().st_size,"sha256":sha256(FONT_LOCK)}}
 # Runtime data is accepted only by exact upstream-generated path + length +
 # SHA-256 lock. This is intentionally stronger than filename extension tests:
 # Ruby's legitimate cert.pem and gem .document files are allowed only when
 # they are the verified distribution files, never arbitrary certificates,
 # private keys, or user's workspace files.
 RUNTIME_LOCK = HERE / "runtime-lock.json"
-VENDOR_LOCK = WORKSPACE / "ruby-desktop" / "vendor" / "VENDOR-MANIFEST.json"
+VENDOR_LOCK = RUBY_ROOT / "vendor" / "VENDOR-MANIFEST.json"
 ROOT_SOURCE = {
  "app.rb", "api.rb", "dock_frame.rb", "layout.rb", "workspace.rb",
  "orbis_features.rb", "image_cache.rb", "pairing_qr.rb", "canvas_workspace.rb",
- "voice.rb", "secret_store.rb", "visual_workspace.rb", "ai_workspace.rb", "organization_workspace.rb", "updater_workspace.rb",
+ "voice.rb", "secret_store.rb", "visual_workspace.rb", "ai_workspace.rb", "organization_workspace.rb", "updater_workspace.rb", "multiwindow.rb", "orbis_palette.rb", "session_preference.rb", "window_geometry.rb",
 }
 BRIDGE_PINS={"Orbis":"44679e9c408978551cee7f578b5bf1aff64d13c4f6162379b8de92c78c65eb5f","Mirandesk":"9b10e4561577a903c85bfb77306f0ba5322ebaa57204f7b6ef2d30099709608a"}
 ROOT_META = {"README.txt", "QRCode-LICENSE.txt", "package-manifest.json", "runtime-audit.json"}
@@ -37,8 +40,8 @@ WINDOWS_RESERVED = re.compile(r"^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\..*)?$
 def allowlisted_root(flavor):
  brand=flavor.lower()
  names=set(ROOT_SOURCE)|set(ROOT_META)|{flavor+".exe",flavor+"-AI-Bridge.exe", "assets/JetBrainsMono-Regular.ttf", "assets/JetBrainsMono-LICENSE.txt", f"assets/{brand}-logo.png"}
- if flavor=="Orbis":names.add("OrbisHost.exe")
- else:names.add("private_flavor.rb")
+ if flavor=="Orbis":names.update({"OrbisHost.exe","assets/Orbis.ico"});names.update(font_files())
+ else:names.update({"private_flavor.rb","assets/Mirandesk.ico"})
  return names
 
 def sha256(path: Path) -> str:
@@ -74,8 +77,8 @@ def validate_tree(path: Path, flavor: str) -> list[tuple[str,int,str]]:
         expected_vendor["vendor/VENDOR-MANIFEST.json"]={"bytes":VENDOR_LOCK.stat().st_size,"sha256":sha256(VENDOR_LOCK)}
     root_allowed=allowlisted_root(flavor)
     required={flavor+".exe",flavor+"-AI-Bridge.exe","app.rb","api.rb","dock_frame.rb","layout.rb","workspace.rb","QRCode-LICENSE.txt","README.txt","package-manifest.json","runtime-audit.json","assets/JetBrainsMono-Regular.ttf","assets/JetBrainsMono-LICENSE.txt",f"assets/{flavor.lower()}-logo.png"}
-    if flavor=="Orbis":required.add("OrbisHost.exe")
-    else:required.add("private_flavor.rb")
+    if flavor=="Orbis":required.update({"OrbisHost.exe","assets/Orbis.ico"});required.update(font_files())
+    else:required.update({"private_flavor.rb","assets/Mirandesk.ico"})
     for name in [flavor+".exe",flavor+"-AI-Bridge.exe"]+(["OrbisHost.exe"] if flavor=="Orbis" else []):
         p=path/name
         if not p.is_file() or p.is_symlink() or pe_machine(p)!=0x8664:raise ValueError(f"missing/non-x64 app executable: {name}")
@@ -108,6 +111,9 @@ def validate_tree(path: Path, flavor: str) -> list[tuple[str,int,str]]:
             elif n.startswith("vendor/"):
                 locked=expected_vendor.get(n)
                 if not locked or locked["bytes"]!=sz or locked["sha256"]!=h:raise ValueError(f"vendor not exact verified gem data: {n}")
+            elif n.startswith("assets/fonts/"):
+                locked=font_files().get(n) if flavor=="Orbis" else None
+                if not locked or locked["bytes"]!=sz or locked["sha256"]!=h:raise ValueError(f"font not exact verified licensed data: {n}")
             elif n not in root_allowed:
                 raise ValueError(f"unapproved application payload file: {n}")
             files[n]=(sz,h)

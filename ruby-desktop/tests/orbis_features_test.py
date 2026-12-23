@@ -3,7 +3,7 @@ root=pathlib.Path(__file__).resolve().parents[2]
 ruby=os.environ['RUBY_BIN'];php=os.environ.get('ORBIS_PHP') or shutil.which('php');lib=os.environ.get('ORBIS_PHP_LIB','')
 if not php:raise RuntimeError('Set ORBIS_PHP')
 with tempfile.TemporaryDirectory() as temp:
- d=pathlib.Path(temp);(d/'server').mkdir();(d/'data').mkdir();shutil.copy(root/'orbis-public/server/public/api.php',d/'server/api.php')
+ d=pathlib.Path(temp);(d/'server').mkdir();(d/'data').mkdir();shutil.copy(root/'server/public/api.php',d/'server/api.php')
  token=secrets.token_urlsafe(32);cfg=d/'config.php';cfg.write_text("<?php return ['token_sha256'=>'"+hashlib.sha256(token.encode()).hexdigest()+"','data_dir'=>__DIR__.'/data'];")
  with socket.socket() as sk:sk.bind(('127.0.0.1',0));port=sk.getsockname()[1]
  url=f'http://127.0.0.1:{port}/';srv=subprocess.Popen([php,'-n','-S',f'127.0.0.1:{port}','-t',str(d/'server')],env={**os.environ,'LD_LIBRARY_PATH':lib,'ORBIS_CONFIG':str(cfg)},stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)

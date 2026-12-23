@@ -73,3 +73,14 @@ DLL loading, upgrade/uninstall, and preservation of a real existing user
 profile must be tested in a Windows 10/11 x64 test account before release.
 Do not delete a user's actual workspace or NAS to test this. The build does
 not upload or publish artifacts.
+
+## Branded setup design (Preview 4 candidate)
+Run `python3 installer/make-brand-art.py` from the Ruby project (Pillow required)
+to recreate the bitmap assets from the approved app icons and bundled
+JetBrains Mono. The two wizards have independent palettes, title artwork,
+header image, welcoming/finish copy and a native opt-in shortcut page. The
+progress log uses the app palette. Native Windows controls retain accessible
+system interaction. Safety and transactional installation logic are unchanged.
+Use a dedicated internal output path until the parity gate permits release.
+
+The Orbis preview.6 font catalog is explicitly locked by `ruby-desktop/assets/fonts/FONT-MANIFEST.json`; package validation checks every font/notice and rejects unexpected files. Preview.6 uses original seven-size Orbis ICO and dedicated Windows identity. Build only the Orbis flavor from this public repository.
