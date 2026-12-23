@@ -29,7 +29,7 @@ if [[ ! -f "$SIGNING_DIR/orbis-key.p12" ]]; then
  openssl rand -hex 32 > "$SIGNING_DIR/password"
  keytool -genkeypair -storetype PKCS12 -keystore "$SIGNING_DIR/orbis-key.p12" -storepass:file "$SIGNING_DIR/password" -keypass:file "$SIGNING_DIR/password" -alias orbis -keyalg RSA -keysize 3072 -validity 10000 -dname 'CN=Orbis, O=Orbis' >/dev/null
 fi
-"$BT/apksigner" sign --ks "$SIGNING_DIR/orbis-key.p12" --ks-key-alias orbis --ks-pass "file:$SIGNING_DIR/password" --out "$OUT/Orbis-1.1.2.apk" "$OUT/aligned.apk"
-"$BT/apksigner" verify --verbose --print-certs "$OUT/Orbis-1.1.2.apk"
-"$BT/aapt" dump badging "$OUT/Orbis-1.1.2.apk"
-sha256sum "$OUT/Orbis-1.1.2.apk"
+"$BT/apksigner" sign --ks "$SIGNING_DIR/orbis-key.p12" --ks-key-alias orbis --ks-pass "file:$SIGNING_DIR/password" --out "$OUT/Orbis-1.1.7.apk" "$OUT/aligned.apk"
+"$BT/apksigner" verify --verbose --print-certs "$OUT/Orbis-1.1.7.apk"
+"$BT/aapt" dump badging "$OUT/Orbis-1.1.7.apk"
+sha256sum "$OUT/Orbis-1.1.7.apk"

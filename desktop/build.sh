@@ -11,8 +11,9 @@ if [[ ! -f "$PHP_WIN_ZIP" ]]; then
  mv "$PHP_WIN_ZIP.tmp" "$PHP_WIN_ZIP"
 fi
 printf '%s  %s\n' "$PIN" "$PHP_WIN_ZIP" | sha256sum -c -
+export ORBIS_APK_VERSION="${ORBIS_APK_VERSION:-1.1.7}" ORBIS_APK_CODE="${ORBIS_APK_CODE:-10107}"
 python3 - "$PHP_WIN_ZIP" <<'PY'
-import sys, zipfile, pathlib, hashlib, json
+import sys, zipfile, pathlib, hashlib, json, os
 src=pathlib.Path(sys.argv[1])
 out=pathlib.Path('cmd/launcher/payload.zip')
 with zipfile.ZipFile(src) as upstream, zipfile.ZipFile(out,'w',zipfile.ZIP_DEFLATED, compresslevel=9) as bundle:
@@ -26,14 +27,14 @@ with zipfile.ZipFile(src) as upstream, zipfile.ZipFile(out,'w',zipfile.ZIP_DEFLA
         if p.is_file() and not p.name.startswith('.'):
             bundle.write(p,'public/'+p.name)
     bundle.write('../server/public/api.php','public/api.php')
-    apk=pathlib.Path('../android/build/Orbis-1.1.2.apk')
+    version=os.environ['ORBIS_APK_VERSION'];code=int(os.environ['ORBIS_APK_CODE']);apk=pathlib.Path('../android/build/Orbis-'+version+'.apk')
     if apk.is_file():
         contents=apk.read_bytes()
-        meta={'versionName':'1.1.2','versionCode':10102,'bytes':len(contents),'sha256':hashlib.sha256(contents).hexdigest()}
+        meta={'versionName':version,'versionCode':code,'bytes':len(contents),'sha256':hashlib.sha256(contents).hexdigest()}
         bundle.writestr('releases/update.apk', contents)
         bundle.writestr('releases/update.json', json.dumps(meta,separators=(',',':')))
     else:
-        raise SystemExit('Build signed Android 1.1.2 first')
+        raise SystemExit('Build signed Android '+version+' first')
     bundle.write('resources/GO-LICENSE.txt','licenses/Go-LICENSE.txt')
 print('Payload',out, out.stat().st_size)
 PY

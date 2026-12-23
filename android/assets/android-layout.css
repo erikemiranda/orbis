@@ -1,0 +1,187 @@
+/* Android-only viewport adjustment. The hosted web app and desktop builds are unchanged. */
+html, body, #app, main { min-width: 0; max-width: 100%; }
+html, body { overflow-x: hidden; }
+#page.dock-root { max-width: 100%; min-width: 0; }
+.topbar, .crumb, .crumb > *, .page, .dock-panel, .dock-body { min-width: 0; }
+.crumb { flex: 1 1 auto; }
+.crumb > span, .crumb > strong { overflow: hidden; text-overflow: ellipsis; }
+.topbar > .icon { flex: 0 0 auto; }
+.dock-body img, .dock-body video, .dock-body textarea, .dock-body input, .dock-body select { max-width: 100%; }
+.dock-body .toolbar, .dock-body .actions, .dock-body .compose { max-width: 100%; min-width: 0; flex-wrap: wrap; }
+.dock-body .toolbar > *, .dock-body .actions > *, .dock-body .compose > * { min-width: 0; max-width: 100%; }
+.dock-body .toolbar input[type=search], .dock-body .toolbar input[type=date] { min-width: 0; }
+.dock-body .calendar-grid { min-width: 0; max-width: 100%; }
+.dock-body .calendar-cell, .dock-body .cal-entry, .dock-body .file-row > *, .dock-body .row > * { min-width: 0; }
+.dock-body .cal-entry { text-overflow: ellipsis; overflow: hidden; }
+.dock-body .row .grow { min-width: 0; }
+.dock-body .timeline-scroll, .dock-body .kanban, .dock-body .split-list { max-width: 100%; min-width: 0; }
+.dock-body .calendar-grid:not(.day) { grid-template-columns: repeat(7,minmax(0,1fr)); }
+.dock-body .cal-day { min-width: 0; gap: 0; }
+.dock-body .cal-day .date { min-width: 0; }
+.dock-body .cal-day button { flex: 0 0 auto; min-width: 16px; width: 16px; padding: 0; }
+.dock-body .file-name { min-width: 0; overflow-wrap: anywhere; }
+.dock-body .file-actions { flex-wrap: wrap; justify-content: flex-end; }
+.dock-body .compose textarea { min-width: 0; }
+#dialog { max-width: calc(100% - 16px); max-height: calc(100% - 16px); }
+#dialog input, #dialog select, #dialog textarea { min-width: 0; max-width: 100%; }
+#dialog-body, .dialog-grid, .dialog-actions { min-width: 0; max-width: 100%; }
+@media (max-width: 999px), (max-height: 520px) {
+  #app { grid-template-columns: minmax(0,1fr); }
+  .sidebar { position: fixed; inset: 0 auto 0 0; width: min(290px,85vw); max-width: 100%; z-index: 20; transform: translateX(-102%); transition: transform .2s ease; box-shadow: 10px 0 40px var(--black); }
+  .sidebar.open { transform: none; }
+  .mobile-only { display: inline-grid; }
+  .topbar { height: 50px; padding: 0 9px; gap: 7px; }
+  .topbar > .top-spacer { flex: 0 1 0; }
+  #page.dock-root.multi { display: grid; grid-template-columns: minmax(0,1fr); grid-auto-rows: clamp(290px,calc(100dvh - 58px),540px); align-content: start; align-items: stretch; gap: 6px; overflow-x: hidden; overflow-y: auto; }
+  #page.dock-root.multi .dock-branch { display: contents; min-width: 0; min-height: 0; }
+  #page.dock-root.multi .dock-divider { display: none; }
+  #page.dock-root.multi .dock-panel { width: 100%; min-width: 0; min-height: 0; }
+  #page.dock-root.multi .dock-body { padding: 10px 12px 16px; overflow-x: hidden; overflow-y: auto; }
+  #page.dock-root:not(.multi) .dock-body { padding: 14px 12px 20px; overflow-x: hidden; overflow-y: auto; }
+  .dock-header { height: 39px; }
+  .dock-title { flex: 0 1 auto; min-width: 0; }
+  .dock-control { min-width: 32px; height: 32px; flex: 0 0 auto; }
+  .dock-body .headline { min-width: 0; }
+  .dock-body .headline h1 { overflow-wrap: anywhere; }
+  .dock-body .grid { grid-template-columns: repeat(auto-fit,minmax(min(125px,100%),1fr)); }
+}
+@media (min-width: 600px) and (orientation: landscape) and (max-width: 999px), (min-width: 600px) and (orientation: landscape) and (max-height: 520px) {
+  #page.dock-root.multi { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  #page.dock-root.multi .dock-panel:only-child { grid-column: 1/-1; }
+}
+@media (max-width: 420px) {
+  .topbar { gap: 5px; padding: 0 6px; }
+  .crumb { gap: 4px; font-size: 11px; }
+  .topbar .sync { font-size: 0; flex: 0 0 auto; }
+  .topbar .sync i { display: inline-block; }
+  .topbar > .icon { min-width: 30px; width: 30px; }
+  .dock-body .calendar-cell { padding: 2px; }
+  .dock-body .cal-day button { min-width: 14px; width: 14px; font-size: 10px; }
+  .dock-body .cal-day .date { font-size: 9px; }
+  .dock-body .calendar-grid .weekday { font-size: 8px; }
+  .dock-body .headline .actions { flex-wrap: wrap; }
+}
+@container (max-width: 340px) {
+  .dock-body .filetable .file-row { grid-template-columns: minmax(0,1fr) auto; gap: 5px; padding: 8px 4px; }
+  .dock-body .file-row .file-name { grid-column: 1/-1; white-space: normal; }
+  .dock-body .file-row .date-column { display: none; }
+  .dock-body .file-row .file-meta { white-space: normal; }
+  .dock-body .file-actions { max-width: 100%; }
+  .dock-body .calendar-grid { min-width: 0; }
+  .dock-body .calendar-cell { min-width: 0; }
+  .dock-body .calendar-grid .weekday { overflow: hidden; }
+  .dock-body .cal-day .date { font-size: 9px; }
+  .dock-body .cal-day button { min-width: 14px; width: 14px; padding: 0; }
+  .dock-body .toolbar > strong { overflow-wrap: anywhere; }
+  .dock-body .grid { grid-template-columns: 1fr; }
+}
+/* A narrow cover screen or low landscape window must scroll its whole drawer:
+   fixed header, workspace selector and storage footer otherwise leave no room for navigation. */
+@media (max-height: 520px) {
+  .sidebar { overflow-y: auto; overflow-x: hidden; }
+  .sidebar > * { flex-shrink: 0; }
+  #nav { flex: 0 0 auto; min-height: auto; overflow: visible; }
+  .sidebar-bottom { margin-top: 12px; }
+}
+/* A Full HD Android tablet at 2x density has a 960 x 540 CSS viewport.
+   Restore the true desktop-style dock tree and compact permanent sidebar. */
+@media (min-width: 840px) and (max-width: 999px) and (min-height: 450px) and (orientation: landscape) {
+  #app { grid-template-columns: 190px minmax(0,1fr); }
+  .sidebar { position: relative; inset: auto; width: auto; transform: none; box-shadow: none; overflow-y: auto; }
+  .sidebar .wordmark { padding-left: 0; }
+  .sidebar .wordmark img { width: 32px; height: 32px; }
+  .sidebar .wordmark strong { font-size: 16px; }
+  .sidebar .nav-item { padding-left: 5px; gap: 6px; }
+  .mobile-only { display: none; }
+  #page.dock-root.multi { display: flex; gap: 0; overflow: hidden; }
+  #page.dock-root.multi .dock-branch { display: grid; min-width: 0; min-height: 0; }
+  #page.dock-root.multi .dock-divider { display: block; }
+  #page.dock-root.multi .dock-panel { width: auto; }
+}
+/* Compact desktop density for landscape tablets whose physical resolution is
+   high but whose Android density yields a shorter CSS viewport. */
+@media (min-width: 840px) and (max-width: 1150px) and (min-height: 450px) and (max-height: 700px) and (orientation: landscape) {
+  .sidebar { padding: 10px 7px 8px; }
+  .sidebar .wordmark { padding: 0 4px 8px; gap: 6px; }
+  .sidebar .wordmark img { width: 30px; height: 30px; }
+  .sidebar .wordmark strong { font-size: 15px; }
+  .sidebar .wordmark span { font-size: 7px; }
+  .sidebar .section-label { padding: 6px 4px 4px; font-size: 9px; }
+  .sidebar .space-row { margin: 0 4px 5px; }
+  .sidebar .space-row select { padding: 5px; font-size: 11px; }
+  .sidebar .nav-item { min-height: 29px; padding: 4px 5px; gap: 5px; font-size: 11px; }
+  .sidebar .nav-item .nav-icon { width: 15px; font-size: 13px; }
+  .sidebar .nav-grip { min-width: 16px; font-size: 12px; }
+  .sidebar-bottom { padding: 7px 4px 0; }
+  .storage-mini { padding: 6px; }
+  .storage-mini small { font-size: 8px; white-space: normal; overflow-wrap: anywhere; }
+  .sidebar-footer { margin-top: 5px; }
+  .topbar { height: 42px; }
+  .dock-header { height: 29px; padding: 0 5px; }
+  .dock-control { min-width: 25px; height: 25px; font-size: 15px; }
+  #page.dock-root.multi .dock-body { padding: 6px 8px 10px; }
+  .dock-root.multi .toolbar { gap: 4px; margin-bottom: 5px; }
+  .dock-root.multi .headline { margin-bottom: 5px; }
+  .dock-root.multi .primary, .dock-root.multi .outlined, .dock-root.multi .pill { font-size: 10px; padding: 4px 6px; }
+  .dock-root.multi .toolbar input, .dock-root.multi .toolbar select { font-size: 10px; padding: 4px 6px; }
+  .dock-root.multi .calendar-cell.month { min-height: 28px; padding: 2px; }
+  .dock-root.multi .calendar-cell .cal-entry { margin: 2px 0; font-size: 8px; padding: 1px 3px; }
+  .dock-root.multi .calendar-grid .weekday { padding: 2px 0; font-size: 8px; }
+  .dock-root.multi .calendar-cell .cal-day { margin-bottom: 2px; }
+  .dock-root.multi .calendar-cell .cal-day button { height: 16px; }
+  .dock-root.multi .split { grid-template-columns: minmax(95px,28%) minmax(0,1fr); gap: 6px; align-items: start; }
+  .dock-root.multi .split-list { display: flex; flex-direction: column; align-items: stretch; overflow: visible; gap: 3px; padding: 0 4px 0 0; border-bottom: 0; border-right: 1px solid var(--line); }
+  .dock-root.multi .split-list > div { min-width: 0; }
+  .dock-root.multi .split-list input[type=search] { min-width: 0; max-width: 100%; width: 100%; font-size: 10px; padding: 5px; }
+  .dock-root.multi .split-list .listing { min-width: 0; width: 100%; max-width: 100%; min-height: 0; padding: 5px; font-size: 10px; }
+  .dock-root.multi .note-title { min-width: 0; font-size: 15px; }
+  .dock-root.multi .note-body { padding: 7px; min-height: 94px; height: 25vh; font-size: 11px; }
+  .dock-root.multi .row { padding: 6px 3px; min-height: 36px; font-size: 11px; }
+  .dock-root.multi .timeline-scroll .tl-label { max-width: 115px; font-size: 10px; }
+}
+
+/* Team and host-only widgets must not force a wide root on small devices. */
+@media (max-width: 999px), (max-height: 520px) {
+ .topbar .version-status { display:none; }
+ .topbar .header-brand { max-width: 80px; min-width: 0; overflow:hidden; }
+ .warning { padding: 5px 9px; font-size: 10px; overflow-wrap:anywhere; }
+ .team-summary, .team-member, .manager-member, .manager-report, .manager-chart { min-width: 0; max-width:100%; overflow-wrap:anywhere; }
+ .team-summary, .team-member { flex-wrap:wrap; }
+ .manager-report, .manager-chart { overflow-x:auto; }
+ .team-summary > *, .team-member > * { min-width:0; max-width:100%; }
+ .profile-chip-label { overflow:hidden; text-overflow:ellipsis; }
+}
+@container (max-width: 340px) {
+ .team-summary,.team-member,.manager-member { padding:8px; gap:6px; }
+ .team-summary .actions,.team-member .actions { flex-wrap:wrap; }
+ .team-summary .actions button,.team-member .actions button { white-space:normal; }
+ .manager-chart { max-width:100%; overflow:auto; }
+ .manager-member { overflow-wrap:anywhere; }
+}
+/* Portrait touch dock: retain the real split axes (right/left/top/bottom),
+   keep narrow tool panes usable, and preserve the original tablet layout. */
+@media (max-width:999px) and (orientation:portrait) {
+  #page.dock-root.multi { display:flex; flex-direction:column; gap:0; overflow-x:hidden; overflow-y:auto; align-items:stretch; }
+  #page.dock-root.multi > .dock-branch { min-height:var(--dock-stack-min,240px); flex:1 0 auto; }
+  #page.dock-root.multi .dock-branch { display:grid; min-width:0; width:100%; }
+  #page.dock-root.multi .dock-x { grid-template-columns:minmax(0,calc(var(--dock-ratio) - 14px)) 28px minmax(0,1fr); grid-template-rows:minmax(0,1fr); }
+  #page.dock-root.multi .dock-y { grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,calc(var(--dock-ratio) - 16px)) 32px minmax(0,1fr); }
+  #page.dock-root.multi .dock-panel { width:100%; min-width:0; min-height:0; }
+  #page.dock-root.multi .dock-body { overflow-x:auto; overflow-y:auto; overscroll-behavior:contain; }
+  #page.dock-root.multi .dock-divider { display:block; touch-action:none; background:var(--panel); position:relative; z-index:3; user-select:none; min-width:0; min-height:0; }
+  #page.dock-root.multi .dock-x > .dock-divider { width:28px; height:100%; cursor:col-resize; }
+  #page.dock-root.multi .dock-y > .dock-divider { width:100%; height:32px; cursor:row-resize; }
+  #page.dock-root.multi .dock-divider::before { content:''; position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); border-radius:3px; opacity:.85; pointer-events:none; z-index:1; }
+  #page.dock-root.multi .dock-x > .dock-divider::before { width:7px; height:34px; border-left:2px solid var(--muted); border-right:2px solid var(--muted); }
+  #page.dock-root.multi .dock-y > .dock-divider::before { width:34px; height:7px; border-top:2px solid var(--muted); border-bottom:2px solid var(--muted); }
+  #page.dock-root.multi .dock-divider::after { pointer-events:none; }
+  #page.dock-root.multi .dock-divider.resizing::after,#page.dock-root.multi .dock-divider:focus-visible::after { opacity:1; }
+  @container(max-width:150px) {
+    .dock-panel > .dock-header { padding:0 2px; gap:2px; }
+    .dock-panel > .dock-header .dock-control { min-width:20px; width:20px; height:28px; padding:0; }
+    .dock-panel > .dock-header .dock-title { min-width:12px; gap:2px; }
+    .dock-panel > .dock-header .dock-title > span:last-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .dock-panel > .dock-header .top-spacer { min-width:0; }
+    .dock-panel > .dock-body { padding:6px 5px 9px!important; }
+  }
+}
