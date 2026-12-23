@@ -1,20 +1,20 @@
 {
   "schema": 1,
-  "versionName": "1.1.14",
-  "versionCode": 10114,
+  "versionName": "1.1.15",
+  "versionCode": 10115,
   "windows": {
-    "file": "Orbis-1.1.14.exe",
-    "bytes": 41725278,
-    "sha256": "420e5b6d6bcc9e396ec79223365634927cc9db308ee0e32715ff84e5e9f72e65",
-    "url": "https://github.com/erikemiranda/orbis/releases/download/v1.1.14/Orbis-1.1.14.exe"
+    "file": "Orbis-1.1.15.exe",
+    "bytes": 41835497,
+    "sha256": "ac8311d5b89ee92e81487ce1dbb4a897237e0b388c39f1f00bb838d815dbd378",
+    "url": "https://github.com/erikemiranda/orbis/releases/download/v1.1.15/Orbis-1.1.15.exe"
   },
   "android": {
-    "file": "Orbis-1.1.14.apk",
-    "bytes": 2346139,
-    "sha256": "3c775cc715d7aa67a2b0dc7b307c26f1e3106ccc77fa36a1fff1fca6906bb7fb",
-    "url": "https://github.com/erikemiranda/orbis/releases/download/v1.1.14/Orbis-1.1.14.apk"
+    "file": "Orbis-1.1.15.apk",
+    "bytes": 2350235,
+    "sha256": "fa40997a023096a36687fb99fc056fb066adce51aab3ab2aadfbe6abcddc0bdc",
+    "url": "https://github.com/erikemiranda/orbis/releases/download/v1.1.15/Orbis-1.1.15.apk"
   },
   "windowsChannel": "ruby",
-  "windowsVersionName": "2.0.3",
+  "windowsVersionName": "2.0.6",
   "windowsMigration": true
 }
