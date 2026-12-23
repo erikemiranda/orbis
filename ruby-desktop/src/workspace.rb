@@ -212,7 +212,7 @@ module WorkspaceNative
       @session_revoked=true;@offline=true;@write=false;@is_owner=false
       @timer&.stop;@voice&.cancel;@voice=nil;@images&.dispose
       @pending_operations.clear;@queue.clear if @queue.respond_to?(:clear)
-      @notes_dirty=false;@note_draft_controls=nil;@pending_note_draft=nil;@selected_note=nil
+      @notes_dirty=false;@note_draft_controls=nil;@pending_note_draft=nil;@note_list_refresh=nil;@selected_note=nil
       @chat_draft='';@chat_files=[];@chat_send_pending={};@chat_scroll_by_room={};@channel='general';@ai_draft='';@ai_manual='';@ai_context={};@ai_job=nil;@ai_submit_pending=nil;@ai_key=''
       @state={};@session={'spaces'=>[],'role'=>'read'};@space='';@revision=-1
       @orbis_members=[];@orbis_report=nil;@orbis_report_error=nil;@orbis_local_config=nil;@dirty_forms.clear;@image_refresh_pending={};@tool_refreshers.clear
@@ -230,7 +230,11 @@ module WorkspaceNative
         next unless @space==sp
         recovered=restore_online_access;changed=force||recovered||data['revision']!=@revision
         @state=data;@revision=data['revision'];set_status_text('● Sincronizado');refresh_sidebar_summary
-        refresh_tools(except:preserve_note_editor? ? ['notes'] : []) if changed&&!@canvas_drag&&!@drag&&!@voice&&@modal_depth.to_i==0
+        if changed&&!@canvas_drag&&!@drag&&!@voice&&@modal_depth.to_i==0
+          preserve=preserve_note_editor?
+          @note_list_refresh&.call if preserve
+          refresh_tools(except:preserve ? ['notes'] : [])
+        end
         write_debug if @debug_file
       end
     end
@@ -485,7 +489,7 @@ module WorkspaceNative
       end
       snapshot_ratios;save_layout
       AudioEngine.stop(self)
-      @images.dispose;@images=ImageCache.new(@api,@queue);@space=id;@state={};@revision=-1;@folder='';@selected_note=nil;@pending_note_draft=nil;@note_draft_controls=nil;@board=nil;@channel=saved_chat_room(@pref_file,@space);@chat_draft='';@chat_files=[];@chat_scroll_by_room={}
+      @images.dispose;@images=ImageCache.new(@api,@queue);@space=id;@state={};@revision=-1;@folder='';@selected_note=nil;@pending_note_draft=nil;@note_draft_controls=nil;@note_list_refresh=nil;@board=nil;@channel=saved_chat_room(@pref_file,@space);@chat_draft='';@chat_files=[];@chat_scroll_by_room={}
       @ai_draft='';@ai_manual='';@ai_context={'notes'=>[],'tasks'=>[],'files'=>[]};@ai_job=nil;@ai_submit_pending=nil
       index=Array(@session['spaces']).index{|sp|sp['id']==id};@spaces.set_selection(index) if index
       restore_space_layout if respond_to?(:restore_space_layout)
@@ -555,6 +559,7 @@ module WorkspaceNative
     end
     def new_note
       return unless @write&&allowed_to_change?
+      return create_local_note unless note_autosave_enabled?
       id=uid
       mutate('note',{'id'=>id,'title'=>'Nova nota','body'=>'','links'=>[]}) do |r|
         @selected_note=r.dig('item','id')||id

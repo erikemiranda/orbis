@@ -349,7 +349,7 @@ module WorkspaceNative
       toggle_thumb=button(d,'Miniaturas ▾') do
         thumb_visible=!thumb_visible;thumb.show(thumb_visible);toggle_thumb.set_label(thumb_visible ? 'Miniaturas ▾' : 'Miniaturas ▸');d.layout;reflow.call(focus_page||page);draw_status.call
       end
-      controls.add(toggle_thumb,0,Wx::RIGHT|Wx::BOTTOM,6);controls.add(button(d,'↓ Baixar original'){save_file(entry)},0,Wx::RIGHT|Wx::BOTTOM,6);controls.add(button(d,'Fechar'){d.end_modal(Wx::ID_CANCEL)},0,Wx::BOTTOM,6)
+      controls.add(toggle_thumb,0,Wx::RIGHT|Wx::BOTTOM,6);controls.add(button(d,'↓ Baixar original'){save_file(entry)},0,Wx::RIGHT|Wx::BOTTOM,6);controls.add(viewer_expand_button(d),0,Wx::RIGHT|Wx::BOTTOM,6);controls.add(button(d,'Fechar'){d.end_modal(Wx::ID_CANCEL)},0,Wx::BOTTOM,6)
       outer.add(controls,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT,12)
       search_row=Wx::BoxSizer.new(Wx::HORIZONTAL);search_box=text(d,'Buscar no PDF','');search_box.set_hint('Buscar texto no PDF…');search_box.set_min_size([180,34]);search_box.enable(false)
       search_state=small_label(d,'Busca de texto local; PDFs digitalizados exigem OCR.',points:8)

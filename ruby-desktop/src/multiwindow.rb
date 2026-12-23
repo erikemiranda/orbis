@@ -78,7 +78,7 @@ module WorkspaceNative
       previous={} unless previous.is_a?(Hash)
       layouts=previous['space_layouts'].is_a?(Hash) ? previous['space_layouts'].dup : {}
       layouts[@space]=@layout_model.to_h
-      metadata=@layout_model.to_h.merge('space'=>@space,'space_layouts'=>layouts)
+      metadata=@layout_model.to_h.merge('space'=>@space,'space_layouts'=>layouts,'sidebar_collapsed'=>@sidebar_collapsed)
       # Each layout file is the identity of one window. Only a room ID is
       # persisted per space; bodies, attachments and drafts stay in memory.
       rooms=previous['chat_rooms'].is_a?(Hash) ? previous['chat_rooms'].dup : {}

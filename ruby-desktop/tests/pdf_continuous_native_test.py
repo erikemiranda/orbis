@@ -68,6 +68,8 @@ with tempfile.TemporaryDirectory() as tmp:
      fill(read()['fileSearch'],'reader-fixture.pdf');wait_pred(lambda:'Abrir PDF' in read().get('fileRows',{}).get(pdf_id,{}),'PDF action')
      click(read()['fileRows'][pdf_id]['name'])
      wait_pred(lambda:read().get('pdfReader',{}).get('width',0)>300,'PDF first bitmap')
+     before_expand=read()['pdfReader']['viewport'];bclick('Ampliar',True);wait_pred(lambda:read()['pdfReader']['viewport'][0]>before_expand[0]+200,'expanded PDF')
+     bclick('Ampliar',True);wait_pred(lambda:abs(read()['pdfReader']['viewport'][0]-before_expand[0])<30,'restored PDF');print('PASS PDF expand/restore',flush=True)
      initial=read()['pdfReader'];assert initial['pages']==24 and initial['zoom']=='fit-width' and initial['columns']==1 and initial['thumbnailVisible']
      wait_pred(lambda:len(read().get('pdfReader',{}).get('thumbnailCached',[]))>=3,'default raster thumbnails loaded')
      print('PASS default continuous PDF and real lazy bitmap thumbnails',read()['pdfReader'],flush=True)

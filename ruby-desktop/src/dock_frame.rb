@@ -45,6 +45,7 @@ module WorkspaceNative
       @font_face='JetBrains Mono';set_font(Wx::Font.new(10,Wx::FONTFAMILY_MODERN,Wx::FONTSTYLE_NORMAL,Wx::FONTWEIGHT_NORMAL,false,@font_face))
       @panels={};@pane_headers={};@pane_titles={};@pane_closers={};@leaf_windows={};@splitters={};@nav={};@drag=nil;@hint=nil;@rendering=false
       saved=JSON.parse(File.read(pref_file)) rescue {}
+      @sidebar_collapsed=saved.is_a?(Hash)&&saved['sidebar_collapsed']==true
       saved=WorkspaceLayout.saved_for_space(saved,@space) if defined?(@space)
       @layout_model=WorkspaceLayout.new(saved['tree'],saved['focus'],allowed:allowed)
       @outer=Wx::Panel.new(self);@outer.set_background_colour(@bg)
@@ -52,8 +53,8 @@ module WorkspaceNative
       @main=Wx::Panel.new(@outer);@main.set_background_colour(@bg)
       @topbar=Wx::Panel.new(@main);@topbar.set_background_colour(brand=='Orbis' ? Wx::Colour.new('#222d34') : @bg);@topbar.set_min_size([-1,brand=='Orbis' ? 62 : 59])
       top=Wx::BoxSizer.new(Wx::HORIZONTAL)
-      @sidebar_toggle=drag_handle(@topbar,'☰');@sidebar_toggle.set_min_size([36,37]);@sidebar_toggle.set_tool_tip('Abrir menu de ferramentas');top.add(@sidebar_toggle,0,Wx::ALIGN_CENTER_VERTICAL|Wx::LEFT,7);@sidebar_toggle.hide
-      @sidebar_toggle.evt_left_up{|_|@sidebar_open_narrow=!@sidebar_open_narrow;apply_responsive_sidebar}
+      @sidebar_toggle=drag_handle(@topbar,'☰');@sidebar_toggle.set_min_size([36,37]);@sidebar_toggle.set_tool_tip('Abrir menu de ferramentas');top.add(@sidebar_toggle,0,Wx::ALIGN_CENTER_VERTICAL|Wx::LEFT,7)
+      @sidebar_toggle.evt_left_up{|_|toggle_module_sidebar}
       @crumb=colored_label(@topbar,'Pessoal / Visão geral');top.add(@crumb,1,Wx::ALIGN_CENTER_VERTICAL|Wx::LEFT,24);@sync_label=colored_label(@topbar,'● Conectando');top.add(@sync_label,0,Wx::ALIGN_CENTER_VERTICAL|Wx::ALL,10);@dock_reset=drag_handle(@topbar,'▣');@dock_reset.set_min_size([34,32]);@dock_reset.set_tool_tip('Voltar para um painel');@dock_reset.evt_left_up{|_|warn('RESET_NATIVE_CLICK') if ENV['DOCK_TRACE'];call_after{reset_dock_view}};top.add(@dock_reset,0,Wx::ALIGN_CENTER_VERTICAL|Wx::RIGHT,6);@dock_reset.hide;@topbar.set_sizer(top)
       @workspace=Wx::Panel.new(@main);@workspace.set_background_colour(@bg)
       main_sizer=Wx::BoxSizer.new(Wx::VERTICAL);main_sizer.add(@topbar,0,Wx::EXPAND)
@@ -108,14 +109,27 @@ module WorkspaceNative
         f=Wx::Font.new(points.round,Wx::FONTFAMILY_MODERN,Wx::FONTSTYLE_NORMAL,Wx::FONTWEIGHT_NORMAL,false,@font_face);f.set_fractional_point_size(points) if f.respond_to?(:set_fractional_point_size);label.set_font(f)
       end
     end
+    def toggle_module_sidebar
+      return if @drag||@rendering
+      if get_client_size.width<760
+        @sidebar_open_narrow=!@sidebar_open_narrow
+        apply_responsive_sidebar
+      else
+        @sidebar_collapsed=!@sidebar_collapsed
+        # Resize existing controls, not the dock tree. Keep logical ratios and
+        # focus unchanged, including a selected editor with an unsaved draft.
+        apply_responsive_sidebar
+        save_layout
+      end
+    end
     def apply_responsive_sidebar
       return if @drag||!native_window_alive?(@sidebar)||!native_window_alive?(@sidebar_toggle)
       narrow=get_client_size.width<760
       transition=@last_narrow!=narrow
       @sidebar_open_narrow=false if transition
       @last_narrow=narrow
-      visible=!narrow||@sidebar_open_narrow
-      changed=transition||(@sidebar.is_shown!=visible)||(@sidebar_toggle.is_shown!=narrow)
+      visible=narrow ? @sidebar_open_narrow : !@sidebar_collapsed
+      changed=transition||(@sidebar.is_shown!=visible)
       if transition
         sizer=@outer.get_sizer
         if narrow
@@ -145,8 +159,23 @@ module WorkspaceNative
         style_topbar_labels(narrow)
 
       end
-      @sidebar_toggle.show(narrow);@sidebar.show(visible)
-      if changed;@topbar.layout;@outer.layout;layout;end
+      @sidebar_toggle.set_tool_tip(visible ? 'Recolher menu de ferramentas' : 'Mostrar menu de ferramentas')
+      @sidebar.show(visible)
+      if changed
+        was_rendering=@rendering
+        @rendering=true
+        begin
+          @topbar.layout;@outer.layout;layout;@workspace.layout
+          @splitters.to_a.reverse_each do |node,sw|
+            next unless native_window_alive?(sw)
+            extent=node['axis']=='x' ? sw.get_client_size.width : sw.get_client_size.height
+            sw.set_sash_position((extent*node['ratio']).round) if extent>40
+            sw.layout
+          end
+        ensure
+          @rendering=was_rendering
+        end
+      end
       if narrow&&native_window_alive?(@sidebar_overlay_frame)
         if visible
           sz=@outer.get_screen_rect;width=@brand=='Orbis' ? [310,(sz.width*0.87).round].min : [290,(sz.width*0.85).round].min
@@ -757,7 +786,7 @@ module WorkspaceNative
     def save_layout
       return if @rendering||!@pref_file
       FileUtils.mkdir_p(File.dirname(@pref_file))
-      temp=@pref_file+'.tmp';File.write(temp,JSON.pretty_generate(@layout_model.to_h));File.rename(temp,@pref_file)
+      temp=@pref_file+'.tmp';File.write(temp,JSON.pretty_generate(@layout_model.to_h.merge('sidebar_collapsed'=>@sidebar_collapsed)));File.rename(temp,@pref_file)
     rescue SystemCallError
     end
     def write_debug
@@ -772,6 +801,8 @@ module WorkspaceNative
       if @kanban_debug_cards
         alive=@kanban_debug_cards.reject{|_,w|!native_window_alive?(w)}
         data['cards']=alive.transform_values(&geo);data['columns']=@kanban_debug_targets.reject{|_,w|!native_window_alive?(w)}.transform_values(&geo)
+        data['kanbanTitles']=(@kanban_debug_titles||{}).reject{|_,w|!native_window_alive?(w)}.transform_values(&geo)
+        data['kanbanSwatches']=(@kanban_debug_swatches||{}).reject{|_,w|!native_window_alive?(w)}.transform_values(&geo)
         data['kanbanActions']=alive.to_h{|id,w|r=geo.call(w);plan=(@kanban_debug_plans||{})[id]||{};[id,{'titleLines'=>plan[:title_lines],'height'=>plan[:height],'edit'=>plan[:edit]&&[r[0]+plan[:edit][0],r[1]+plan[:edit][1],*plan[:edit][2,2]],'move'=>plan[:move]&&[r[0]+plan[:move][0],r[1]+plan[:move][1],*plan[:move][2,2]]}]}
         if native_window_alive?(@kanban_debug_viewport);data['kanbanViewport']=geo.call(@kanban_debug_viewport);o=@kanban_debug_viewport.get_view_start;data['kanbanScroll']=o.respond_to?(:x) ? [o.x,o.y] : o;end
       end
@@ -880,8 +911,12 @@ module WorkspaceNative
       if @debug_settings_categories;data['settingsCategories']=@debug_settings_categories.filter_map{|k,w|[k,geo.call(w)] if native_window_alive?(w)&&w.is_shown_on_screen}.to_h;data['settingsSelected']=@debug_settings_selected;end
       data['chatHistory']=geo.call(@debug_chat_frame) if @debug_chat_frame&&native_window_alive?(@debug_chat_frame)&&@debug_chat_frame.is_shown_on_screen
       data['chatInput']=geo.call(@debug_chat_input) if @debug_chat_input&&native_window_alive?(@debug_chat_input)&&@debug_chat_input.is_shown_on_screen
+      if @debug_note_rows
+        data['noteListRows']=@debug_note_rows.filter_map{|id,r|[id,{'rect'=>geo.call(r[:panel]),'title'=>r[:title].get_label,'preview'=>r[:preview].get_label}] if native_window_alive?(r[:panel])&&r[:panel].is_shown_on_screen}.to_h
+      end
       if @note_draft_controls&&native_window_alive?(@note_draft_controls[:title])
-        data['noteEditor']={'titleRect'=>geo.call(@note_draft_controls[:title]),'bodyRect'=>geo.call(@note_draft_controls[:body]),'title'=>@note_draft_controls[:title].get_value,'body'=>@note_draft_controls[:body].get_value,'dirty'=>@notes_dirty}
+        data['noteEditor']={'titleRect'=>geo.call(@note_draft_controls[:title]),'bodyRect'=>geo.call(@note_draft_controls[:body]),'title'=>@note_draft_controls[:title].get_value,'body'=>@note_draft_controls[:body].get_value,'dirty'=>@notes_dirty,'autosave'=>note_autosave_enabled?}
+        ctl=@note_draft_controls;data['noteEditor']['autosaveRect']=geo.call(ctl[:autosave_toggle]) if native_window_alive?(ctl[:autosave_toggle]);data['noteEditor']['saveVisible']=native_window_alive?(ctl[:save_button])&&ctl[:save_button].is_shown_on_screen;data['noteEditor']['saveRect']=geo.call(ctl[:save_button]) if data['noteEditor']['saveVisible']
       end
       File.write(@debug_file+'.tmp',JSON.generate(data));File.rename(@debug_file+'.tmp',@debug_file)
     rescue StandardError=>e

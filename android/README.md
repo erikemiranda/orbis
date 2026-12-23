@@ -64,3 +64,7 @@ Compatibilidade do shell com a interface de mídia e PDF contínuo, servida pelo
 
 ### 1.1.8
 Compatibilidade do cliente conectado com o novo encaixe externo, controles de referências e leitores de mídia atualizados do host.
+
+### 1.1.9
+
+- Atalho de voltar prioriza o seletor visual próprio em retrato, sem alterar a navegação normal.

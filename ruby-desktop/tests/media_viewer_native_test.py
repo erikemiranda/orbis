@@ -68,6 +68,8 @@ with tempfile.TemporaryDirectory() as tmp:
      click(read()['fileRows'][image_id]['name']);wait_pred(lambda:read().get('imageViewer',{}).get('filename')=='image-A.png','image displayed')
      initial=read()['imageViewer'];assert initial['width']==1800 and initial['height']==1100 and initial['shownWidth']<1800 and initial['shownHeight']<1100
      print('PASS real verified image bitmap in fit mode',initial,flush=True)
+     bclick('Ampliar',True);wait_pred(lambda:read()['imageViewer']['viewport'][0]>initial['viewport'][0]+200,'expanded image')
+     bclick('Ampliar',True);wait_pred(lambda:abs(read()['imageViewer']['viewport'][0]-initial['viewport'][0])<30,'restored image');print('PASS image expand/restore',flush=True)
      click(read()['imageControls']['zoom']);x('key','End','Return');wait_pred(lambda:read().get('imageViewer',{}).get('zoom')==400,'image zoom')
      assert read()['imageViewer']['shownWidth']>initial['shownWidth'];print('PASS image zoom',flush=True)
      v=read()['imageControls']['viewport'];drag((v[0]+v[2]//2,v[1]+v[3]//2),(v[0]+v[2]//2-170,v[1]+v[3]//2-130));wait_pred(lambda:any(read().get('imageViewer',{}).get('scroll',[])),'image pan');print('PASS drag pan on enlarged bitmap',flush=True)
@@ -79,6 +81,8 @@ with tempfile.TemporaryDirectory() as tmp:
      fill(read()['fileSearch'],'sample-video.mp4');wait_pred(lambda:'Ver vídeo' in read().get('fileRows',{}).get(video_id,{}),'video action')
      click(read()['fileRows'][video_id]['name']);wait_pred(lambda:read().get('videoPlayer',{}).get('ready'),'video loaded')
      initial=read()['videoPlayer'];assert initial['duration']>=7500
+     original_video_viewport=read()['videoControls']['viewport'];bclick('Ampliar',True);wait_pred(lambda:read()['videoControls']['viewport'][2]>original_video_viewport[2]+200,'expanded video')
+     bclick('Ampliar',True);wait_pred(lambda:abs(read()['videoControls']['viewport'][2]-original_video_viewport[2])<30,'restored video');print('PASS video expand/restore',flush=True)
      bclick('▶ Reproduzir',True);wait_pred(lambda:read().get('videoPlayer',{}).get('position',0)>400,'video playback')
      bclick('Pausar',True);time.sleep(.5);p=read()['videoPlayer']['position'];time.sleep(.5);assert abs(read()['videoPlayer']['position']-p)<400
      seek=read()['videoControls']['seek'];click(seek);x('key','Home');x('key','PageUp','PageUp','PageUp','PageUp','PageUp','PageUp');wait_pred(lambda:read().get('videoPlayer',{}).get('position',0)>2500,'video seeking')

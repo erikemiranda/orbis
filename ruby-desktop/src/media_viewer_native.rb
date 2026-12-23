@@ -21,6 +21,19 @@ module WorkspaceNative
       nil
     end
     def media_open_action?(label);['Abrir PDF','Abrir imagem','Ver vídeo','Ouvir áudio','Detalhes'].include?(label);end
+    def viewer_expand_button(dlg)
+      original=nil;control=nil
+      control=button(dlg,'Ampliar',{primary:false}) do
+        if original
+          dlg.set_size(original);original=nil;control.set_label('Ampliar')
+        else
+          original=dlg.get_screen_rect;center=Wx::Point.new(original.x+original.width/2,original.y+original.height/2);monitor=Wx::Display.get_from_point(center);monitor=0 if monitor<0
+          area=Wx::Display.new(monitor).get_client_area;dlg.set_size(area.x+6,area.y+6,[area.width-12,1].max,[area.height-12,1].max);control.set_label('Reduzir')
+        end
+        dlg.layout;dlg.refresh
+      end
+      control.set_tool_tip('Ampliar ou reduzir a janela do leitor');control
+    end
     def open_original_file(file)
       case media_open_label(file)
       when 'Abrir PDF';open_pdf_reader(file)
@@ -172,7 +185,7 @@ module WorkspaceNative
         else;event.skip;end
       end
       download=button(dlg,'↓ Baixar original',enabled:false){save_file(entry)};controls.add(download,0,Wx::RIGHT|Wx::BOTTOM,6)
-      controls.add(button(dlg,'Fechar'){dlg.end_modal(Wx::ID_CANCEL)},0,Wx::BOTTOM,6);outer.add(controls,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT,12);outer.add(status,0,Wx::EXPAND|Wx::ALL,12);outer.add(sc,1,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::BOTTOM,12)
+      controls.add(viewer_expand_button(dlg),0,Wx::RIGHT|Wx::BOTTOM,6);controls.add(button(dlg,'Fechar'){dlg.end_modal(Wx::ID_CANCEL)},0,Wx::BOTTOM,6);outer.add(controls,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT,12);outer.add(status,0,Wx::EXPAND|Wx::ALL,12);outer.add(sc,1,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::BOTTOM,12)
       @debug_image_controls={'zoom'=>zoom,'viewport'=>sc} if @debug_file
       timer=Wx::Timer.new(dlg);dlg.evt_timer(timer.get_id) do
         Thread.pass
@@ -282,7 +295,7 @@ module WorkspaceNative
       end
       controls.add(small_label(dlg,'Volume'),0,Wx::ALIGN_CENTER_VERTICAL|Wx::RIGHT,6)
       volume=Wx::Slider.new(dlg,Wx::ID_ANY,70,0,100);volume.set_min_size([110,30]);volume.enable(false);controls.add(volume,0,Wx::RIGHT|Wx::BOTTOM,6)
-      controls.add(button(dlg,'↓ Baixar original'){save_file(entry)},0,Wx::RIGHT|Wx::BOTTOM,6);controls.add(button(dlg,'Fechar'){dlg.end_modal(Wx::ID_CANCEL)},0,Wx::BOTTOM,6);outer.add(controls,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::BOTTOM,12)
+      controls.add(button(dlg,'↓ Baixar original'){save_file(entry)},0,Wx::RIGHT|Wx::BOTTOM,6);controls.add(viewer_expand_button(dlg),0,Wx::RIGHT|Wx::BOTTOM,6);controls.add(button(dlg,'Fechar'){dlg.end_modal(Wx::ID_CANCEL)},0,Wx::BOTTOM,6);outer.add(controls,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::BOTTOM,12)
       slider.evt_slider(slider.get_id){notice=media.seek((media.length*slider.get_value/1000.0).round)>=0 ? nil : 'O formato não permite buscar posições.' if ready&&media.length>0}
       volume.evt_slider(volume.get_id){notice=media.set_volume(volume.get_value/100.0) ? nil : 'O codec não permite controlar o volume.' if ready}
       dlg.evt_media_loaded(media.get_id) do

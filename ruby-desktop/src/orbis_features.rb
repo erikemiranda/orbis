@@ -121,6 +121,7 @@ module WorkspaceNative
           elsif node.is_a?(Wx::TextCtrl)||node.is_a?(Wx::ListCtrl)||node.is_a?(Wx::Button)
             node.set_background_colour(@surface)
           end
+          if (pastel=node.instance_variable_get(:@kanban_pastel));set_kanban_pastel_widget(node,*pastel);end
           Array(node.get_children).each{|c|recolour.call(c)} if node.respond_to?(:get_children)
         end
         recolour.call(@outer);recolour.call(@sidebar_overlay_frame) if native_window_alive?(@sidebar_overlay_frame);@nav.values.each(&:refresh);style_topbar_labels(!!@last_narrow) if respond_to?(:style_topbar_labels);style_storage_warning
@@ -276,7 +277,11 @@ module WorkspaceNative
         @state=data;@revision=data['revision'];update_storage_warning;set_status_text('● Sincronizado');refresh_sidebar_summary
         if changed
           @orbis_report=nil;@orbis_report_error=nil
-          refresh_tools(except:preserve_note_editor? ? ['notes'] : []) if lost||(!@canvas_drag&&!@drag&&!@voice&&@modal_depth.to_i==0)
+          if lost||(!@canvas_drag&&!@drag&&!@voice&&@modal_depth.to_i==0)
+            preserve=preserve_note_editor?
+            @note_list_refresh&.call if preserve
+            refresh_tools(except:preserve ? ['notes'] : [])
+          end
           refresh_branding
         end
         write_debug if @debug_file

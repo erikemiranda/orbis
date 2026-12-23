@@ -146,7 +146,8 @@ module WorkspaceNative
   end
   module InlineAudio
     def audio_file?(f)
-      mime=f['mime'].to_s;mime.start_with?('audio/') || ((mime.empty?||mime=='application/octet-stream') && !!AudioEngine.extension(f))
+      mime=f['mime'].to_s.downcase;ext=File.extname(f['filename'].to_s).downcase.delete_prefix('.')
+      mime.start_with?('audio/') || ((mime.empty?||mime=='application/octet-stream') && %w[wav mp3 m4a webm ogg opus aac flac amr aif aiff caf wma mka].include?(ext))
     end
     def audio_key(f,room=@channel)
       [@space,room,f['id'],f['sha256']]
@@ -154,7 +155,7 @@ module WorkspaceNative
     def audio_time(value)
       n=value.to_f.floor;"%d:%02d"%[n/60,n%60]
     end
-    def audio_player_row(parent,sizer,f,room=@channel)
+    def audio_player_row(parent,sizer,f,room=@channel,expandable:true)
       key=audio_key(f,room)
       outer=Wx::Panel.new(parent);outer.set_background_colour(parent.get_background_colour)
       line=Wx::BoxSizer.new(Wx::HORIZONTAL)
@@ -193,6 +194,9 @@ module WorkspaceNative
       end
       time=small_label(outer,'Áudio · clique para ouvir',points:8)
       body.add(wave,0,Wx::EXPAND);body.add(time,0,Wx::EXPAND);line.add(body,1,Wx::EXPAND)
+      if expandable
+        expand=button(outer,'⛶',{primary:false,subtle:true}){open_audio_player(f,room,keep_playback:true)};expand.set_min_size([30,32]);expand.set_tool_tip('Ampliar áudio');line.add(expand,0,Wx::ALIGN_CENTER_VERTICAL|Wx::LEFT,4)
+      end
       outer.set_sizer(line)
       cap=respond_to?(:tool_width) ? [tool_width('chat')-120,245].min : 245
       outer.set_min_size([[cap,150].max,50]);sizer.add(outer,0,Wx::EXPAND|Wx::ALL,6)
@@ -214,13 +218,16 @@ module WorkspaceNative
         true
       end
     end
-    def open_audio_player(f)
+    def open_audio_player(f,room='files',keep_playback:false)
       return unless AudioEngine.available? && audio_file?(f)
-      d=Wx::Dialog.new(self,Wx::ID_ANY,f['filename'].to_s,size:[390,156]);d.set_background_colour(@bg)
-      s=Wx::BoxSizer.new(Wx::VERTICAL)
-      audio_player_row(d,s,f,'files');d.set_sizer(s)
-      d.evt_close{|e|AudioEngine.stop(self) if AudioEngine.key==audio_key(f,'files');e.skip}
-      d.show
+      key=audio_key(f,room)
+      if @audio_popup&&native_window_alive?(@audio_popup);@audio_popup.raise_window;return if @audio_popup_key==key;@audio_popup.close;end
+      d=Wx::Dialog.new(self,Wx::ID_ANY,keep_playback ? 'Áudio' : f['filename'].to_s,size:[520,210],style:Wx::DEFAULT_DIALOG_STYLE|Wx::RESIZE_BORDER);d.set_background_colour(@bg)
+      s=Wx::BoxSizer.new(Wx::VERTICAL);audio_player_row(d,s,f,room,expandable:false)
+      actions=Wx::BoxSizer.new(Wx::HORIZONTAL);actions.add_stretch_spacer;actions.add(viewer_expand_button(d),0,Wx::RIGHT,6);actions.add(button(d,'Fechar'){d.close},0);s.add(actions,0,Wx::EXPAND|Wx::ALL,12);d.set_sizer(s)
+      @audio_popup=d;@audio_popup_key=key
+      d.evt_close{|e|AudioEngine.stop(self) if !keep_playback&&AudioEngine.key==key;@audio_popup=nil;@audio_popup_key=nil;d.destroy}
+      d.center_on_parent;d.show
     end
   end
 end

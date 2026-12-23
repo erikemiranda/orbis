@@ -543,10 +543,80 @@ module WorkspaceNative
       end
       result
     end
+    KANBAN_PASTELS={'rose'=>['Rosa','#f6cbd4'],'peach'=>['Pêssego','#f7d1b7'],'butter'=>['Amarelo','#f8e7ac'],'mint'=>['Menta','#c8ead8'],'sky'=>['Azul','#c5e1f5'],'lilac'=>['Lilás','#dcccf2'],'sand'=>['Areia','#e6d7c4'],'sage'=>['Sálvia','#d4e4c5'],'coral'=>['Coral','#f2bfc0'],'lavender'=>['Lavanda','#cdd3ef'],'aqua'=>['Água','#bfe7e6'],'grey'=>['Cinza','#d9dce1']}.freeze
+    def kanban_pastel_colors
+      map=@state['kanbanColumnColors'];map.is_a?(Hash) ? map : {}
+    end
+    def set_kanban_pastel_widget(widget,color,ink=nil)
+      return unless color
+      widget.instance_variable_set(:@kanban_pastel,[color,ink])
+      widget.set_background_colour(color)
+      widget.set_foreground_colour(ink) if ink
+      if widget.is_a?(FlatButton)
+        widget.instance_variable_set(:@bg,color);widget.instance_variable_set(:@line,Wx::Colour.new('#888888'))
+      end
+    end
+    def kanban_color_dialog(column)
+      return unless @is_owner&&@write&&!@offline
+      d=Wx::Dialog.new(self,Wx::ID_ANY,'Editar coluna',size:[415,450],style:Wx::DEFAULT_DIALOG_STYLE)
+      d.set_background_colour(@bg);@modal_depth+=1
+      box=Wx::BoxSizer.new(Wx::VERTICAL);d.set_sizer(box)
+      box.add(colored_label(d,'Nome da coluna'),0,Wx::EXPAND|Wx::ALL,10)
+      name=Wx::TextCtrl.new(d,Wx::ID_ANY,column['title'].to_s);name.set_max_length(160);name.set_font(get_font);box.add(name,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT,12)
+      title=colored_label(d,'Escolha uma cor pastel para toda a coluna.');title.wrap(365);box.add(title,0,Wx::EXPAND|Wx::ALL,12)
+      grid=Wx::GridSizer.new(0,3,8,8)
+      selected=kanban_pastel_colors[column['id']]||'default';swatches={};@kanban_debug_swatches={}
+      palette={'default'=>['Padrão',nil]}.merge(KANBAN_PASTELS)
+      palette.each do |key,(label,hex)|
+        bg=hex ? Wx::Colour.new(hex) : @surface;ink=hex ? Wx::Colour.new('#24252a') : @fg
+        swatch=FlatButton.new(d,(selected==key ? '✓ ' : '')+label,ink,bg,Wx::Colour.new('#888888'),get_font,handler:-> {
+          selected=key;swatches.each{|k,w|w.set_label((k==selected ? '✓ ' : '')+palette[k][0])}
+        })
+        swatch.set_can_focus(true);swatch.set_min_size([100,35]);grid.add(swatch,1,Wx::EXPAND);swatches[key]=swatch;@kanban_debug_swatches[key]=swatch if @debug_file
+      end
+      box.add(grid,1,Wx::EXPAND|Wx::LEFT|Wx::RIGHT,12)
+      original=Array(@state['kanbanColumns']).map(&:dup)
+      same=original.select{|c|c['id']!=column['id']&&c['kind']==column['kind']}
+      destination=nil
+      unless same.empty?
+        box.add(colored_label(d,'Mover cartões para, ao excluir'),0,Wx::EXPAND|Wx::ALL,10)
+        destination=choice_control(d,Wx::ID_ANY,choices:same.map{|c|c['title']});destination.set_selection(0);box.add(destination,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT,12)
+      else
+        box.add(small_label(d,'Mantenha uma coluna por categoria.',points:8),0,Wx::ALL,10)
+      end
+      result_action=nil
+      bar=Wx::BoxSizer.new(Wx::HORIZONTAL)
+      remove=button(d,'Excluir coluna',{},enabled:@api.orbis?&&!same.empty?) do
+        if destination&&same[destination.get_selection]&&confirm("Excluir a coluna “#{column['title']}”? Todos os cartões serão preservados na coluna de destino.")
+          result_action=[:delete,same[destination.get_selection]['id']];d.end_modal(Wx::ID_OK)
+        end
+      end
+      bar.add(remove,0,Wx::RIGHT,6);bar.add_stretch_spacer(1)
+      bar.add(button(d,'Cancelar'){d.end_modal(Wx::ID_CANCEL)},0,Wx::RIGHT,6)
+      bar.add(button(d,'Salvar coluna') do
+        if name.get_value.strip.empty?
+          Wx.message_box('Informe o nome da coluna.',@brand,Wx::OK,d)
+        else
+          result_action=[:save,name.get_value.strip,selected];d.end_modal(Wx::ID_OK)
+        end
+      end,0)
+      box.add(bar,0,Wx::EXPAND|Wx::ALL,12)
+      d.fit;d.centre_on_parent;call_after{write_debug if @debug_file}
+      result=d.show_modal
+      if result==Wx::ID_OK&&result_action&&@is_owner&&@write
+        if result_action[0]==:delete
+          action('kanban_columns',{'columns'=>original.reject{|c|c['id']==column['id']},'moves'=>{column['id']=>result_action[1]},'expectedColumns'=>original})
+        else
+          action('kanban_column_color',{'columnId'=>column['id'],'color'=>result_action[2],'title'=>result_action[1],'expectedTitle'=>column['title']})
+        end
+      end
+    ensure
+      if d;d.destroy;@modal_depth=[@modal_depth-1,0].max;end
+    end
     def kanban(p,s)
-      cols=Array(@state['kanbanColumns']);cols=WorkspaceFrame::TASK_STATUS.map{|id,title|{'id'=>id,'title'=>title,'kind'=>id}} if cols.empty?
+      cols=Array(@state['kanbanColumns']);cols=WorkspaceFrame::TASK_STATUS.map{|id,title|{'id'=>id,'title'=>(@state['kanbanColumnTitles'].is_a?(Hash) ? @state['kanbanColumnTitles'][id]||title : title),'kind'=>id}} if cols.empty?
       actions=[['+ Cartão',@write,-> {edit_task}]];actions<<['Configurar colunas',@is_owner,-> {edit_columns(cols)}] if @api.orbis?;toolbar(p,s,actions)
-      sc=Wx::ScrolledWindow.new(p,Wx::ID_ANY,style:Wx::VSCROLL|Wx::BORDER_NONE);sc.set_background_colour(@bg);sc.set_scroll_rate(0,12);hs=wrap_sizer;sc.set_sizer(hs);targets={};@kanban_debug_targets=targets;@kanban_debug_cards={};@kanban_debug_plans={}
+      sc=Wx::ScrolledWindow.new(p,Wx::ID_ANY,style:Wx::VSCROLL|Wx::BORDER_NONE);sc.set_background_colour(@bg);sc.set_scroll_rate(0,12);hs=wrap_sizer;sc.set_sizer(hs);targets={};@kanban_debug_targets=targets;@kanban_debug_cards={};@kanban_debug_plans={};@kanban_debug_titles={}
       drag=nil;column_cards={};headers={};reflow_pending=false
       # Native captured drag needs edge scrolling when a modular pane only
       # exposes a portion of the board. Stop immediately on release/capture loss.
@@ -603,7 +673,7 @@ module WorkspaceNative
       inside=->(r,x,y){x>=r[0]&&x<r[0]+r[2]&&y>=r[1]&&y<r[1]+r[3]}
       cols.each_with_index do |c,index|
         next_column=cols[(index+1)%cols.size]
-        column=Wx::Panel.new(sc);color=@brand=='Mirandesk' ? Wx::Colour.new('#080808') : orbis_tone('#20282f');column.set_background_colour(color);column.set_background_style(Wx::BG_STYLE_PAINT);column.set_double_buffered(true) if column.respond_to?(:set_double_buffered);column.set_min_size([initial_width,420]);targets[c['id']]=column;column_cards[column]=[]
+        column=Wx::Panel.new(sc);hex=KANBAN_PASTELS.dig(kanban_pastel_colors[c['id']],1);pastel=hex&&Wx::Colour.new(hex);ink=pastel&&Wx::Colour.new('#24252a');color=pastel||(@brand=='Mirandesk' ? Wx::Colour.new('#080808') : orbis_tone('#20282f'));column.set_background_colour(color);set_kanban_pastel_widget(column,pastel);column.set_background_style(Wx::BG_STYLE_PAINT);column.set_double_buffered(true) if column.respond_to?(:set_double_buffered);column.set_min_size([initial_width,420]);targets[c['id']]=column;column_cards[column]=[]
         column.evt_size{|e|column.refresh(true);e.skip}
         column.evt_paint do
           column.paint do |dc|
@@ -613,9 +683,11 @@ module WorkspaceNative
         cs=Wx::BoxSizer.new(Wx::VERTICAL);column.set_sizer(cs)
         rs=rows('tasks').select{|t|(t['kanbanColumnId']||t['status'])==c['id']}.sort_by{|t|t['order'].to_f}
         head=Wx::Panel.new(column);head.set_background_colour(color);head_sizer=Wx::BoxSizer.new(Wx::HORIZONTAL);head.set_sizer(head_sizer);headers[column]=head
-        labels=Wx::BoxSizer.new(Wx::VERTICAL);label=colored_label(head,c['title']);label.set_font(kanban_font(@api.orbis? ? 15 : 14,true));label.wrap([initial_width-65,100].max)
-        labels.add(label,0,Wx::BOTTOM,3);count=small_label(head,"#{rs.size} cartões"+(@api.orbis? ? " · #{WorkspaceFrame::TASK_STATUS[c['kind']]}" : ""));count.set_font(kanban_font(@api.orbis? ? 12 : 11));count.wrap([initial_width-65,100].max);labels.add(count,0);head_sizer.add(labels,1,Wx::EXPAND)
-        plus=button(head,'+',{subtle:true,points:12},enabled:@write){edit_task({'id'=>uid,'title'=>'','status'=>c['kind'],'kanbanColumnId'=>c['id'],'priority'=>'normal','recurrence'=>'none'})};plus.set_min_size([28,32]);head_sizer.add(plus,0,Wx::ALIGN_CENTER_VERTICAL)
+        labels=Wx::BoxSizer.new(Wx::VERTICAL);label=colored_label(head,c['title']);label.set_font(kanban_font(@api.orbis? ? 15 : 14,true));label.wrap([initial_width-65,100].max);@kanban_debug_titles[c['id']]=label if @debug_file
+        if @write&&@is_owner;label.set_cursor(Wx::Cursor.new(Wx::CURSOR_HAND));label.set_tool_tip('Clique para escolher a cor da coluna');label.evt_left_up{|_|call_after{guarded{kanban_color_dialog(c)}}};end
+        set_kanban_pastel_widget(head,pastel);set_kanban_pastel_widget(label,pastel,ink)
+        labels.add(label,0,Wx::BOTTOM,3);count=small_label(head,"#{rs.size} cartões"+(@api.orbis? ? " · #{WorkspaceFrame::TASK_STATUS[c['kind']]}" : ""));count.set_font(kanban_font(@api.orbis? ? 12 : 11));count.wrap([initial_width-65,100].max);set_kanban_pastel_widget(count,pastel,ink);labels.add(count,0);head_sizer.add(labels,1,Wx::EXPAND)
+        plus=button(head,'+',{subtle:true,points:12},enabled:@write){edit_task({'id'=>uid,'title'=>'','status'=>c['kind'],'kanbanColumnId'=>c['id'],'priority'=>'normal','recurrence'=>'none'})};set_kanban_pastel_widget(plus,pastel,ink);plus.set_min_size([28,32]);head_sizer.add(plus,0,Wx::ALIGN_CENTER_VERTICAL)
         cs.add(head,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::TOP,12);cs.add_spacer(23)
         rs.each do |t|
           card=Wx::Panel.new(column);card.set_background_colour(@brand=='Mirandesk' ? Wx::Colour.new('#121212') : orbis_tone('#2b373e'))
@@ -695,7 +767,14 @@ module WorkspaceNative
       else
         toolbar(p,s,@notes_trash ? [['Voltar às notas',true,-> {@notes_trash=false;@tool_refreshers['notes'].call}]] : [['Rede de notas',true,-> {navigate('graph')}],['+ Nova nota',@write,-> {new_note}]])
       end
-      records=rows('notes',trash:!!@notes_trash)
+      note_records=-> do
+        available=rows('notes',trash:!!@notes_trash)
+        if !@notes_trash&&note_can_edit?
+          available=available+@note_journal.local_notes(@space).reject{|r|available.any?{|n|n['id']==r['id']}}
+        end
+        available
+      end
+      records=note_records.call
       @selected_note=records.first&.fetch('id',nil) unless records.any?{|r|r['id']==@selected_note}
       docked=@layout_model.leaves.size>1||tool_width('notes')<850
       outer=p;outer_s=s;editor_scroll=nil
@@ -716,12 +795,26 @@ module WorkspaceNative
         ls.add(search,0,(phone_width ? Wx::ALIGN_CENTER_VERTICAL : (docked ? Wx::ALIGN_TOP : Wx::EXPAND))|Wx::ALL,6)
       end
       listp=Wx::ScrolledWindow.new(left,Wx::ID_ANY,style:Wx::VSCROLL|Wx::BORDER_NONE);listp.set_background_colour(@bg);listp.set_scroll_rate(0,12)
-      listp.set_min_size(docked ? [phone_width ? 160 : 180,[records.size*65,65].max.clamp(65,195)] : [218,-1])
+      listp.set_min_size(docked ? [phone_width ? 160 : 180,[records.size*100,100].max.clamp(100,250)] : [218,-1])
       lv=Wx::BoxSizer.new(Wx::VERTICAL);listp.set_sizer(lv);ls.add(listp,phone_width ? 0 : 1,Wx::EXPAND|Wx::LEFT|Wx::RIGHT,phone_orbis ? 0 : 6)
-      select_note=->(r){if allowed_to_change?;@selected_note=r['id'];@tool_refreshers['notes'].call;end}
+      select_note=->(r){if r['id']!=@selected_note&&allowed_to_change?;@selected_note=r['id'];@tool_refreshers['notes'].call;end}
+      note_rows={}
+      compact_title=->(value){v=value.to_s.gsub(/\s+/,' ').strip;v.empty? ? 'Sem título' : (v.length>64 ? v[0,61]+'…' : v)}
+      compact_preview=->(value){v=value.to_s.gsub(/\s+/,' ').strip;v.empty? ? 'Sem conteúdo' : (v.length>95 ? v[0,92]+'…' : v)}
+      label_width=phone_width ? 140 : (docked ? 154 : 192)
+      update_note_list_row=->(id,t,b) do
+        if (row=note_rows[id])&&native_window_alive?(row[:title])&&native_window_alive?(row[:preview])
+          row[:title].set_label(compact_title.call(t));row[:title].wrap(label_width)
+          row[:preview].set_label(compact_preview.call(b));row[:preview].wrap(label_width)
+          row[:title].set_tool_tip(t.to_s);row[:preview].set_tool_tip(compact_preview.call(b))
+          if (server=item('notes',id))&&native_window_alive?(row[:date]);row[:date].set_label(format_pt_date((Time.parse(server['updatedAt'].to_s).getlocal.to_date.to_s rescue server['updatedAt'].to_s[0,10])));end
+          row[:panel].layout;listp.fit_inside;left.layout
+        end
+      end
       redraw=proc do
-        lv.clear(true)
-        records.select{|r|[r['title'],r['body']].join(' ').downcase.include?(search.get_value.downcase)}.each_with_index.sort{|(a,i),(b,j)|(b['updatedAt'].to_s<=>a['updatedAt'].to_s).nonzero?||i<=>j}.map(&:first).each do |r|
+        lv.clear(true);note_rows.clear
+        drafts=note_can_edit?&&!@notes_trash ? @note_journal.pending(@space).to_h{|d|[d['id'],d]} : {}
+        records.select{|r|v=drafts[r['id']]&.fetch('item',nil)||r;[v['title'],v['body']].join(' ').downcase.include?(search.get_value.downcase)}.each_with_index.sort{|(a,i),(b,j)|(b['updatedAt'].to_s<=>a['updatedAt'].to_s).nonzero?||i<=>j}.map(&:first).each do |r|
           c=Wx::Panel.new(listp);c.set_background_colour(r['id']==@selected_note ? (phone_orbis ? orbis_tone('#2c3941') : @surface) : @bg);cv=Wx::BoxSizer.new(Wx::VERTICAL);c.set_sizer(cv)
           if phone_width
             c.evt_paint do
@@ -736,22 +829,47 @@ module WorkspaceNative
               end
             end
           end
-          title=colored_label(c,r['title'].to_s);if phone_orbis;f=title.get_font;f.set_fractional_point_size(11.25*(@orbis_font_size||10)/10.0) if f.respond_to?(:set_fractional_point_size);title.set_font(f);title.wrap(142);end;date=small_label(c,format_pt_date((Time.parse(r['updatedAt'].to_s).getlocal.to_date.to_s rescue r['updatedAt'].to_s[0,10])),points:8)
-          if phone_orbis
-            cv.add(title,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::TOP,9);cv.add(date,0,Wx::LEFT|Wx::RIGHT|Wx::TOP,9);cv.add_spacer(9)
-          else
-            cv.add(title,0,Wx::EXPAND|Wx::LEFT|Wx::TOP,9);cv.add(date,0,Wx::ALL,9);separator(c,cv)
+          display=drafts[r['id']]&.fetch('item',nil)||r
+          title=colored_label(c,compact_title.call(display['title']));title.wrap(label_width);title.set_tool_tip(display['title'].to_s)
+          if phone_orbis;f=title.get_font;f.set_fractional_point_size(11.25*(@orbis_font_size||10)/10.0);title.set_font(f);title.wrap(label_width);end
+          snippet=small_label(c,compact_preview.call(display['body']),points:8);snippet.wrap(label_width);snippet.set_tool_tip(compact_preview.call(display['body']))
+          date=small_label(c,r['localDraft'] ? 'Rascunho local' : format_pt_date((Time.parse(r['updatedAt'].to_s).getlocal.to_date.to_s rescue r['updatedAt'].to_s[0,10])),points:8)
+          cv.add(title,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::TOP,9)
+          cv.add(snippet,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::TOP,9)
+          cv.add(date,0,Wx::LEFT|Wx::RIGHT|Wx::TOP|Wx::BOTTOM,9)
+          separator(c,cv) unless phone_orbis
+          note_rows[r['id']]={panel:c,title:title,preview:snippet,date:date}
+          context=-> do
+            if @notes_trash
+              {'Restaurar'=>-> {mutate('note',{'id'=>r['id']},'restore')}}
+            elsif @note_journal.read(@space,r['id'])&.fetch('base',nil)==NoteJournal::NEW_BASE
+              {'Abrir'=>-> {select_note.call(r)},'Descartar rascunho local'=>-> {discard_local_note(r['id'])}}
+            else
+              {'Abrir'=>-> {select_note.call(r)},'Duplicar'=>-> {
+                if @write&&allowed_to_change?
+                  fields=(@note_journal.read(@space,r['id'])&.fetch('item',nil)||item('notes',r['id'])||display).slice('title','body','links')
+                  note_autosave_enabled? ? mutate('note',fields.merge('id'=>uid)) : create_local_note(fields)
+                end
+              },'Mover à lixeira'=>-> {mutate('note',{'id'=>r['id']},'delete') if @write&&confirm('Mover esta nota para a lixeira?')}}
+            end
           end
-          [c,title,date].each{|w|w.set_cursor(Wx::Cursor.new(Wx::CURSOR_HAND));w.evt_left_up{|_|if @notes_trash;mutate('note',{'id'=>r['id']},'restore') if @write&&confirm('Restaurar esta nota?');else;select_note.call(r);end};w.evt_right_down{|_|show_context(c,@notes_trash ? {'Restaurar'=>-> {mutate('note',{'id'=>r['id']},'restore')}} : {'Abrir'=>-> {select_note.call(r)},'Duplicar'=>-> {mutate('note',r.slice('title','body','links').merge('id'=>uid))},'Mover à lixeira'=>-> {mutate('note',{'id'=>r['id']},'delete') if @write&&confirm('Mover à lixeira?')}})}}
+          [c,title,snippet,date].each{|w|w.set_cursor(Wx::Cursor.new(Wx::CURSOR_HAND));w.evt_left_up{|_|if @notes_trash;mutate('note',{'id'=>r['id']},'restore') if @write&&confirm('Restaurar esta nota?');else;select_note.call(r);end};w.evt_right_down{|_|show_context(c,context.call)}}
           lv.add(c,0,Wx::EXPAND)
         end
-        if phone_width;listp.set_min_size([160,lv.get_min_size.height.clamp(60,220)]);end
+        if phone_width;listp.set_min_size([160,lv.get_min_size.height.clamp(90,260)]);end
+        @debug_note_rows=note_rows if @debug_file
         listp.fit_inside;listp.layout;left.layout
       end
       search.evt_text(search.get_id){|_|@notes_query=search.get_value;redraw.call};redraw.call
+      note_list_space=@space
+      @note_list_refresh=-> do
+        if @space==note_list_space&&native_window_alive?(listp)&&listp.is_shown_on_screen
+          records=note_records.call;redraw.call
+        end
+      end
       wrap.add(left,0,Wx::EXPAND|Wx::RIGHT,docked ? 6 : 14);if docked;wrap.add_spacer(6) if phone_orbis;separator(p,wrap);wrap.add_spacer(12);end
       if @notes_trash;s.add(wrap,1,Wx::EXPAND);fit_editor.call;return;end
-      n=item('notes',@selected_note)
+      n=records.find{|r|r['id']==@selected_note}
       if n
         right=Wx::Panel.new(p);right.set_background_colour(@bg);rs=Wx::BoxSizer.new(Wx::VERTICAL);right.set_sizer(rs)
         title=Wx::TextCtrl.new(right,Wx::ID_ANY,n['title'].to_s,style:Wx::BORDER_NONE);title.set_background_colour(@bg);title.set_foreground_colour(@fg);title.set_font(Wx::Font.new(18,Wx::FONTFAMILY_MODERN,Wx::FONTSTYLE_NORMAL,Wx::FONTWEIGHT_NORMAL,false,@font_face));title.set_min_size([-1,docked ? 58 : 40])
@@ -790,20 +908,30 @@ module WorkspaceNative
           rel=item('notes',url.delete_prefix('note:')) if url.start_with?('note:')
           select_note.call(rel) if rel
         end
-        status=small_label(right,note_elsewhere ? '● Aberta em outra janela · leitura' : (@notes_dirty ? '● Rascunho protegido · aguardando envio' : '✓ Salvo automaticamente'),points:8)
+        status=small_label(right,note_elsewhere ? '● Aberta em outra janela · leitura' : note_idle_status,points:8)
         @note_draft_controls[:status]=status
-        mark=-> {mark_note_edit;right.layout;fit_editor.call}
+        @note_draft_controls[:refresh_note_row]=-> {update_note_list_row.call(n['id'],title.get_value,body.get_value)}
+        mark=-> {update_note_list_row.call(n['id'],title.get_value,body.get_value);mark_note_edit;right.layout;fit_editor.call}
         title.evt_text(title.get_id){|_|mark.call};body.evt_text(body.get_id){|_|mark.call}
         save=-> {save_note_now}
         actions=wrap_sizer;refresh_links=nil
         action_style=phone_orbis ? {points:12} : {}
         size_action=->(b,label){if phone_orbis;b.set_min_size([[(label.size*9.6+24).round,44].max,44]);end;b}
         mode_button=nil;mode_button=button(right,'Visualizar',action_style){previewing=!previewing;if previewing;render_markdown(preview,body.get_value);end;mode_button.set_label(previewing ? 'Editar' : 'Visualizar');body_parent.show(!previewing) if phone_orbis;body.show(!previewing);preview.show(previewing);right.layout;fit_editor.call;write_debug if @debug_file};actions.add(size_action.call(mode_button,'Visualizar'),0,Wx::ALL,3);@markdown_preview=preview;@markdown_button=mode_button
+        auto_toggle=Wx::CheckBox.new(right,Wx::ID_ANY,'Salvar automaticamente');auto_toggle.set_value(note_autosave_enabled?);auto_toggle.set_foreground_colour(@fg);auto_toggle.set_background_colour(@bg);auto_toggle.enable(note_editable)
+        actions.add(auto_toggle,0,Wx::ALIGN_CENTER_VERTICAL|Wx::ALL,4)
+        auto_toggle.evt_checkbox(auto_toggle.get_id) do
+          ok=set_note_autosave_mode(auto_toggle.get_value);auto_toggle.set_value(note_autosave_enabled?) unless ok
+        end
         save_btn=button(right,'Salvar agora',action_style,enabled:note_editable){save.call};actions.add(size_action.call(save_btn,'Salvar agora'),0,Wx::ALL,3)
+        @note_draft_controls[:autosave_toggle]=auto_toggle;@note_draft_controls[:save_button]=save_btn
+        @note_draft_controls[:save_relayout]=-> {right.layout;fit_editor.call}
+        save_btn.show(note_editable&&(!note_autosave_enabled?||!!(@note_conflicts&&@note_conflicts[[@space,n['id']]])))
+        @note_draft_controls[:save_mode]=note_autosave_enabled?;@note_draft_controls[:save_visible]=save_btn.is_shown
         actions.add(status,0,Wx::ALIGN_CENTER_VERTICAL|Wx::ALL,4);actions.add(button(right,'Editar nesta janela'){if note_editor_open_elsewhere?(n['id']);set_status_text('Feche ou selecione outra nota na janela que está editando.');else;@tool_refreshers['notes'].call;end},0,Wx::ALL,3) if note_elsewhere
-        link_btn=button(right,'Vincular nota',action_style,enabled:@write&&note_editable){others=records.reject{|r|r['id']==n['id']||links.include?(r['id'])};unless others.empty?;names=others.map{|r|r['title']+' · '+r['id'][0,5]};f=form('Vincular nota',[['target','Nota relacionada',names.first,names]]);if f;links<<others[names.index(f['target'])]['id'];mark.call;refresh_links&.call;end;end};actions.add(size_action.call(link_btn,'Vincular nota'),0,Wx::ALL,3)
+        link_btn=button(right,'Vincular nota',action_style,enabled:@write&&note_editable){others=records.reject{|r|r['localDraft']||r['id']==n['id']||links.include?(r['id'])};unless others.empty?;names=others.map{|r|r['title']+' · '+r['id'][0,5]};f=form('Vincular nota',[['target','Nota relacionada',names.first,names]]);if f;links<<others[names.index(f['target'])]['id'];mark.call;refresh_links&.call;end;end};actions.add(size_action.call(link_btn,'Vincular nota'),0,Wx::ALL,3)
         if docked&&!links.empty?;actions.add(button(right,'↗ Vínculos'){show_context(right,links.filter_map{|id|rel=item('notes',id);rel ? [rel['title'],-> {select_note.call(rel)}] : nil}.to_h)},0,Wx::ALL,3);end
-        trash_btn=button(right,'Lixeira',action_style.merge(subtle:true),enabled:@write&&note_editable){if @write&&confirm('Mover esta nota para a lixeira?');@notes_dirty=false;mutate('note',{'id'=>n['id']},'delete');end};actions.add(size_action.call(trash_btn,'Lixeira'),0,Wx::ALL,3);@note_draft_controls[:write_buttons]=[save_btn,link_btn,trash_btn]
+        trash_btn=button(right,n['localDraft'] ? 'Descartar' : 'Lixeira',action_style.merge(subtle:true),enabled:@write&&note_editable){if n['localDraft']&&@note_journal.read(@space,n['id'])&.fetch('base',nil)==NoteJournal::NEW_BASE;discard_local_note(n['id']);elsif @write&&confirm('Mover esta nota para a lixeira?');@notes_dirty=false;mutate('note',{'id'=>n['id']},'delete');end};actions.add(size_action.call(trash_btn,'Lixeira'),0,Wx::ALL,3);@note_draft_controls[:write_buttons]=[save_btn,link_btn,trash_btn];@note_draft_controls[:trash_button]=trash_btn
         rs.add_spacer(8) if docked;rs.add(actions,0,Wx::EXPAND);rs.add_spacer(8) if docked;if phone_orbis;body_parent.get_sizer.add(body,1,Wx::EXPAND|Wx::ALL,3);body_parent.set_min_size([-1,225]);rs.add(body_parent,1,Wx::EXPAND);else;rs.add(body,1,Wx::EXPAND|Wx::ALL,docked ? 0 : 6);end;preview.set_min_size([-1,phone_width ? 225 : 120]);rs.add(preview,1,Wx::EXPAND|Wx::ALL,6)
         rs.add(small_label(right,'VÍNCULOS'),0,Wx::ALL,5)
         link_panel=Wx::Panel.new(right);link_panel.set_background_colour(@bg);link_sizer=wrap_sizer;link_panel.set_sizer(link_sizer);rs.add(link_panel,0,Wx::EXPAND|Wx::ALL,5)
@@ -829,7 +957,11 @@ module WorkspaceNative
         [title,body].each{|w|w.evt_key_down{|e|if e.control_down&&e.get_key_code==83&&@write;save.call;else;e.skip;end}}
         wrap.add(right,1,Wx::EXPAND|Wx::ALL,docked ? 0 : 6)
       else
-        wrap.add(small_label(p,'Seu caderno começa aqui. Crie uma nota e conecte-a com outras.'),1,Wx::EXPAND|Wx::ALL,12)
+        empty=Wx::Panel.new(p);empty.set_background_colour(@bg);es=Wx::BoxSizer.new(Wx::VERTICAL);empty.set_sizer(es)
+        es.add(small_label(empty,'Seu caderno começa aqui. Crie uma nota e conecte-a com outras.'),0,Wx::EXPAND|Wx::ALL,12)
+        empty_toggle=Wx::CheckBox.new(empty,Wx::ID_ANY,'Salvar automaticamente');empty_toggle.set_value(note_autosave_enabled?);empty_toggle.set_foreground_colour(@fg);empty_toggle.set_background_colour(@bg);empty_toggle.enable(note_can_edit?)
+        empty_toggle.evt_checkbox(empty_toggle.get_id){set_note_autosave_mode(empty_toggle.get_value);empty_toggle.set_value(note_autosave_enabled?)}
+        es.add(empty_toggle,0,Wx::ALL,12);wrap.add(empty,1,Wx::EXPAND)
       end
       s.add(wrap,1,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::BOTTOM,docked ? 6 : 26);fit_editor.call
     end
