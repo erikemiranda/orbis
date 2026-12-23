@@ -1,20 +1,20 @@
 {
   "schema": 1,
-  "versionName": "1.1.7",
-  "versionCode": 10107,
+  "versionName": "1.1.8",
+  "versionCode": 10108,
   "windows": {
-    "file": "Orbis-1.1.7.exe",
-    "bytes": 40561522,
-    "sha256": "95f69e2699f37fad69b3be0a3022be4917aa815c578abd32f96bdcfe14c55d74",
-    "url": "https://github.com/erikemiranda/orbis/releases/download/v1.1.7/Orbis-1.1.7.exe"
+    "file": "Orbis-1.1.8.exe",
+    "bytes": 40565839,
+    "sha256": "9a82091dd48e21595fecf2ab9f972d535da73a18b4af210ea80b2f3100c1d30a",
+    "url": "https://github.com/erikemiranda/orbis/releases/download/v1.1.8/Orbis-1.1.8.exe"
   },
   "android": {
-    "file": "Orbis-1.1.7.apk",
+    "file": "Orbis-1.1.8.apk",
     "bytes": 1021745,
-    "sha256": "6ebdc721ddd3f66c25e3547da57c4f00278bdfdf8701f5b0c650b25288c1986b",
-    "url": "https://github.com/erikemiranda/orbis/releases/download/v1.1.7/Orbis-1.1.7.apk"
+    "sha256": "8fa08ae75824816a053f80da094fa8b1a6078c5a79c506034e9720bef6213a9b",
+    "url": "https://github.com/erikemiranda/orbis/releases/download/v1.1.8/Orbis-1.1.8.apk"
   },
   "windowsChannel": "ruby-preview",
-  "windowsVersionName": "2.0.0-preview.8",
+  "windowsVersionName": "2.0.0-preview.9",
   "windowsMigration": true
 }
