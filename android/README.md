@@ -60,3 +60,7 @@ O perfil pessoal permite foto selecionada de até 20 MiB; apenas uma nova miniat
 
 ### 1.1.7
 Compatibilidade do shell com a interface de mídia e PDF contínuo, servida pelo host autorizado.
+
+
+### 1.1.8
+Compatibilidade do cliente conectado com o novo encaixe externo, controles de referências e leitores de mídia atualizados do host.
