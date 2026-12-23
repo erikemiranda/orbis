@@ -481,6 +481,11 @@ module WorkspaceNative
       sw
     end
     def drag_target(point)
+      root=@workspace.get_screen_rect
+      if @layout_model.leaves.length>1
+        side=@layout_model.root_edge(point.x-root.x,point.y-root.y,root.width,root.height)
+        return [WorkspaceLayout::ROOT_TARGET,side,root] if side
+      end
       @leaf_windows.each do |key,p|
         r=p.get_screen_rect
         next unless point.x>=r.x&&point.x<r.x+r.width&&point.y>=r.y&&point.y<r.y+r.height
@@ -513,7 +518,7 @@ module WorkspaceNative
     def capture_dock_geometry
       visible_dock_frames.map do |frame|
         leaves=frame.instance_variable_get(:@leaf_windows).map{|key,pane|[key,pane.get_screen_rect]}
-        {frame:frame,bounds:frame.get_screen_rect,leaves:leaves}
+        {frame:frame,bounds:frame.get_screen_rect,workspace:frame.instance_variable_get(:@workspace).get_screen_rect,leaves:leaves}
       end
     end
     def cached_dock_destination(point,view,geometry)
@@ -523,9 +528,15 @@ module WorkspaceNative
         r=g[:bounds]
         next unless point.x>=r.x&&point.x<r.x+r.width&&point.y>=r.y&&point.y<r.y+r.height
         frame=g[:frame]
-        pair=g[:leaves].find{|_,p|point.x>=p.x&&point.x<p.x+p.width&&point.y>=p.y&&point.y<p.y+p.height}
-        return nil unless pair
-        key,pr=pair;side=frame.layout_model.direction(point.x-pr.x,point.y-pr.y,pr.width,pr.height)
+        root=g[:workspace]
+        root_side=g[:leaves].size>1&&root&&frame.layout_model.root_edge(point.x-root.x,point.y-root.y,root.width,root.height)
+        if root_side
+          key=WorkspaceLayout::ROOT_TARGET;side=root_side;pr=root
+        else
+          pair=g[:leaves].find{|_,p|point.x>=p.x&&point.x<p.x+p.width&&point.y>=p.y&&point.y<p.y+p.height}
+          return nil unless pair
+          key,pr=pair;side=frame.layout_model.direction(point.x-pr.x,point.y-pr.y,pr.width,pr.height)
+        end
         if frame.equal?(self)
           return nil if key==view||!(side=='center'||@layout_model.leaves.include?(view)||@layout_model.leaves.length<WorkspaceLayout::MAX)
         else
@@ -652,7 +663,7 @@ module WorkspaceNative
       # Moving an already-docked view collapses its old branch first, so the
       # destination may grow. Preview the resulting tree rather than merely
       # the old target rectangle in that case.
-      if t[1]!='center'&&@layout_model.leaves.include?(drag_view)
+      if t[1]!='center'&&(t[0]==WorkspaceLayout::ROOT_TARGET||@layout_model.leaves.include?(drag_view))
         preview=WorkspaceLayout.new(@layout_model.tree,@layout_model.focused,allowed:WorkspaceLayout::VIEWS)
         if preview.split(drag_view,t[0],t[1])
           root_rect=@workspace.get_screen_rect
@@ -662,7 +673,8 @@ module WorkspaceNative
       end
       return hide_hint if w<4||h<4
       direction={'left'=>'À ESQUERDA','right'=>'À DIREITA','top'=>'ACIMA','bottom'=>'ABAIXO','center'=>'ABRIR AQUI'}[t[1]]
-      show_preview([x,y,w,h],"#{LABELS[drag_view]} · #{direction}")
+      scope=t[0]==WorkspaceLayout::ROOT_TARGET ? ' · ÁREA INTEIRA' : ''
+      show_preview([x,y,w,h],"#{LABELS[drag_view]} · #{direction}#{scope}")
     end
     def show_preview(rect,label)
       x,y,w,h=rect
@@ -751,10 +763,10 @@ module WorkspaceNative
     def write_debug
       return unless @debug_file
       geo=lambda{|w|r=w.get_screen_rect;[r.x,r.y,r.width,r.height]}
-      data=@layout_model.to_h.merge('nav'=>@nav.transform_values(&geo),'panels'=>@leaf_windows.transform_values(&geo),'splitters'=>@splitters.values.map(&geo))
+      data=@layout_model.to_h.merge('nav'=>@nav.transform_values(&geo),'panels'=>@leaf_windows.transform_values(&geo),'splitters'=>@splitters.values.map(&geo),'workspaceRect'=>geo.call(@workspace))
       if @drag||@hint_rect
         old=JSON.parse(File.read(@debug_file)) rescue {}
-        old.merge!(data);@hint_rect ? old['hint']=@hint_rect : old.delete('hint')
+        old.merge!(data);if @hint_rect;old['hint']=@hint_rect;old['hintLabel']=@hint_label;else;old.delete('hint');old.delete('hintLabel');end
         File.write(@debug_file+'.tmp',JSON.generate(old));File.rename(@debug_file+'.tmp',@debug_file);return
       end
       if @kanban_debug_cards
@@ -778,7 +790,7 @@ module WorkspaceNative
       data['settingsButton']=geo.call(@debug_settings_button) if native_window_alive?(@debug_settings_button)&&@debug_settings_button.is_shown_on_screen
       data['exitButton']=geo.call(@debug_exit_button) if native_window_alive?(@debug_exit_button)&&@debug_exit_button.is_shown_on_screen
       data['settingsViewport']=geo.call(@debug_settings_scroll) if native_window_alive?(@debug_settings_scroll)&&@debug_settings_scroll.is_shown_on_screen
-      data['hint']=@hint_rect if @hint_rect
+      if @hint_rect;data['hint']=@hint_rect;data['hintLabel']=@hint_label;end
       if @markdown_preview&&native_window_alive?(@markdown_preview)&&native_window_alive?(@markdown_button);data['markdown']={'button'=>geo.call(@markdown_button),'visible'=>@markdown_preview.is_shown,'text'=>@markdown_preview.get_value};end
       data['windows']=visible_dock_frames.map{|frame|{'rect'=>geo.call(frame),'views'=>frame.layout_model.leaves,'debug'=>frame.instance_variable_get(:@debug_file)}}
       data['chatThumbnails']=@chat_thumbnail_count if defined?(@chat_thumbnail_count)
@@ -834,6 +846,7 @@ module WorkspaceNative
         panel=geo.call(@debug_board_canvas);data['boardPanel']=panel
         data['boardItems']=(@debug_board_items||{}).transform_values{|x,y,w,h|[x+panel[0],y+panel[1],w,h]}
         data['boardZoom']=@board_zoom;data['boardPan']=@board_pan
+        data['boardHandles']=(@debug_board_handles||{}).transform_values{|x,y|[x+panel[0],y+panel[1]]};data['boardSelected']=@debug_board_selected
       end
 
       if ENV['TEST_EMPTY_STATES']=='1'

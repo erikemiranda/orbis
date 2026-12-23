@@ -18,7 +18,7 @@ with tempfile.TemporaryDirectory() as tmp:
    c.drawString(56,500,f'Test page {i}'+(' target unique phrase' if i==16 else ''));c.rect(55,100,420,200);c.showPage()
   c.save()
   uploader=here/'../src/api.rb'
-  subprocess.run([ruby,'-e',"require ARGV[0]; a=WorkspaceApi.new(base:ARGV[1],token:ARGV[2],flavor:ARGV[3],test_mode:true); s=a.request('session')['spaces'][0]['id']; a.upload(s,ARGV[4]);",str(uploader),url,token,flavor,str(pdf)],check=True)
+  subprocess.run([ruby,'-e',"require ARGV[0]; a=WorkspaceApi.new(base:ARGV[1],token:ARGV[2],flavor:ARGV[3],test_mode:true); s=a.request('session')['spaces'][0]['id']; f=a.upload(s,ARGV[4]); a.request('mutate',space:s,body:{'entity'=>'message','op'=>'upsert','item'=>{'text'=>'PDF fixture','fileIds'=>[f['id']]}});",str(uploader),url,token,flavor,str(pdf)],check=True)
   geo=d/'geometry.json';env={**os.environ,'DISPLAY':'127.0.0.1:'+display,'GDK_BACKEND':'x11','GTK_THEME':'Adwaita:dark','TEST_API':url,'TEST_TOKEN':token,'TEST_FLAVOR':flavor,'DOCK_PREF':str(d/'dock.json'),'DOCK_DEBUG':str(geo),'XDG_CACHE_HOME':'/tmp/ruby-fontcache','FONTCONFIG_FILE':'/tmp/ruby-font.conf','WORKSPACE_LOGO':str(root/f'ruby-desktop/assets/{flavor}-logo.png')}
   xvfb=subprocess.Popen([os.environ['RUBY_NATIVE']+'/debian/usr/bin/Xvfb',':'+display,'-screen','0','1920x1440x24','-listen','tcp','-nolisten','unix','-nolisten','local','-ac','-noreset'],env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
   try:
@@ -62,6 +62,7 @@ with tempfile.TemporaryDirectory() as tmp:
 
 
      x('windowsize',win,1500,1300);time.sleep(1)
+     nav('chat');wait_pred(lambda:any(n=='▤ reader-fixture.pdf' for n,r in read().get('buttons',[])),'PDF named attachment');bclick('▤ reader-fixture.pdf',True);wait_pred(lambda:read().get('pdfReader',{}).get('width',0)>300,'chat PDF opens');bclick('Fechar',True);wait_pred(lambda:not read().get('pdfReader'),'close chat PDF');print('PASS native chat PDF name opens internal PDF viewer',flush=True)
      nav('files');wait_pred(lambda:read().get('fileView')=='list','initial list mode')
      pdf_id=next(f['id'] for f in state()['files'] if f['filename']=='reader-fixture.pdf')
      fill(read()['fileSearch'],'reader-fixture.pdf');wait_pred(lambda:'Abrir PDF' in read().get('fileRows',{}).get(pdf_id,{}),'PDF action')

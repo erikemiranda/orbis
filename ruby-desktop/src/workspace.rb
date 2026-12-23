@@ -860,6 +860,7 @@ module WorkspaceNative
         body.hide if m['text'].to_s.empty?
         Array(m['fileIds']).each do |id|
           f=item('files',id);unless f&&f['deletedAt'].to_s.empty?&&(!@api.orbis?||(f['channelId']||'general')==room);cs.add(small_label(card,'Anexo movido à lixeira.',points:8),0,Wx::ALL,7);next;end
+          img=nil
           if f['mime'].to_s.start_with?('image/')
             img=@images.lookup(sp,f){schedule_image_refresh('chat',sp,room)}
             if img
@@ -875,10 +876,23 @@ module WorkspaceNative
               cs.add(photo,0,Wx::LEFT|Wx::RIGHT|Wx::TOP,14)
             end
           end
-          media_kind=audio_file?(f)||(respond_to?(:image_file?)&&image_file?(f))||(respond_to?(:video_file?)&&video_file?(f))
-          cs.add(button(card,media_kind ? "↓ Original · #{fmt_bytes(f['bytes'])}" : "↓ #{f['filename']} · #{fmt_bytes(f['bytes'])}"){save_file(f)},0,Wx::ALL,5)
-          audio_player_row(card,cs,f,room) if audio_file?(f)&&AudioEngine.available?
-          cs.add(button(card,'▶ Ver vídeo'){open_video_player(f)},0,Wx::ALL,5) if respond_to?(:video_file?)&&video_file?(f)
+          audio=audio_file?(f);photo_file=respond_to?(:image_file?)&&image_file?(f);video=respond_to?(:video_file?)&&video_file?(f);pdf=respond_to?(:pdf_file?)&&pdf_file?(f)
+          audio_player_row(card,cs,f,room) if audio&&AudioEngine.available?
+          actions=Wx::BoxSizer.new(Wx::HORIZONTAL)
+          if pdf
+            actions.add(button(card,"▤ #{f['filename']}"){open_pdf_reader(f)},1,Wx::EXPAND|Wx::RIGHT,5)
+          elsif video
+            actions.add(button(card,'▶ Ver vídeo'){open_video_player(f)},1,Wx::EXPAND|Wx::RIGHT,5)
+          elsif photo_file&&!img
+            actions.add(button(card,'▧ Abrir imagem'){open_image_viewer(f)},1,Wx::EXPAND|Wx::RIGHT,5)
+          elsif audio&&!AudioEngine.available?
+            actions.add(button(card,'♪ Ouvir áudio'){Wx.message_box('O leitor interno de áudio está indisponível neste dispositivo.',@brand,Wx::OK|Wx::ICON_INFORMATION,self)},1,Wx::EXPAND|Wx::RIGHT,5)
+          elsif !audio&&!photo_file&&!video
+            actions.add(button(card,f['filename'].to_s){open_original_file(f)},1,Wx::EXPAND|Wx::RIGHT,5)
+          else
+            actions.add_stretch_spacer
+          end
+          download=button(card,'↓',{primary:false,subtle:true}){save_file(f)};download.set_min_size([29,32]);download.set_tool_tip('Baixar original');actions.add(download,0,Wx::ALIGN_CENTER_VERTICAL);cs.add(actions,0,Wx::EXPAND|Wx::ALL,5)
         end
         card.evt_right_down do |_|
           next unless @write&&sp==@space&&room==@channel&&(own||@is_owner)

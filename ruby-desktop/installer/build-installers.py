@@ -30,7 +30,7 @@ VENDOR_LOCK = WORKSPACE / "ruby-desktop" / "vendor" / "VENDOR-MANIFEST.json"
 ROOT_SOURCE = {
  "app.rb", "api.rb", "dock_frame.rb", "layout.rb", "workspace.rb",
  "orbis_features.rb", "image_cache.rb", "pairing_qr.rb", "canvas_workspace.rb",
- "voice.rb", "secret_store.rb", "visual_workspace.rb", "ai_workspace.rb", "organization_workspace.rb", "updater_workspace.rb", "multiwindow.rb", "orbis_palette.rb", "session_preference.rb", "window_geometry.rb", "note_journal.rb", "layout_presets.rb", "quick_browser.rb", "pdf_reader_native.rb", "ui_motion.rb", "avatar_photo.rb", "inline_audio.rb", "media_viewer_native.rb",
+ "voice.rb", "secret_store.rb", "visual_workspace.rb", "ai_workspace.rb", "organization_workspace.rb", "updater_workspace.rb", "multiwindow.rb", "orbis_palette.rb", "session_preference.rb", "window_geometry.rb", "note_journal.rb", "layout_presets.rb", "quick_browser.rb", "pdf_reader_native.rb", "ui_motion.rb", "avatar_photo.rb", "inline_audio.rb", "media_viewer_native.rb", "viewer_zoom.rb",
 }
 BRIDGE_PINS={"Orbis":"44679e9c408978551cee7f578b5bf1aff64d13c4f6162379b8de92c78c65eb5f","Mirandesk":"9b10e4561577a903c85bfb77306f0ba5322ebaa57204f7b6ef2d30099709608a"}
 BROWSER_LOCK = RUBY_ROOT / "quick-browser" / "LOCK.json"
@@ -128,7 +128,7 @@ def validate_tree(path: Path, flavor: str) -> list[tuple[str,int,str]]:
     if not expected_runtime.keys()<=files.keys():raise ValueError("verified runtime incomplete")
     if not expected_vendor.keys()<=files.keys():raise ValueError("verified vendor incomplete")
     if files[flavor+"-AI-Bridge.exe"][1]!=BRIDGE_PINS[flavor]:raise ValueError("AI bridge hash mismatch")
-    if flavor=="Orbis" and files["OrbisHost.exe"][1]!="fd348e6b18d62bdb17a6843f1666355a1beac2ee436fcd64f3020921ae294f11":raise ValueError("OrbisHost does not match verified headless 1.1.2 artifact")
+    if flavor=="Orbis" and files["OrbisHost.exe"][1]!="01b46107e326b27f9240ad3d940a311344765c1beee2dfec212acbd01ffa80da":raise ValueError("OrbisHost does not match verified headless 1.1.2 artifact")
     audit=json.loads((path/"runtime-audit.json").read_text())
     if audit!={"peFiles":143,"missing":{},"browserModules":False,"verifiedBundledImportSymbols":25103,"missingBundledImportSymbols":[]}:raise ValueError("runtime audit does not match validated distribution")
     pkg=path/"package-manifest.json"

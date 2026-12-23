@@ -1,5 +1,16 @@
 # Orbis — Changelog
 
+## 2.0.0-preview.9 — Windows
+- Quadro de referências: quatro alças, arraste de itens, Espaço + arraste para navegação, Ctrl +/− zoom.
+- Encaixe na borda externa divide o workspace inteiro e preserva divisões internas, até quatro painéis; proporções salvas e destacáveis.
+- PDF no chat abre no leitor pelo nome; mídia abre no conteúdo e seta separada baixa o original.
+- Atalho Checar atualizações acima de Configurações.
+- Zoom Ctrl +/−/0 em imagem, vídeo e PDF; controles de vídeo independentes da superfície ampliada.
+- Testes Linux/wx e navegador com dados fictícios passaram; validação física Windows/Android dos codecs e gestos permanece necessária.
+
+## Android 1.1.8
+- Controles de referência e encaixe externo por toque, pinch zoom em imagem/vídeo/PDF focado no conteúdo, miniaturas PDF com altura compacta. Modo retrato e paisagem preservados.
+
 ## 2.0.0-preview.8 — Windows
 - Chat com áudio inline, forma de onda, progresso e busca temporal; substitui MCI por decodificador local WebView2 isolado. Sem nome de arquivos de imagem/áudio/vídeo nas mensagens.
 - Visualizadores internos de imagem (ajuste, zoom, arraste, navegação) e vídeo (reprodução, pausa, busca, volume). Clicar no nome em Arquivos abre o visualizador; baixar é explícito.

@@ -4,6 +4,7 @@ require 'base64'
 require 'tmpdir'
 require 'timeout'
 require 'fileutils'
+require_relative 'viewer_zoom'
 module WorkspaceNative
   # Page-at-a-time, verified local reader. Windows supplies its own PDF
   # renderer (Windows.Data.Pdf); there is no WebView, external upload or
@@ -206,7 +207,7 @@ module WorkspaceNative
       end
       sp=@space;dir=Dir.mktmpdir('workspace-pdf-');local=File.join(dir,'verified.pdf')
       rasterizer=NativePdfRasterizer.new(dir);results=Queue.new;search_results=Queue.new;worker=nil;search_worker=nil;auth_worker=nil;auth_results=Queue.new;closed=false;page=1;pages=0;aspect=0.707;mode='fit-width';columns=1;layout=nil;cache={};failed={};pending=nil;thumb_cache={};thumb_failed={};thumb_visible=true;next_auth=Time.now+5;generation=0;last_scroll=nil;focus_page=1
-      zooms=[75,100,125,150,200];modes=['fit-width','fit-height']+zooms;mode_labels=['Ajustar à largura','Ajustar à altura']+zooms.map{|z|"#{z}%"};cache_limit=12;cache_bytes_limit=80*1024*1024;thumb_limit=32;thumb_h=132
+      zooms=[25,50,75,100,125,150,200];modes=['fit-width','fit-height']+zooms;mode_labels=['Ajustar à largura','Ajustar à altura']+zooms.map{|z|"#{z}%"};cache_limit=12;cache_bytes_limit=80*1024*1024;thumb_limit=32;thumb_h=132
       @modal_depth+=1
       d=Wx::Dialog.new(self,Wx::ID_ANY,"PDF · #{entry['filename']}",size:[920,820],style:Wx::DEFAULT_DIALOG_STYLE|Wx::RESIZE_BORDER)
       d.set_background_colour(@bg);outer=Wx::BoxSizer.new(Wx::VERTICAL);d.set_sizer(outer)
@@ -272,7 +273,7 @@ module WorkspaceNative
       end
       reflow=->(target=nil) do
         next unless pages>0&&native_window_alive?(sc)
-        old=layout;old_y=xy.call[1];anchor=target||focus_page||1
+        old=layout;old_x,old_y=xy.call;anchor=target||focus_page||(old&&old.page_for_y(old_y))||1
         size=sc.get_client_size
         fresh=PdfPageLayout.new(pages:pages,columns:columns,width:size.width,height:size.height,aspect:aspect,mode:mode)
         next if old&&old.key==fresh.key&&target.nil?
@@ -282,7 +283,8 @@ module WorkspaceNative
         layout=fresh;focus_page=anchor
         offset=target||!old ? 0 : ((old_y-old.y_for_page(anchor)).to_f/old.row_height*layout.row_height).round.clamp(0,layout.row_height-1)
         sc.set_virtual_size([layout.virtual_width,layout.virtual_height])
-        sc.scroll(0,((layout.y_for_page(anchor)+offset)/PdfPageLayout::RATE.to_f).ceil)
+        horizontal=target||!old ? 0 : (old_x.to_f/[old.slot_width,1].max*layout.slot_width/PdfPageLayout::RATE).round
+        sc.scroll(horizontal,((layout.y_for_page(anchor)+offset)/PdfPageLayout::RATE.to_f).ceil)
         sc.refresh;draw_status.call
       end
       jump=->(target) do
@@ -328,7 +330,16 @@ module WorkspaceNative
       end
       previous=button(d,'‹ Anterior',enabled:false){jump.call([layout.page_for_y(xy.call[1])-columns,1].max)};controls.add(previous,0,Wx::RIGHT|Wx::BOTTOM,6)
       next_page=button(d,'Próxima ›',enabled:false){jump.call([layout.page_for_y(xy.call[1])+columns,pages].min)};controls.add(next_page,0,Wx::RIGHT|Wx::BOTTOM,6)
-      zoom=choice_control(d,Wx::ID_ANY,choices:mode_labels);zoom.set_selection(0);zoom.set_min_size([156,32]);zoom.enable(false);zoom.evt_choice(zoom.get_id){mode=modes[zoom.get_selection];reflow.call(focus_page||page)};controls.add(zoom,0,Wx::RIGHT|Wx::BOTTOM,6)
+      zoom=choice_control(d,Wx::ID_ANY,choices:mode_labels);zoom.set_selection(0);zoom.set_min_size([156,32]);zoom.enable(false);zoom.evt_choice(zoom.get_id){mode=modes[zoom.get_selection];reflow.call};controls.add(zoom,0,Wx::RIGHT|Wx::BOTTOM,6)
+      zoom.set_tool_tip('Ctrl + / Ctrl - · Ctrl 0 ajusta à largura')
+      d.evt_char_hook do |event|
+        command=ViewerZoom.command(event)
+        if command&&layout&&zoom.is_enabled
+          current=mode.is_a?(Integer) ? mode : [layout.slot_width,layout.slot_height].max/1040.0*100
+          target=command==:reset ? 'fit-width' : ViewerZoom.adjacent(zooms,current,command)
+          if target;mode=target;zoom.set_selection(modes.index(target));reflow.call;end
+        else;event.skip;end
+      end
       spread=choice_control(d,Wx::ID_ANY,choices:['Uma página por linha','Duas páginas lado a lado']);spread.set_selection(0);spread.set_min_size([196,32]);spread.enable(false);spread.evt_choice(spread.get_id){columns=spread.get_selection+1;reflow.call(focus_page||page)};controls.add(spread,0,Wx::RIGHT|Wx::BOTTOM,6)
       goto=button(d,'Ir para página',enabled:false) do
         f=form('Ir para página',[['page','Número da página (1–'+pages.to_s+')',page.to_s,'']]);next unless f

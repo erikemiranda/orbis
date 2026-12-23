@@ -2,6 +2,7 @@
 require 'tmpdir'
 require 'fileutils'
 require_relative 'avatar_photo'
+require_relative 'viewer_zoom'
 module WorkspaceNative
   module NativeVisualMedia
     IMAGE_MIME=%w[image/png image/jpeg image/gif image/bmp image/x-ms-bmp image/webp].freeze
@@ -156,6 +157,20 @@ module WorkspaceNative
       following=button(dlg,'Próxima ›',enabled:false){load_image.call(index+1)};controls.add(following,0,Wx::RIGHT|Wx::BOTTOM,6)
       zoom=choice_control(dlg,Wx::ID_ANY,choices:['Ajustar à janela']+zoom_steps.drop(1).map{|z|"#{z}%"});zoom.set_selection(0);zoom.set_min_size([155,34]);zoom.enable(false);controls.add(zoom,0,Wx::RIGHT|Wx::BOTTOM,6)
       zoom.evt_choice(zoom.get_id){zoom_idx=zoom.get_selection;draw.call}
+      zoom.set_tool_tip('Ctrl + / Ctrl - · Ctrl 0 ajusta à janela')
+      dlg.evt_char_hook do |event|
+        command=ViewerZoom.command(event)
+        if command&&picture&&zoom.is_enabled
+          if command==:reset
+            zoom_idx=0
+          else
+            current=zoom_idx==0 ? displayed[0].to_f/picture.get_width*100 : zoom_steps[zoom_idx]
+            target=ViewerZoom.adjacent(zoom_steps.drop(1),current,command)
+            zoom_idx=zoom_steps.index(target) if target
+          end
+          zoom.set_selection(zoom_idx);draw.call
+        else;event.skip;end
+      end
       download=button(dlg,'↓ Baixar original',enabled:false){save_file(entry)};controls.add(download,0,Wx::RIGHT|Wx::BOTTOM,6)
       controls.add(button(dlg,'Fechar'){dlg.end_modal(Wx::ID_CANCEL)},0,Wx::BOTTOM,6);outer.add(controls,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT,12);outer.add(status,0,Wx::EXPAND|Wx::ALL,12);outer.add(sc,1,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::BOTTOM,12)
       @debug_image_controls={'zoom'=>zoom,'viewport'=>sc} if @debug_file
@@ -206,26 +221,77 @@ module WorkspaceNative
       @modal_depth+=1
       dlg=Wx::Dialog.new(self,Wx::ID_ANY,'Player de vídeo',size:[950,690],style:Wx::DEFAULT_DIALOG_STYLE|Wx::RESIZE_BORDER);dlg.set_background_colour(@bg);outer=Wx::BoxSizer.new(Wx::VERTICAL);dlg.set_sizer(outer)
       outer.add(colored_label(dlg,entry['filename'].to_s,large:true),0,Wx::EXPAND|Wx::ALL,12)
-      media=Wx::MediaCtrl.new;created=media.create(dlg,Wx::ID_ANY,'',Wx::DEFAULT_POSITION,[640,360],Wx::MC_NO_AUTORESIZE)
+      viewport=Wx::ScrolledWindow.new(dlg,Wx::ID_ANY,style:Wx::HSCROLL|Wx::VSCROLL|Wx::BORDER_SIMPLE)
+      viewport.set_background_colour(Wx::Colour.new('#000000'));viewport.set_min_size([240,160]);viewport.set_scroll_rate(12,12)
+      outer.add(viewport,1,Wx::EXPAND|Wx::ALL,12)
+      media=Wx::MediaCtrl.new;created=media.create(viewport,Wx::ID_ANY,'',Wx::DEFAULT_POSITION,[320,180],Wx::MC_NO_AUTORESIZE)
       unless created
         Wx.message_box('Codec ou leitor multimídia indisponível. Baixe o original.',@brand,Wx::OK|Wx::ICON_INFORMATION,self);return
       end
-      media.set_background_colour(Wx::Colour.new('#000000'));media.set_min_size([320,180]);outer.add(media,1,Wx::EXPAND|Wx::ALL,12)
+      media.set_background_colour(Wx::Colour.new('#000000'))
+      # 100% is fit-to-window, not native-pixel size; zooming from there
+      # always enlarges even for low-resolution source videos.
+      video_zooms=[50,75,100,125,150,200,300,400];video_zoom=100;source_size=[16,9];video_size=nil;drag=nil;zoom=nil
+      resize_video=-> do
+        next unless native_window_alive?(viewport)&&native_window_alive?(media)
+        v=viewport.get_client_size;vw,vh=[v.width,1].max,[v.height,1].max
+        sw,sh=source_size;fit=[vw.to_f/sw,vh.to_f/sh].min;ratio=fit*video_zoom/100.0
+        dw,dh=[(sw*ratio).floor,1].max,[(sh*ratio).floor,1].max
+        # Account for native scrollbars without recursively growing the client.
+        old=viewport.get_view_start;ox,oy=old.respond_to?(:x) ? [old.x,old.y] : old
+        virtual_w,virtual_h=[dw,vw].max,[dh,vh].max
+        target=[dw,dh,virtual_w,virtual_h]
+        next if video_size==target
+        video_size=target
+        viewport.set_virtual_size([virtual_w,virtual_h]);viewport.scroll(video_zoom<=100 ? 0 : ox,video_zoom<=100 ? 0 : oy)
+        p=viewport.get_view_start;px,py=p.respond_to?(:x) ? [p.x,p.y] : p
+        media.set_size([dw,dh]);media.move([(virtual_w-dw)/2-px*12,(virtual_h-dh)/2-py*12])
+      end
+      bind_video_pan=->(widget) do
+        widget.evt_left_down do |e|
+          if ready&&video_zoom>100
+            p=widget.client_to_screen(e.get_position);v=viewport.get_view_start;vx,vy=v.respond_to?(:x) ? [v.x,v.y] : v;drag=[p.x,p.y,vx,vy]
+            widget.capture_mouse unless widget.has_capture?
+          else;e.skip;end
+        end
+        widget.evt_motion do |e|
+          if drag&&e.left_is_down
+            p=widget.client_to_screen(e.get_position);viewport.scroll([drag[2]+((drag[0]-p.x)/12.0).round,0].max,[drag[3]+((drag[1]-p.y)/12.0).round,0].max)
+          else;drag=nil;e.skip;end
+        end
+        widget.evt_left_up{|e|drag=nil;widget.release_mouse if widget.has_capture?;e.skip}
+        widget.evt_mouse_capture_lost{|e|drag=nil;e.skip} if widget.respond_to?(:evt_mouse_capture_lost)
+      end
+      bind_video_pan.call(viewport);bind_video_pan.call(media)
+      viewport.evt_size{|e|e.skip;call_after{resize_video.call if native_window_alive?(viewport)}}
+
       status=small_label(dlg,'Baixando vídeo verificado…',@fg,points:9);outer.add(status,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT,12)
       slider=Wx::Slider.new(dlg,Wx::ID_ANY,0,0,1000);slider.enable(false);outer.add(slider,0,Wx::EXPAND|Wx::ALL,12)
       controls=wrap_sizer
       play=button(dlg,'▶ Reproduzir',enabled:false){notice=media.play ? nil : 'O codec não conseguiu iniciar a reprodução.'};controls.add(play,0,Wx::RIGHT|Wx::BOTTOM,6)
       pause=button(dlg,'Pausar',enabled:false){notice=media.pause ? nil : 'Não foi possível pausar o vídeo.'};controls.add(pause,0,Wx::RIGHT|Wx::BOTTOM,6)
       stop=button(dlg,'Parar',enabled:false){notice=media.stop ? nil : 'Não foi possível parar o vídeo.'};controls.add(stop,0,Wx::RIGHT|Wx::BOTTOM,6)
+      zoom=choice_control(dlg,Wx::ID_ANY,choices:video_zooms.map{|z|z==100 ? 'Ajustar à janela' : "#{z}% da janela"});zoom.set_selection(video_zooms.index(100));zoom.enable(false);zoom.set_min_size([146,34]);zoom.set_tool_tip('Ctrl + / Ctrl - · Ctrl 0 ajusta à janela');controls.add(zoom,0,Wx::RIGHT|Wx::BOTTOM,6)
+      zoom.evt_choice(zoom.get_id){video_zoom=video_zooms[zoom.get_selection];resize_video.call}
+      dlg.evt_char_hook do |event|
+        command=ViewerZoom.command(event)
+        if command&&ready
+          target=command==:reset ? 100 : ViewerZoom.adjacent(video_zooms,video_zoom,command)
+          if target;video_zoom=target;zoom.set_selection(video_zooms.index(target));resize_video.call;end
+        else;event.skip;end
+      end
       controls.add(small_label(dlg,'Volume'),0,Wx::ALIGN_CENTER_VERTICAL|Wx::RIGHT,6)
       volume=Wx::Slider.new(dlg,Wx::ID_ANY,70,0,100);volume.set_min_size([110,30]);volume.enable(false);controls.add(volume,0,Wx::RIGHT|Wx::BOTTOM,6)
       controls.add(button(dlg,'↓ Baixar original'){save_file(entry)},0,Wx::RIGHT|Wx::BOTTOM,6);controls.add(button(dlg,'Fechar'){dlg.end_modal(Wx::ID_CANCEL)},0,Wx::BOTTOM,6);outer.add(controls,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::BOTTOM,12)
       slider.evt_slider(slider.get_id){notice=media.seek((media.length*slider.get_value/1000.0).round)>=0 ? nil : 'O formato não permite buscar posições.' if ready&&media.length>0}
       volume.evt_slider(volume.get_id){notice=media.set_volume(volume.get_value/100.0) ? nil : 'O codec não permite controlar o volume.' if ready}
       dlg.evt_media_loaded(media.get_id) do
-        ready=true;load_deadline=nil;media.set_volume(volume.get_value/100.0);[slider,play,pause,stop,volume].each{|b|b.enable(true)};status.set_label('Pronto. Pressione Reproduzir.');dlg.layout
+        ready=true;load_deadline=nil
+        original=media.get_best_size;source_size=[original.width,original.height] if original.width>0&&original.height>0
+        media.set_volume(volume.get_value/100.0);[slider,play,pause,stop,volume,zoom].each{|b|b.enable(true)}
+        status.set_label('Pronto. Pressione Reproduzir.');dlg.layout;resize_video.call
       end
-      @debug_video_controls={'seek'=>slider,'volume'=>volume,'media'=>media} if @debug_file
+      @debug_video_controls={'seek'=>slider,'volume'=>volume,'media'=>media,'zoom'=>zoom,'viewport'=>viewport} if @debug_file
       timer=Wx::Timer.new(dlg);dlg.evt_timer(timer.get_id) do
         Thread.pass
         if @session_revoked||@space!=space;media.stop;dlg.end_modal(Wx::ID_CANCEL);next;end
@@ -252,7 +318,7 @@ module WorkspaceNative
           length=[media.length,0].max;position=[media.tell,0].max
           slider.set_value((position*1000.0/length).round.clamp(0,1000)) if length>0&&!slider.has_capture
           state=media.get_state;status.set_label(notice||"#{media_clock(position)} / #{media_clock(length)}")
-          @debug_video_player={'ready'=>true,'duration'=>length,'position'=>position,'state'=>state.to_s,'volume'=>media.get_volume,'filename'=>entry['filename']} if @debug_file
+          @debug_video_player={'ready'=>true,'duration'=>length,'position'=>position,'state'=>state.to_s,'volume'=>media.get_volume,'filename'=>entry['filename'],'zoom'=>video_zoom,'sourceSize'=>source_size,'shownSize'=>video_size&&video_size.first(2),'viewport'=>[viewport.get_client_size.width,viewport.get_client_size.height],'scroll'=>begin;v=viewport.get_view_start;v.respond_to?(:x) ? [v.x,v.y] : v;end} if @debug_file
           write_debug if @debug_file
         end
       end
@@ -265,7 +331,9 @@ module WorkspaceNative
       end
       timer.start(150);dlg.center_on_parent;show_workspace_modal(dlg)
     ensure
-      timer&.stop;media.stop if created&&native_window_alive?(media)
+      timer&.stop
+      [media,viewport].each{|w|w.release_mouse if native_window_alive?(w)&&w.has_capture?}
+      media.stop if created&&native_window_alive?(media)
       @debug_video_player=nil if @debug_file;@debug_video_controls=nil if @debug_file
       if dlg;dlg.destroy if native_window_alive?(dlg);@modal_depth=[@modal_depth-1,0].max;end
       media_cleanup(dir,worker)

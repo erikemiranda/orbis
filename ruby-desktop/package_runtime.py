@@ -18,7 +18,7 @@ PINS={
  'wxwidgets-licence.txt':'7132837c2af55bd7ce8bfc72ef837e0caafee6b1e5eefb9cecdee713c29f57cc',
  'wxwidgets-lgpl.txt':'cc535c21133c895b56b374c8a1dc1eb948d99003ed2b47372069456b62f42b24'
 }
-HOST_SHA='fd348e6b18d62bdb17a6843f1666355a1beac2ee436fcd64f3020921ae294f11'
+HOST_SHA='01b46107e326b27f9240ad3d940a311344765c1beee2dfec212acbd01ffa80da'
 BRIDGE_PINS={'orbis':'44679e9c408978551cee7f578b5bf1aff64d13c4f6162379b8de92c78c65eb5f','mirandesk':'9b10e4561577a903c85bfb77306f0ba5322ebaa57204f7b6ef2d30099709608a'}
 HERE=Path(__file__).resolve().parent
 PROJECT=HERE.parent

@@ -4,6 +4,8 @@ class WorkspaceLayout
   VIEWS=%w[home notes tasks kanban calendar timeline chat files graph boards team manager ai].freeze
   DIRECTIONS=%w[left right top bottom center].freeze
   MAX=4
+  ROOT_TARGET='__workspace_root__'.freeze
+  ROOT_DIRECTIONS=%w[left right top bottom].freeze
   attr_reader :tree,:focused
   def initialize(tree=nil,focused=nil,allowed: VIEWS)
     @allowed=allowed & VIEWS
@@ -37,6 +39,7 @@ class WorkspaceLayout
     @focused=view;true
   end
   def split(view,target,direction)
+    return split_root(view,direction) if target==ROOT_TARGET
     return false unless @allowed.include?(view)&&leaves.include?(target)&&DIRECTIONS.include?(direction)&&view!=target
     existing=leaves.include?(view)
     if direction=='center'
@@ -52,6 +55,31 @@ class WorkspaceLayout
     new_leaf={'view'=>view};old_leaf={'view'=>target}
     replace(target,{'axis'=>%w[left right].include?(direction) ? 'x' : 'y','ratio'=>0.5,'first'=>side ? new_leaf : old_leaf,'second'=>side ? old_leaf : new_leaf})
     @focused=view;true
+  end
+  # Wrap the entire existing layout (rather than a leaf). Moving an
+  # already-docked pane first collapses only its old branch. Nested ratios
+  # remain the same; a move to its existing root edge is a no-op.
+  def split_root(view,direction)
+    return false unless @allowed.include?(view)&&ROOT_DIRECTIONS.include?(direction)
+    existing=leaves.include?(view)
+    return false if (existing&&leaves.length==1)||(!existing&&leaves.length>=MAX)
+    axis=%w[left right].include?(direction) ? 'x' : 'y'
+    near=%w[left top].include?(direction)
+    side=near ? 'first' : 'second'
+    return focus(view) if existing&&@tree['axis']==axis&&@tree[side]=={'view'=>view}
+    remainder=existing ? remove(@tree,view) : @tree
+    return false unless remainder
+    leaf={'view'=>view}
+    @tree={'axis'=>axis,'ratio'=>0.5,'first'=>near ? leaf : remainder,'second'=>near ? remainder : leaf}
+    @focused=view;true
+  end
+  # Use a small physical strip at the workspace perimeter, leaving the
+  # much larger local leaf edge/center zones available immediately inside.
+  def root_edge(x,y,w,h)
+    return nil if w<=0||h<=0||x<0||x>=w||y<0||y>=h
+    band=[[([w,h].min*0.035).round,12].max,24].min
+    distance,side=[[x,'left'],[w-1-x,'right'],[y,'top'],[h-1-y,'bottom']].min_by(&:first)
+    distance<band ? side : nil
   end
   def close(view)
     return false if leaves.length<=1||!leaves.include?(view)

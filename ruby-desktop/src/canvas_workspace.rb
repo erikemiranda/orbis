@@ -1,5 +1,41 @@
 # frozen_string_literal: true
 module WorkspaceNative
+  module BoardGeometry
+    CORNERS={'nw'=>[-1,-1],'ne'=>[1,-1],'sw'=>[-1,1],'se'=>[1,1]}.freeze
+    POSITION_LIMIT=1_000_000
+    SIZE_LIMIT=100_000
+    def self.handles(rect)
+      x,y,w,h=rect
+      {'nw'=>[x,y],'ne'=>[x+w,y],'sw'=>[x,y+h],'se'=>[x+w,y+h]}
+    end
+    # Keep the opposite corner fixed in world coordinates. Proportional
+    # resizing is based on the stored rectangle, avoiding an initial jump
+    # even for existing letterboxed images.
+    def self.resize(original,corner,dx,dy,proportional:)
+      sx,sy=CORNERS.fetch(corner);x,y,w,h=original.values_at('x','y','w','h').map(&:to_f)
+      w=w.clamp(1,SIZE_LIMIT);h=h.clamp(1,SIZE_LIMIT)
+      fixed_x=sx<0 ? x+w : x;fixed_y=sy<0 ? y+h : y
+      min_w=[70.0,w].min;min_h=[50.0,h].min
+      min_w=[min_w,fixed_x-POSITION_LIMIT].max if sx<0
+      min_h=[min_h,fixed_y-POSITION_LIMIT].max if sy<0
+      max_w=sx<0 ? [SIZE_LIMIT,fixed_x+POSITION_LIMIT].min : SIZE_LIMIT
+      max_h=sy<0 ? [SIZE_LIMIT,fixed_y+POSITION_LIMIT].min : SIZE_LIMIT
+      desired_w=w+sx*dx;desired_h=h+sy*dy
+      if proportional
+        scale=(desired_w*w+desired_h*h)/(w*w+h*h)
+        low=[min_w/w,min_h/h].max;high=[max_w/w,max_h/h].min
+        scale=scale.clamp([low,high].min,high);nw=w*scale;nh=h*scale
+      else
+        nw=desired_w.clamp(min_w,max_w);nh=desired_h.clamp(min_h,max_h)
+      end
+      nw=nw.round.clamp(1,SIZE_LIMIT);nh=nh.round.clamp(1,SIZE_LIMIT)
+      {'x'=>(sx<0 ? fixed_x-nw : fixed_x).round.clamp(-POSITION_LIMIT,POSITION_LIMIT),'y'=>(sy<0 ? fixed_y-nh : fixed_y).round.clamp(-POSITION_LIMIT,POSITION_LIMIT),'w'=>nw,'h'=>nh}
+    end
+    def self.move(original,dx,dy)
+      {'x'=>(original['x'].to_f+dx).round.clamp(-POSITION_LIMIT,POSITION_LIMIT),'y'=>(original['y'].to_f+dy).round.clamp(-POSITION_LIMIT,POSITION_LIMIT)}
+    end
+  end
+
   module CanvasWorkspace
     def graph(p,s)
       toolbar(p,s,[['Voltar às notas',true,-> {navigate('notes')}]])
@@ -92,7 +128,7 @@ module WorkspaceNative
         layout.add(colored_label(p,'Crie um quadro. Monte o design de cidades, mapas e moodboards num canvas livre.'),1,Wx::EXPAND|Wx::ALL,12)
         s.add(layout,1,Wx::EXPAND|Wx::ALL,26);return
       end
-      items=rows('boardItems').select{|i|i['boardId']==@board}.sort_by{|i|i['z'].to_i}
+      items=rows('boardItems').select{|i|i['boardId']==@board}.sort_by{|i|i['z'].to_i}.map(&:dup)
       @board_selected=nil unless items.any?{|i|i['id']==@board_selected}
       canvas=Wx::Panel.new(p,Wx::ID_ANY,style:Wx::BORDER_NONE)
       canvas_bg=(@brand=='Orbis' ? orbis_tone('#20282f') : Wx::Colour.new('#080808'))
@@ -102,7 +138,13 @@ module WorkspaceNative
       selected=-> {items.find{|i|i['id']==@board_selected}}
       next_z=-> {(items.map{|i|i['z'].to_i}.max||0)+1}
       zoom_text=colored_label(p,"#{(@board_zoom*100).round}%")
-      zoom=-> (mult) {@board_zoom=(@board_zoom*mult).clamp(0.15,4);zoom_text.set_label("#{@board_zoom.then{|z|(z*100).round}}%");canvas.refresh}
+      zoom=->(mult,anchor=nil) do
+        next if @canvas_drag
+        old=@board_zoom;@board_zoom=(old*mult).clamp(0.15,4)
+        size=canvas.get_client_size;anchor||=[size.width/2.0,size.height/2.0]
+        @board_pan=anchor.each_with_index.map{|v,i|v-(v-@board_pan[i])*@board_zoom/old}
+        zoom_text.set_label("#{(@board_zoom*100).round}%");canvas.refresh
+      end
       text_dialog=-> (i=nil) {
         f=form(i ? 'Editar anotação' : 'Adicionar texto',[['text','Texto',i ? i['text'] : '',:multi]])
         if f&&!f['text'].to_s.empty?
@@ -135,7 +177,40 @@ module WorkspaceNative
       side.evt_right_down{|_|show_context(side,{'Mover quadro à lixeira'=>-> {if @write&&confirm('Mover o quadro à lixeira? Os arquivos originais permanecem no gerenciador.');mutate('board',{'id'=>@board},'delete');@board=nil;end}}) if @write}
       transform=->(i){[@board_pan[0]+i['x'].to_f*@board_zoom,@board_pan[1]+i['y'].to_f*@board_zoom,[i['w'].to_f*@board_zoom,12].max,[i['h'].to_f*@board_zoom,12].max].map(&:round)}
       hit=->(e){items.reverse.find{|i|x,y,w,h=transform.call(i);e.x.between?(x,x+w)&&e.y.between?(y,y+h)}}
-      drag=nil;original=nil;delta=[];resize=false;pan=false;last=nil
+      drag=nil;original=nil;resize_corner=nil;pan=false;last=nil;start_world=nil;hover=nil;space_held=false;current_cursor=nil
+      can_edit=-> {@write&&!@offline&&!@session_revoked}
+      space_down=-> {space_held||(Wx.get_key_state(Wx::K_SPACE) rescue false)}
+      handle_at=->(e) do
+        next nil unless can_edit.call
+        # Selected handle takes precedence over overlapping items.
+        target=selected.call
+        candidates=[target,*items.reverse].compact.uniq
+        found=nil
+        candidates.each do |i|
+          corners=BoardGeometry.handles(transform.call(i))
+          nearest=corners.min_by{|_,(x,y)|(e.x-x)**2+(e.y-y)**2}
+          name,(x,y)=nearest
+          if (e.x-x).abs<=10&&(e.y-y).abs<=10;found=[i,name];break;end
+          # Do not resize a hidden corner under a higher layer's body.
+          rx,ry,rw,rh=transform.call(i)
+          break if i!=target&&e.x.between?(rx,rx+rw)&&e.y.between?(ry,ry+rh)
+        end
+        found
+      end
+      cursor_for=->(e=nil) do
+        c=if pan||space_down.call
+          Wx::CURSOR_HAND
+        elsif resize_corner
+          %w[nw se].include?(resize_corner) ? Wx::CURSOR_SIZENWSE : Wx::CURSOR_SIZENESW
+        elsif e&&(pair=handle_at.call(e)).is_a?(Array)&&pair[1].is_a?(String)
+          %w[nw se].include?(pair[1]) ? Wx::CURSOR_SIZENWSE : Wx::CURSOR_SIZENESW
+        elsif can_edit.call&&e&&hit.call(e)
+          Wx::CURSOR_SIZING
+        else
+          Wx::CURSOR_ARROW
+        end
+        if current_cursor!=c;current_cursor=c;canvas.set_cursor(Wx::Cursor.new(c));end
+      end
       canvas.evt_paint do
         canvas.paint do |dc|
           dc.set_background(Wx::Brush.new(canvas_bg));dc.clear;dc.set_text_foreground(@fg);dc.set_font(get_font)
@@ -167,37 +242,95 @@ module WorkspaceNative
               lines.each_with_index{|line,j|break if pad+j*line_height>hh;dc.draw_text(line,x+pad,y+pad+j*line_height)};dc.destroy_clipping_region;dc.set_font(get_font)
             end
             if i['id']==@board_selected;dc.set_brush(Wx::TRANSPARENT_BRUSH);dc.set_pen(Wx::Pen.new(@accent,2));dc.draw_rectangle(x,y,ww,hh);end
-            if @write;dc.set_pen(Wx::Pen.new(@fg,1));[5,9,13].each{|n|dc.draw_line(x+ww-n,y+hh-2,x+ww-2,y+hh-n)};end
           end
-          dc.draw_text("Arraste o fundo para navegar · roda = zoom · Ctrl+V = colar imagem",12,[h-24,0].max)
+          if can_edit.call
+            # Render handles above all card content; hit areas are stable
+            # screen pixels at every zoom and don't deform with the canvas.
+            [hover,selected.call].compact.uniq.each do |i|
+              color=i['id']==@board_selected ? @accent : @fg
+              dc.set_pen(Wx::Pen.new(color,1));dc.set_brush(Wx::Brush.new(@bg))
+              BoardGeometry.handles(transform.call(i)).each_value{|hx,hy|dc.draw_rectangle(hx-4,hy-4,9,9)}
+            end
+          end
+          dc.set_font(get_font);dc.set_text_foreground(@fg)
+          dc.draw_text("Espaço + arrastar = navegar · Ctrl +/− ou roda = zoom · Ctrl+V = colar imagem",12,[h-24,0].max)
           dc.draw_text("Adicione imagens ou texto.",20,20) if items.empty?
-          if @debug_file;@debug_board_items=items.to_h{|i|[i["id"],transform.call(i)]};call_after{write_debug if native_window_alive?(canvas)};end
+          if @debug_file
+            @debug_board_items=items.to_h{|i|[i['id'],transform.call(i)]}
+            @debug_board_handles=can_edit.call&&selected.call ? BoardGeometry.handles(transform.call(selected.call)) : {}
+            @debug_board_selected=@board_selected
+            call_after{write_debug if native_window_alive?(canvas)}
+          end
         end
       end
+      finish_drag=->(commit,e=nil) do
+        v=drag;changed=v&&original&&v.slice('x','y','w','h')!=original
+        authorized=commit&&can_edit.call
+        v.merge!(original) if v&&original&&!authorized
+        drag=nil;original=nil;resize_corner=nil;pan=false;last=nil;start_world=nil;@canvas_drag=false
+        canvas.release_mouse if canvas.has_capture?
+        cursor_for.call(e);canvas.refresh
+        mutate('boardItem',v.dup) if changed&&authorized
+      end
       canvas.evt_left_down do |e|
-        canvas.set_focus;drag=hit.call(e);last=[e.x,e.y];pan=!drag
+        canvas.set_focus;last=[e.x,e.y];start_world=[(e.x-@board_pan[0])/@board_zoom,(e.y-@board_pan[1])/@board_zoom]
+        forced_pan=space_down.call;pair=forced_pan ? nil : handle_at.call(e)
+        drag=forced_pan ? nil : (pair&.first||hit.call(e));resize_corner=pair&.last
+        pan=forced_pan||!drag
         if drag
-          original=drag.slice('x','y','w','h');@board_selected=drag['id'];x,y,w,h=transform.call(drag);delta=[(e.x-x)/@board_zoom,(e.y-y)/@board_zoom];resize=e.x>=x+w-13&&e.y>=y+h-13
-        else;@board_selected=nil;end
-        @canvas_drag=true;canvas.capture_mouse unless canvas.has_capture?;update_selection.call
+          @board_selected=drag['id'];original=drag.slice('x','y','w','h')
+        elsif !forced_pan
+          @board_selected=nil
+        end
+        @canvas_drag=true;canvas.capture_mouse unless canvas.has_capture?;cursor_for.call(e);update_selection.call
       end
       canvas.evt_motion do |e|
         pointer.replace([(e.x-@board_pan[0])/@board_zoom,(e.y-@board_pan[1])/@board_zoom])
-        next unless @canvas_drag&&e.left_is_down
+        if !@canvas_drag
+          pair=handle_at.call(e);new_hover=pair&.first||hit.call(e)
+          if hover!=new_hover;hover=new_hover;canvas.refresh;end
+          cursor_for.call(e);next
+        end
+        unless e.left_is_down
+          finish_drag.call(false,e);next
+        end
         if pan
           @board_pan[0]+=e.x-last[0];@board_pan[1]+=e.y-last[1];last=[e.x,e.y]
-        elsif drag&&@write
-          if resize;drag['w']=[(e.x-@board_pan[0])/@board_zoom-drag['x'].to_f,70].max.round;drag['h']=[(e.y-@board_pan[1])/@board_zoom-drag['y'].to_f,50].max.round
-          else;drag['x']=((e.x-@board_pan[0])/@board_zoom-delta[0]).round;drag['y']=((e.y-@board_pan[1])/@board_zoom-delta[1]).round;end
+        elsif drag&&can_edit.call
+          dx=pointer[0]-start_world[0];dy=pointer[1]-start_world[1]
+          if resize_corner
+            keep_aspect=(drag['kind']=='image') ^ e.shift_down
+            drag.merge!(BoardGeometry.resize(original,resize_corner,dx,dy,proportional:keep_aspect))
+          else
+            drag.merge!(BoardGeometry.move(original,dx,dy))
+          end
         end
         canvas.refresh
       end
-      canvas.evt_left_up{|_|v=drag;changed=v&&original&&v.slice('x','y','w','h')!=original;drag=nil;original=nil;pan=false;@canvas_drag=false;canvas.release_mouse if canvas.has_capture?;mutate('boardItem',v.dup) if changed&&@write}
-      canvas.evt_mouse_capture_lost{|_|drag&.merge!(original) if original;drag=nil;original=nil;pan=false;@canvas_drag=false;canvas.refresh} if canvas.respond_to?(:evt_mouse_capture_lost)
-      canvas.evt_mousewheel{|e|old=@board_zoom;@board_zoom=(@board_zoom*(e.get_wheel_rotation>0 ? 1.12 : 0.89)).clamp(0.15,4);zoom_text.set_label("#{(@board_zoom*100).round}%");@board_pan[0]=(e.x-(e.x-@board_pan[0])*@board_zoom/old).round;@board_pan[1]=(e.y-(e.y-@board_pan[1])*@board_zoom/old).round;canvas.refresh}
-      canvas.evt_left_dclick{|e|i=hit.call(e);if i&&i['kind']=='text'&&@write;f=form('Editar referência',[['text','Texto',i['text'],:multi]]);mutate('boardItem',i.merge(f)) if f;elsif i&&i['fileId'];f=item('files',i['fileId']);save_file(f) if f;end}
+      canvas.evt_left_up{|e|finish_drag.call(true,e) if @canvas_drag}
+      canvas.evt_mouse_capture_lost{|_|finish_drag.call(false) if @canvas_drag} if canvas.respond_to?(:evt_mouse_capture_lost)
+      canvas.evt_leave_window{|e|unless @canvas_drag;hover=nil;canvas.refresh;end;e.skip}
+      canvas.evt_kill_focus{|e|space_held=false;cursor_for.call unless @canvas_drag;e.skip}
+      canvas.evt_window_destroy{|e|if e.get_event_object==canvas;space_held=false;@canvas_drag=false if last;end;e.skip}
+      canvas.evt_mousewheel{|e|zoom.call(e.get_wheel_rotation>0 ? 1.12 : 0.89,[e.x,e.y])}
+      canvas.evt_left_dclick{|e|next if space_down.call||handle_at.call(e);i=hit.call(e);if i&&i['kind']=='text'&&@write;f=form('Editar referência',[['text','Texto',i['text'],:multi]]);mutate('boardItem',i.merge(f)) if f;elsif i&&i['fileId'];f=item('files',i['fileId']);save_file(f) if f;end}
       canvas.evt_right_down{|e|next unless @write;i=hit.call(e);if i;show_context(canvas,{'Trazer à frente'=>-> {mutate('boardItem',i.merge('z'=>(items.map{|x|x['z'].to_i}.max||0)+1))},'Enviar para trás'=>-> {mutate('boardItem',i.merge('z'=>(items.map{|x|x['z'].to_i}.min||0)-1))},'Remover'=>-> {mutate('boardItem',{'id'=>i['id']},'delete') if confirm('Remover esta referência?')}});else;show_context(canvas,{'Colar imagem'=>-> {paste_board(position:pointer)}});end}
-      canvas.evt_key_down{|e|if e.control_down&&e.get_key_code==86&&@write;paste_board(position:pointer);elsif e.get_key_code==Wx::K_DELETE&&@write&&@board_selected;mutate('boardItem',{'id'=>@board_selected},'delete') if confirm('Remover esta referência?');else;e.skip;end}
+      canvas.evt_key_down do |e|
+        code=e.get_key_code.to_i
+        if code==Wx::K_SPACE.to_i
+          space_held=true;cursor_for.call
+        elsif e.control_down&&[43,61,Wx::K_ADD.to_i,Wx::K_NUMPAD_ADD.to_i].include?(code)
+          zoom.call(1.25)
+        elsif e.control_down&&[45,95,Wx::K_SUBTRACT.to_i,Wx::K_NUMPAD_SUBTRACT.to_i].include?(code)
+          zoom.call(0.8)
+        elsif e.control_down&&code==86&&@write
+          paste_board(position:pointer)
+        elsif code==Wx::K_DELETE.to_i&&@write&&@board_selected
+          mutate('boardItem',{'id'=>@board_selected},'delete') if confirm('Remover esta referência?')
+        else;e.skip;end
+      end
+      canvas.evt_key_up{|e|if e.get_key_code==Wx::K_SPACE;space_held=false;cursor_for.call unless @canvas_drag;else;e.skip;end}
+
       canvas.set_drop_target(WorkspaceFrame::FileDrop.new(->(paths){board_upload(paths,position:pointer)})) if @board&&@write
       # A canvas is a viewport, not a fixed-height document. Keep toolbar
       # and board list reserved; the actual canvas takes all remaining space.

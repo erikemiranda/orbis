@@ -209,6 +209,7 @@ module WorkspaceNative
       if @api.orbis?;@sidebar_disk_label=small_label(card,'',points:8);cs.add(@sidebar_disk_label,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::BOTTOM,10);end
       refresh_sidebar_summary
       s.add(card,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::BOTTOM,20)
+      check=button(@sidebar,'↻ Checar atualizações',{primary:false,points:8}){check_desktop_update(true)};check.set_min_size([-1,30]);check.set_tool_tip('Checar atualizações disponíveis');s.add(check,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::BOTTOM,20)
       actions=Wx::BoxSizer.new(Wx::HORIZONTAL)
       config=small_label(@sidebar,'Configurações ⚙',points:8);@debug_settings_button=config if @debug_file;config.set_cursor(Wx::Cursor.new(Wx::CURSOR_HAND));config.evt_left_up{|_|settings};actions.add(config,1,Wx::ALIGN_CENTER_VERTICAL)
       exit_label=small_label(@sidebar,'Sair ↗',points:8);@debug_exit_button=exit_label if @debug_file;exit_label.set_cursor(Wx::Cursor.new(Wx::CURSOR_HAND));exit_label.evt_left_up{|_|@api.orbis? ? close : sign_out};actions.add(exit_label,0,Wx::ALIGN_CENTER_VERTICAL)

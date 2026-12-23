@@ -3,10 +3,10 @@ require 'tmpdir'
 require 'digest'
 module WorkspaceNative
   module UpdaterWorkspace
-    RUBY_VERSION_NAME='2.0.0-preview.8'
-    RUBY_VERSION_CODE=20008
-    MIRANDESK_VERSION_NAME='2.0.0-preview.8'
-    MIRANDESK_VERSION_CODE=20008
+    RUBY_VERSION_NAME='2.0.0-preview.9'
+    RUBY_VERSION_CODE=20009
+    MIRANDESK_VERSION_NAME='2.0.0-preview.9'
+    MIRANDESK_VERSION_CODE=20009
     def ruby_version_name;@api.orbis? ? RUBY_VERSION_NAME : MIRANDESK_VERSION_NAME;end
     def ruby_version_code;@api.orbis? ? RUBY_VERSION_CODE : MIRANDESK_VERSION_CODE;end
     ORBIS_FEED='https://raw.githubusercontent.com/erikemiranda/orbis/main/releases/ruby-latest.json'
