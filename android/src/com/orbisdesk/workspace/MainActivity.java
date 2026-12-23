@@ -27,10 +27,11 @@ public final class MainActivity extends Activity {
  private final ExecutorService updates=Executors.newSingleThreadExecutor();
  private final ExecutorService releaseWorker=Executors.newSingleThreadExecutor();
  private WebView web;private FrameLayout root;private ScrollView overlayScroll;private LinearLayout overlay;private TextView overlayTitle,overlayDetail,publicUpdateStatus;private Button retry,changeComputer,pairConnect,offlineButton,pairScan,publicUpdateButton;private EditText pairCode;private ProgressBar splashProgress;
- private volatile boolean trusted,visible,destroyed;
+ private volatile boolean trusted,visible,destroyed,personalMode;
+ private View personalView;private Button personalHome;private long connectionEpoch;
  private volatile Pairing verifiedPair;private boolean connecting;private long lastScopeRefresh;
  private AlertDialog offlineDialog,offlineNoteDialog;
- private final BroadcastReceiver revokedReceiver=new BroadcastReceiver(){@Override public void onReceive(Context context,Intent intent){if(Secrets.pairing(MainActivity.this)==null&&(verifiedPair!=null||!activeSession.isEmpty()||offlineDialog!=null&&offlineDialog.isShowing())){unpair();showPairing("Seu acesso foi revogado. Solicite um novo convite.");}}};
+ private final BroadcastReceiver revokedReceiver=new BroadcastReceiver(){@Override public void onReceive(Context context,Intent intent){if(!personalMode&&Secrets.pairing(MainActivity.this)==null&&(verifiedPair!=null||!activeSession.isEmpty()||offlineDialog!=null&&offlineDialog.isShowing())){unpair();toast("Seu acesso foi revogado. Solicite um novo convite.");}}};
  private volatile String activeSession="";
  private ValueCallback<Uri[]> chooser;
  private PermissionRequest pendingPermission;
@@ -90,16 +91,16 @@ public final class MainActivity extends Activity {
   super.onCreate(saved);IntentFilter revokeFilter=new IntentFilter(TaskWidget.ACCESS_REVOKED);if(Build.VERSION.SDK_INT>=33)registerReceiver(revokedReceiver,revokeFilter,Context.RECEIVER_NOT_EXPORTED);else registerReceiver(revokedReceiver,revokeFilter);getWindow().setStatusBarColor(BLACK);getWindow().setNavigationBarColor(BLACK);
   if(Build.VERSION.SDK_INT>=30)getWindow().setDecorFitsSystemWindows(false);
   else getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE|View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN|View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
-  cleanupOwnedPending();File[] stale=getCacheDir().listFiles((dir,name)->name.startsWith("voice-")&&name.endsWith(".m4a"));if(stale!=null)for(File f:stale)f.delete();createView();Pairing paired=Secrets.pairing(this);if(paired==null)showPairing("");else verifyAndOpen(paired,false);
+  cleanupOwnedPending();File[] stale=getCacheDir().listFiles((dir,name)->name.startsWith("voice-")&&name.endsWith(".m4a"));if(stale!=null)for(File f:stale)f.delete();createView();Pairing paired=Secrets.pairing(this);boolean forceShared=TaskWidget.OPEN.equals(getIntent().getAction())&&paired!=null;if(paired==null||(!forceShared&&getPreferences(MODE_PRIVATE).getBoolean("personalMode",false)))showPersonal();else verifyAndOpen(paired,false);
  }
  private String widgetUrl(Intent i){return i!=null&&TaskWidget.OPEN.equals(i.getAction())?WidgetTask.deepLink(i.getStringExtra(TaskWidget.KIND),i.getStringExtra(TaskWidget.SPACE),i.getStringExtra(TaskWidget.TASK),i.getBooleanExtra(TaskWidget.NEW,false)):OriginPolicy.base();}
- @Override public void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);if(web!=null&&TaskWidget.OPEN.equals(i.getAction())&&verifiedPair!=null&&verifiedPair==OriginPolicy.pairing())web.loadUrl(widgetUrl(i));}
+ @Override public void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);if(web!=null&&TaskWidget.OPEN.equals(i.getAction())){if(personalMode&&Secrets.pairing(this)!=null)openPaired();else if(verifiedPair!=null&&verifiedPair==OriginPolicy.pairing())web.loadUrl(widgetUrl(i));}}
  @Override public void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);if(web!=null)web.saveState(out);}
  @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);if(root!=null)root.requestApplyInsets();}
  @Override public void onStart(){super.onStart();updateGate.start();pendingUpdate=null;}
  @Override public void onStop(){updateGate.stop();if(releaseCheck!=null)releaseCheck.cancel(true);releaseEpoch=-1;releaseCheck=null;TaskWidget.schedule(this);super.onStop();}
  @Override public void onResume(){super.onResume();visible=true;if(web!=null)web.onResume();checkPublicUpdate(false);
-  String token=activeSession;if(token.isEmpty())token=Secrets.get(this);if(verifiedPair!=null&&Secrets.pairing(this)==null){unpair();showPairing("Seu acesso foi revogado. Gere um novo convite no computador.");return;}if(verifiedPair!=null&&OriginPolicy.session(token))recheckForeground(verifiedPair);maybeOfferUpdate(false);TaskWidget.requestForeground(this);
+  String token=activeSession;if(token.isEmpty())token=Secrets.get(this);if(!personalMode&&verifiedPair!=null&&Secrets.pairing(this)==null){unpair();toast("Seu acesso foi revogado. Gere um novo convite no computador.");return;}if(!personalMode&&verifiedPair!=null&&OriginPolicy.session(token))recheckForeground(verifiedPair);maybeOfferUpdate(false);TaskWidget.requestForeground(this);
   if(deferExport&&pendingExport!=null){PendingExport exp=pendingExport;pendingExport=null;deferExport=false;chooseDocument(exp);}
   if(pendingCompletedUri!=null){Uri uri=pendingCompletedUri;Api.Metadata m=pendingCompletedMeta;String message=pendingCompletedMessage;pendingCompletedUri=null;pendingCompletedMeta=null;pendingCompletedMessage=null;downloadComplete(uri,m,message);}
 
@@ -139,6 +140,7 @@ public final class MainActivity extends Activity {
   changeComputer=new Button(this);changeComputer.setText("Trocar computador ou perfil");changeComputer.setAllCaps(false);changeComputer.setVisibility(View.GONE);changeComputer.setOnClickListener(v->confirmChange());overlay.addView(changeComputer,new LinearLayout.LayoutParams(-2,d(48)));
   offlineButton=new Button(this);offlineButton.setText("Consultar última sincronização");offlineButton.setAllCaps(false);offlineButton.setVisibility(View.GONE);offlineButton.setOnClickListener(v->openOffline());overlay.addView(offlineButton,new LinearLayout.LayoutParams(-2,d(48)));
   publicUpdateStatus=text(lastPublicStatus,12,MUTED,false);overlay.addView(publicUpdateStatus,new LinearLayout.LayoutParams(-1,-2));
+  personalHome=new Button(this);personalHome.setText("← Meu espaço pessoal");personalHome.setAllCaps(false);personalHome.setTextColor(ACCENT);personalHome.setOnClickListener(v->showPersonal());overlay.addView(personalHome,new LinearLayout.LayoutParams(-2,d(48)));
   publicUpdateButton=new Button(this);publicUpdateButton.setText("Checar atualização");publicUpdateButton.setTextColor(ACCENT);publicUpdateButton.setAllCaps(false);publicUpdateButton.setOnClickListener(v->checkPublicUpdate(true));overlay.addView(publicUpdateButton,new LinearLayout.LayoutParams(-2,d(48)));
   overlayScroll=new ScrollView(this);overlayScroll.setFillViewport(true);overlayScroll.setBackgroundColor(BLACK);overlayScroll.addView(overlay,new ScrollView.LayoutParams(-1,-2));root.addView(overlayScroll,new FrameLayout.LayoutParams(-1,-1));
   WebSettings s=web.getSettings();s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(false);
@@ -154,10 +156,10 @@ public final class MainActivity extends Activity {
   });
   setContentView(root);root.requestApplyInsets();
  }
- private void showLoading(){if(overlay!=null){overlayScroll.setVisibility(View.VISIBLE);overlay.setVisibility(View.VISIBLE);overlayTitle.setText("ORBIS");overlayDetail.setText("Conectando ao computador pela rede local…");splashProgress.setVisibility(View.VISIBLE);retry.setVisibility(View.GONE);pairCode.setVisibility(View.GONE);pairConnect.setVisibility(View.GONE);pairScan.setVisibility(View.GONE);changeComputer.setVisibility(View.GONE);offlineButton.setVisibility(View.GONE);}}
- private void showError(String s){if(overlay!=null){overlayScroll.setVisibility(View.VISIBLE);overlay.setVisibility(View.VISIBLE);overlayTitle.setText("ORBIS");overlayDetail.setText(s);splashProgress.setVisibility(View.GONE);retry.setVisibility(View.VISIBLE);pairCode.setVisibility(View.GONE);pairConnect.setVisibility(View.GONE);pairScan.setVisibility(View.GONE);changeComputer.setVisibility(View.VISIBLE);offlineButton.setVisibility(OfflineSnapshot.exists(this)?View.VISIBLE:View.GONE);}}
+ private void showLoading(){if(!personalMode&&overlay!=null){overlayScroll.setVisibility(View.VISIBLE);overlay.setVisibility(View.VISIBLE);overlayTitle.setText("ORBIS");overlayDetail.setText("Conectando ao computador pela rede local…");splashProgress.setVisibility(View.VISIBLE);retry.setVisibility(View.GONE);pairCode.setVisibility(View.GONE);pairConnect.setVisibility(View.GONE);pairScan.setVisibility(View.GONE);changeComputer.setVisibility(View.GONE);offlineButton.setVisibility(View.GONE);}}
+ private void showError(String s){if(!personalMode&&overlay!=null){overlayScroll.setVisibility(View.VISIBLE);overlay.setVisibility(View.VISIBLE);overlayTitle.setText("ORBIS");overlayDetail.setText(s);splashProgress.setVisibility(View.GONE);retry.setVisibility(View.VISIBLE);pairCode.setVisibility(View.GONE);pairConnect.setVisibility(View.GONE);pairScan.setVisibility(View.GONE);changeComputer.setVisibility(View.VISIBLE);offlineButton.setVisibility(OfflineSnapshot.exists(this)?View.VISIBLE:View.GONE);}}
  private void showPairing(String message){
-  trusted=false;verifiedPair=null;activeSession="";if(web!=null){web.stopLoading();web.setVisibility(View.GONE);}
+  if(personalMode)return;trusted=false;verifiedPair=null;activeSession="";if(web!=null){web.stopLoading();web.setVisibility(View.GONE);}
   if(overlay==null)return;overlayScroll.setVisibility(View.VISIBLE);overlay.setVisibility(View.VISIBLE);overlayTitle.setText("ORBIS");overlayDetail.setText(message.isEmpty()?"No computador, gere um código de sincronização pessoal ou um convite de equipe. Cole o código ou escaneie o QR. Os dois aparelhos devem estar na mesma rede Wi-Fi.":message);
   splashProgress.setVisibility(View.GONE);retry.setVisibility(View.GONE);changeComputer.setVisibility(View.GONE);offlineButton.setVisibility(View.GONE);pairCode.setVisibility(View.VISIBLE);pairConnect.setVisibility(View.VISIBLE);pairScan.setVisibility(View.VISIBLE);pairConnect.setEnabled(true);
  }
@@ -171,24 +173,61 @@ public final class MainActivity extends Activity {
    ((android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(pairCode.getWindowToken(),0);verifyAndOpen(p,true);
   }catch(IllegalArgumentException e){overlayDetail.setText(e.getMessage());}
  }
+ private void leavePersonal(){
+  personalMode=false;
+  if(personalView!=null){root.removeView(personalView);personalView=null;}
+ }
+ private void showPersonal(){
+  if(destroyed)return;connectionEpoch++;connecting=false;personalMode=true;trusted=false;verifiedPair=null;activeSession="";
+  getPreferences(MODE_PRIVATE).edit().putBoolean("personalMode",true).apply();clearVoice(false);closeOfflineDialogs();
+  if(currentJob!=null)cancel(currentJob,true);
+  if(web!=null){web.stopLoading();web.setVisibility(View.GONE);}
+  if(overlayScroll!=null)overlayScroll.setVisibility(View.GONE);
+  if(personalView!=null)root.removeView(personalView);
+  PersonalWorkspace screen=new PersonalWorkspace(this,this::beginJoin,this::openPaired,()->checkPublicUpdate(true));
+  personalView=screen.view();root.addView(personalView,new FrameLayout.LayoutParams(-1,-1));
+ }
+ private void beginJoin(){
+  try{if(!PersonalStore.load(this).configured()){showPersonal();return;}}catch(Exception e){toast("Seu perfil pessoal não pôde ser aberto.");return;}
+  setIntent(new Intent(this,MainActivity.class));leavePersonal();showPairing("");
+ }
+ private void openPaired(){Pairing p=Secrets.pairing(this);if(p==null){beginJoin();return;}leavePersonal();verifyAndOpen(p,false);}
  private void verifyAndOpen(Pairing p,boolean newPair){
-  if(connecting||destroyed)return;connecting=true;trusted=false;verifiedPair=null;showLoading();
+  if(connecting||destroyed||personalMode)return;connecting=true;trusted=false;verifiedPair=null;long epoch=++connectionEpoch;showLoading();
   worker.execute(()->{try{
    SessionAccess access=Api.validate(p);
-   ui.post(()->{if(destroyed)return;connecting=false;
-    try{
-     if(newPair){Secrets.save(this,p);TaskWidget.prefs(this).edit().clear().apply();TaskWidget.logout(this);OfflineSnapshot.clear(this);clearWebData();}
-     if(!SessionAccess.install(access))throw new IOException("Computador alterado.");OfflineSnapshot.prune(this,access);
-     verifiedPair=p;pairCode.setText("");web.setVisibility(View.VISIBLE);web.clearSslPreferences();web.loadUrl(widgetUrl(getIntent()));TaskWidget.requestForeground(this);
-    }catch(Exception e){if(newPair)showPairing("Não foi possível salvar o pareamento.");else showError("Computador indisponível. Tente novamente.");}
-   });
-  }catch(Exception e){ui.post(()->{if(destroyed)return;connecting=false;String msg="Não foi possível validar o computador. Verifique se o Orbis está aberto, a mesma rede Wi-Fi, o código e a permissão do firewall.";
+   if(newPair){
+    JSONObject personal=PersonalModel.shareProfile(PersonalStore.load(this).profile());JSONObject session=Api.session(p);
+    JSONObject remote=session.optJSONObject("profile");if(remote==null||!access.role.equals(session.optString("role")))throw new IOException("Perfil remoto inválido.");
+    ui.post(()->{if(destroyed||epoch!=connectionEpoch||personalMode)return;connecting=false;askShareProfile(p,access,personal,remote,epoch);});return;
+   }
+   ui.post(()->{if(destroyed||epoch!=connectionEpoch||personalMode)return;finishConnection(p,access,false);});
+  }catch(Exception e){ui.post(()->{if(destroyed||epoch!=connectionEpoch||personalMode)return;connecting=false;String msg="Não foi possível validar o computador. Verifique se o Orbis está aberto, a mesma rede Wi-Fi, o código e a permissão do firewall.";
     if(e instanceof Api.AuthorizationDenied){if(newPair)showPairing("Convite inválido, expirado ou revogado. Solicite um novo código ao responsável pelo espaço.");else revokeCurrent(p);}else if(newPair)showPairing(msg);else showError(msg);
    });}});
  }
+ private void askShareProfile(Pairing p,SessionAccess access,JSONObject personal,JSONObject remote,long epoch){
+  String current=remote.optString("name","").trim(),name=personal.optString("name"),role=access.role;
+  String note=current.isEmpty()?"Seu nome, avatar, cargo e empresa serão usados para identificar você no projeto.":"Este acesso já possui o perfil "+current+". Usar o seu perfil substituirá apenas os dados de apresentação desse acesso.";
+  AlertDialog.Builder profileBuilder=new AlertDialog.Builder(this).setTitle("Entrar como "+name+"?")
+   .setMessage(note+"\n\nPermissão do convite: "+("owner".equals(role)?"Proprietário":"write".equals(role)?"Edição":"Leitura")+". Seu cargo não altera a permissão.")
+   .setNegativeButton("Cancelar",(d,b)->showPairing(""));
+  if(!current.isEmpty())profileBuilder.setNeutralButton("Manter perfil do projeto",(d,b)->finishConnection(p,access,true));
+  AlertDialog dialog=profileBuilder.setPositiveButton("Usar meu perfil",(d,b)->{connecting=true;showLoading();worker.execute(()->{try{Api.updateProfile(p,personal);SessionAccess checked=Api.validate(p);ui.post(()->{if(!destroyed&&epoch==connectionEpoch&&!personalMode)finishConnection(p,checked,true);});}catch(Exception e){ui.post(()->{if(!destroyed&&epoch==connectionEpoch&&!personalMode){connecting=false;showPairing("Não foi possível enviar o perfil ao projeto. Confira a conexão e tente novamente.");}});}});}).create();
+  dialog.setOnCancelListener(d->showPairing(""));dialog.show();
+ }
+ private void finishConnection(Pairing p,SessionAccess access,boolean newPair){
+  if(destroyed||personalMode)return;connecting=false;
+  try{
+   if(newPair){Secrets.save(this,p);TaskWidget.prefs(this).edit().clear().apply();TaskWidget.logout(this);OfflineSnapshot.clear(this);clearWebData();}
+   if(!SessionAccess.install(access))throw new IOException("Computador alterado.");OfflineSnapshot.prune(this,access);
+   getPreferences(MODE_PRIVATE).edit().putBoolean("personalMode",false).apply();
+   verifiedPair=p;pairCode.setText("");web.setVisibility(View.VISIBLE);web.clearSslPreferences();web.loadUrl(widgetUrl(getIntent()));TaskWidget.requestForeground(this);
+  }catch(Exception e){if(newPair)showPairing("Não foi possível salvar o pareamento.");else showError("Computador indisponível. Tente novamente.");}
+ }
  private void revokeCurrent(Pairing pair){
   if(pair==null||(OriginPolicy.pairing()!=null&&OriginPolicy.pairing()!=pair))return;
-  if(OriginPolicy.pairing()==pair||verifiedPair==pair){unpair();showPairing("Seu acesso foi revogado. Solicite ao responsável um novo convite.");}
+  if(OriginPolicy.pairing()==pair||verifiedPair==pair){unpair();toast("Seu acesso foi revogado. Solicite ao responsável um novo convite.");}
  }
  private void recheckForeground(Pairing p){
   updates.execute(()->{try{SessionAccess access=Api.validate(p);if(SessionAccess.install(access))OfflineSnapshot.prune(this,access);}
@@ -207,7 +246,7 @@ public final class MainActivity extends Activity {
   
   Secrets.clear(this);OfflineSnapshot.clear(this);TaskWidget.prefs(this).edit().clear().apply();TaskWidget.logout(this);clearWebData();
   if(web!=null){root.removeView(web);web.removeJavascriptInterface("MirandeskAndroid");web.destroy();web=null;}
-  createView();pairCode.setText("");showPairing("");
+  createView();pairCode.setText("");showPersonal();
  }
  private TextView offlineLine(String value,int sp,boolean bold){
   TextView t=text(value,sp,WHITE,bold);t.setGravity(Gravity.START);t.setPadding(0,d(4),0,d(8));return t;
@@ -230,7 +269,7 @@ public final class MainActivity extends Activity {
   });});
  }
  private void closeOfflineDialogs(){if(offlineNoteDialog!=null){offlineNoteDialog.dismiss();offlineNoteDialog=null;}if(offlineDialog!=null){offlineDialog.dismiss();offlineDialog=null;}}
- private void ready(){if(overlay!=null&&verifiedPair!=null&&trusted){overlay.setVisibility(View.GONE);overlayScroll.setVisibility(View.GONE);}}
+ private void ready(){if(!personalMode&&overlay!=null&&verifiedPair!=null&&trusted){overlay.setVisibility(View.GONE);overlayScroll.setVisibility(View.GONE);}}
  private WebResourceResponse blocked(){
   return new WebResourceResponse("text/plain","UTF-8",403,"Blocked",Collections.singletonMap("Cache-Control","no-store"),new ByteArrayInputStream(new byte[0]));
  }
@@ -256,11 +295,11 @@ public final class MainActivity extends Activity {
    return blocked();
   }
   @Override public void onPageStarted(WebView w,String url,Bitmap favicon){
-   clearVoice(false);trusted=verifiedPair!=null&&verifiedPair==OriginPolicy.pairing()&&OriginPolicy.top(url);
+   if(personalMode){w.stopLoading();return;}clearVoice(false);trusted=verifiedPair!=null&&verifiedPair==OriginPolicy.pairing()&&OriginPolicy.top(url);
    if(!trusted){w.stopLoading();showError("Navegação externa bloqueada.");return;}
    showLoading();
   }
-  private void applyLayout(WebView w,String url){Pairing pair=verifiedPair;if(trusted&&pair!=null&&pair==OriginPolicy.pairing()&&w==web&&OriginPolicy.top(url)&&OriginPolicy.top(w.getUrl()))w.evaluateJavascript(MobileLayout.script(pair),null);}
+  private void applyLayout(WebView w,String url){Pairing pair=verifiedPair;if(trusted&&pair!=null&&pair==OriginPolicy.pairing()&&w==web&&OriginPolicy.top(url)&&OriginPolicy.top(w.getUrl()))w.evaluateJavascript(MobileLayout.script(pair)+MobileLayout.personalButtonScript(pair),null);}
   @Override public void onPageCommitVisible(WebView w,String url){if(OriginPolicy.top(url)&&trusted){applyLayout(w,url);ready();}}
   @Override public void onPageFinished(WebView w,String url){if(OriginPolicy.top(url)&&trusted){applyLayout(w,url);ready();}}
   @Override public void onReceivedError(WebView w,WebResourceRequest r,WebResourceError e){
@@ -349,8 +388,9 @@ public final class MainActivity extends Activity {
   }else if(request==INSTALL_PERMISSION){if(getPackageManager().canRequestPackageInstalls())installUpdate();else toast("Permissão de instalação não concedida.");}
  }
  @Override public void onBackPressed(){
+  if(personalMode){super.onBackPressed();return;}
   if(web==null){super.onBackPressed();return;}
-  if(overlayScroll.getVisibility()==View.VISIBLE){super.onBackPressed();return;}
+  if(overlayScroll.getVisibility()==View.VISIBLE){if(!connecting){showPersonal();return;}super.onBackPressed();return;}
   if(web.canGoBack()){web.goBack();return;}
   // The web app can also handle its own modal/back-stack. If unavailable, leave normally.
   web.evaluateJavascript("(function(){if(typeof window.mirandeskBack==='function'){return !!window.mirandeskBack();}return false;})()",answer->{if(!"true".equals(answer)&&!isFinishing())MainActivity.super.onBackPressed();});
@@ -387,6 +427,7 @@ public final class MainActivity extends Activity {
    if(!trusted)return;activeSession="";ui.post(()->{if(manual)unpair();else{trusted=false;verifiedPair=null;clearVoice(false);TaskWidget.logout(MainActivity.this);showError("Não foi possível abrir a sessão. Confira a conexão com o computador ou troque de computador.");}});
   }
   @JavascriptInterface public void revokeSession(){if(trusted){Pairing p=verifiedPair;ui.post(()->revokeCurrent(p));}}
+  @JavascriptInterface public void openPersonalWorkspace(){if(trusted&&visible&&!destroyed)ui.post(()->new AlertDialog.Builder(MainActivity.this).setTitle("Voltar ao meu espaço?").setMessage("Salve o que estiver editando. A conexão com o projeto fica guardada; seus espaços locais permanecem separados.").setNegativeButton("Cancelar",null).setPositiveButton("Voltar",(d,b)->showPersonal()).show());}
   @JavascriptInterface public void changePairing(){if(trusted)ui.post(()->confirmChange());}
   @JavascriptInterface public boolean sessionReady(String token){
    if(!trusted||!OriginPolicy.session(token)||SessionAccess.get(verifiedPair)==null)return false;

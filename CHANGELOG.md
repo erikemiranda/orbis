@@ -1,5 +1,10 @@
 # Orbis — Changelog
 
+## Android 1.1.5 (prévia)
+- Perfil independente criado antes do convite, com avatar, nome, cargo e empresa.
+- Espaços pessoais locais criptografados com notas, tarefas e agenda, sem conexão obrigatória; retorno ao espaço pessoal preserva o projeto conectado.
+- Envio opt-in dos dados de apresentação após validação do convite; sem alteração das permissões. Os demais módulos conectados e widgets remotos permanecem disponíveis após pareamento.
+
 ## 1.1.2
 - Pareamento local com novas tentativas em caso de falha de conexão e recuperação orientada, sem expor códigos antigos.
 - Aviso explícito quando outro servidor está em execução; abertura carrega um documento novo e mostra a versão do servidor no topo.
