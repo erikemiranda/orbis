@@ -1,6 +1,8 @@
 # frozen_string_literal: true
+require_relative 'pdf_reader_native'
 module WorkspaceNative
   module OrganizationWorkspace
+    include NativePdfReader
     def timeline(p,s)
       @timeline_scale||=31;compact=@layout_model.leaves.size>1;label_width=compact ? 160 : 200;grid_start=200
       toolbar(p,s,[['+ Tarefa',@write,-> {edit_task}]])
@@ -100,6 +102,141 @@ module WorkspaceNative
       return '—' unless date
       "#{format('%02d',date.day)} de #{%w[jan. fev. mar. abr. mai. jun. jul. ago. set. out. nov. dez.][date.month-1]} de #{date.year}"
     end
+    def file_view_mode
+      return @file_view_mode if %w[list grid].include?(@file_view_mode)
+      mode=JSON.parse(File.read(File.join(File.dirname(@pref_file),'files-view.json')))['mode'] rescue nil
+      @file_view_mode=%w[list grid].include?(mode) ? mode : 'list'
+    end
+    def set_file_view_mode(mode)
+      return unless %w[list grid].include?(mode)
+      @file_view_mode=mode;@file_grid_page=0
+      if @pref_file
+        path=File.join(File.dirname(@pref_file),'files-view.json');temp=path+'.'+uid+'.tmp'
+        begin
+          FileUtils.mkdir_p(File.dirname(path));File.write(temp,JSON.generate({'mode'=>mode}));File.rename(temp,path)
+        rescue SystemCallError
+        ensure
+          File.delete(temp) if File.file?(temp)
+        end
+      end
+      @tool_refreshers['files'].call
+    end
+    def file_type_icon(file)
+      mime=file['mime'].to_s.downcase;ext=File.extname(file['filename'].to_s).delete_prefix('.').upcase
+      return 'IMG' if mime.start_with?('image/')||%w[PNG JPG JPEG GIF WEBP BMP SVG TIFF HEIC].include?(ext)
+      return 'PDF' if mime=='application/pdf'||ext=='PDF'
+      return 'VÍDEO' if mime.start_with?('video/')||%w[MP4 MOV WEBM MKV AVI].include?(ext)
+      return 'ÁUDIO' if mime.start_with?('audio/')||%w[MP3 WAV OGG M4A FLAC].include?(ext)
+      return 'ZIP' if %w[ZIP RAR 7Z TAR GZ].include?(ext)
+      return 'XLS' if %w[XLS XLSX CSV ODS].include?(ext)
+      return 'DOC' if mime.start_with?('text/')||%w[DOC DOCX TXT RTF ODT MD].include?(ext)
+      return 'PPT' if %w[PPT PPTX ODP].include?(ext)
+      return 'PSD' if %w[PSD PSB AI SVG EPS].include?(ext)
+      ext.empty? ? 'ARQ' : ext[0,6]
+    end
+    def file_uploader_name(file)
+      name=file['uploadedByName']
+      name.is_a?(String)&&!name.strip.empty? ? name.strip : 'Envio não identificado'
+    end
+    def file_uploader_label(file)
+      name=file_uploader_name(file)
+      name=='Envio não identificado' ? name : "Enviado por #{name}"
+    end
+    def file_details(file)
+      return unless @api.orbis?
+      name=file_uploader_name(file);avatar=file['uploadedByAvatar']
+      d=Wx::Dialog.new(self,Wx::ID_ANY,'Detalhes do arquivo',size:[450,300],style:Wx::DEFAULT_DIALOG_STYLE|Wx::RESIZE_BORDER);d.set_background_colour(@bg)
+      v=Wx::BoxSizer.new(Wx::VERTICAL);d.set_sizer(v)
+      title=colored_label(d,file['filename'].to_s,large:true);title.wrap(400);v.add(title,0,Wx::EXPAND|Wx::ALL,14)
+      line=Wx::BoxSizer.new(Wx::HORIZONTAL)
+      if name!='Envio não identificado'&&((avatar.is_a?(String)&&!avatar.empty?)||AvatarPhoto.valid_encoded?(file['uploadedByAvatarImage']))
+        line.add(native_avatar(d,{'name'=>name,'avatar'=>avatar,'avatarImage'=>file['uploadedByAvatarImage']},30),0,Wx::ALIGN_CENTER_VERTICAL|Wx::RIGHT,7)
+      end
+      l=small_label(d,file_uploader_label(file),@fg,points:10);l.wrap(360);line.add(l,1,Wx::ALIGN_CENTER_VERTICAL);v.add(line,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::BOTTOM,14)
+      v.add(small_label(d,"Data de envio: #{format_pt_date(file['createdAt'])}"),0,Wx::ALL,14)
+      v.add(small_label(d,"Tamanho: #{fmt_bytes(file['bytes'])} · #{file_type_icon(file)}"),0,Wx::LEFT|Wx::RIGHT|Wx::BOTTOM,14)
+      v.add_stretch_spacer;v.add(button(d,'Fechar'){d.end_modal(Wx::ID_CANCEL)},0,Wx::ALIGN_RIGHT|Wx::ALL,14)
+      d.center_on_parent;d.show_modal
+    ensure;d&.destroy
+    end
+    def file_grid_tile(sc,grid,entry,kind,width,folder_bytes,commands)
+      id=entry['id'];sp=@space
+      card=bordered_card(sc);card.set_min_size([width,184]);cs=Wx::BoxSizer.new(Wx::VERTICAL);card.set_sizer(cs)
+      media=Wx::Panel.new(card);media.set_background_colour(@brand=='Mirandesk' ? Wx::Colour.new('#161616') : orbis_tone('#28373e'));media.set_min_size([-1,100])
+      image=kind==:file&&!@trash ? @images.lookup(sp,entry,thumbnail_size:160){schedule_image_refresh('files',sp)} : nil
+      icon=kind==:folder ? 'PASTA' : file_type_icon(entry)
+      media.evt_paint do
+        media.paint do |dc|
+          cw,ch=media.get_client_size.width,media.get_client_size.height
+          dc.set_background(Wx::Brush.new(media.get_background_colour));dc.clear
+          if image
+            iw,ih=image.get_width,image.get_height;scale=[(cw-8).to_f/iw,(ch-8).to_f/ih,1.0].min
+            tw,th=[(iw*scale).round,1].max,[(ih*scale).round,1].max
+            bitmap=Wx::Bitmap.new(image.scale(tw,th));dc.draw_bitmap(bitmap,(cw-tw)/2,(ch-th)/2,true)
+          else
+            dc.set_pen(Wx::Pen.new(@line));dc.set_brush(Wx::TRANSPARENT_BRUSH)
+            if kind==:folder
+              dc.draw_rounded_rectangle(cw/2-35,ch/2-22,70,48,4);dc.draw_rounded_rectangle(cw/2-35,ch/2-29,29,10,3);dc.draw_line(cw/2-35,ch/2-15,cw/2+35,ch/2-15)
+            else
+              dc.draw_rounded_rectangle(cw/2-30,ch/2-33,60,66,4);dc.draw_line(cw/2+10,ch/2-33,cw/2+30,ch/2-13);dc.draw_line(cw/2+10,ch/2-33,cw/2+10,ch/2-13);dc.draw_line(cw/2+10,ch/2-13,cw/2+30,ch/2-13)
+            end
+            font=Wx::Font.new(11,Wx::FONTFAMILY_MODERN,Wx::FONTSTYLE_NORMAL,Wx::FONTWEIGHT_BOLD,false,@font_face);dc.set_font(font);dc.set_text_foreground(@accent);tw,th=dc.get_text_extent(icon);dc.draw_text(icon,(cw-tw)/2,(ch-th)/2+4)
+          end
+        end
+      end
+      cs.add(media,0,Wx::EXPAND|Wx::ALL,5)
+      name=kind==:folder ? entry['name'].to_s : entry['filename'].to_s
+      # wx wraps on spaces only; an extended unbroken filename must not expand
+      # the card beyond its grid column. Keep the full name in the tooltip.
+      display=name.length>24 ? name[0,21]+'…' : name
+      title=small_label(card,display,@fg,points:10);title.set_tool_tip(name);title.set_min_size([-1,20]);cs.add(title,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT,9)
+      bytes=kind==:folder ? folder_bytes.call(entry) : entry['bytes'];detail=small_label(card,fmt_bytes(bytes),points:8);cs.add(detail,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT,9)
+      if @api.orbis?&&kind==:file
+        who=file_uploader_label(entry);short=who.length>22 ? who[0,19]+'…' : who
+        provenance=small_label(card,short,points:8);provenance.set_tool_tip(who);cs.add(provenance,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT,9)
+        date=small_label(card,format_pt_date(entry['createdAt']),points:8);cs.add(date,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT,9)
+      end
+      @debug_file_rows[id]={'name'=>title,'thumbnail'=>media} if @debug_file
+      (@debug_file_tiles||={})[id]={'kind'=>kind.to_s,'icon'=>icon,'preview'=>!!image,'uploader'=>(@api.orbis?&&kind==:file ? file_uploader_label(entry) : nil)} if @debug_file
+      allowed=commands.select{|label,_|@write||%w[Baixar\ original Abrir\ PDF Detalhes].include?(label)}
+      controls=Wx::BoxSizer.new(Wx::HORIZONTAL)
+      allowed.each do |label,callback|
+        next if ['Abrir PDF','Detalhes'].include?(label)
+        glyph={'Restaurar'=>'↶','Renomear'=>'✎','Excluir definitivamente'=>'×','Mover à lixeira'=>'×','Mover'=>'↝','Baixar original'=>'↓','Abrir PDF'=>'▤','Detalhes'=>'ⓘ'}[label]
+        b=button(card,glyph,{subtle:true,primary:false,points:11.25},&callback);b.set_min_size([27,27]);b.set_tool_tip(label);@debug_file_rows[id][label]=b if @debug_file;controls.add(b,0,Wx::RIGHT,3)
+      end
+      cs.add(controls,0,Wx::LEFT|Wx::TOP|Wx::BOTTOM,5)
+      [card,media,title,detail].each do |control|
+        control.evt_right_down{|_|show_context(card,allowed)}
+        if kind==:folder&&!@trash
+          control.set_cursor(Wx::Cursor.new(Wx::CURSOR_HAND));control.evt_left_up{|_|call_after{@folder=id;@file_query='';@file_grid_page=0;@tool_refreshers['files'].call}}
+        elsif kind==:file&&!@trash
+          control.set_cursor(Wx::Cursor.new(Wx::CURSOR_HAND));control.evt_left_dclick{|_|open_original_file(entry)}
+        end
+      end
+      grid.add(card,0,Wx::RIGHT|Wx::BOTTOM,8)
+    end
+    def file_commands(f)
+      commands=if @trash
+        {'Restaurar'=>-> {action('file_restore',{'id'=>f['id']})},'Excluir definitivamente'=>-> {action('file_purge',{'id'=>f['id'],'confirm'=>true}) if confirm("Excluir definitivamente #{f['filename']}?")}}
+      else
+        {'Baixar original'=>-> {save_file(f)},'Mover'=>-> {move_file(f)},'Mover à lixeira'=>-> {action('file_trash',{'id'=>f['id']}) if confirm('Mover à lixeira?')}}
+      end
+      commands={'Abrir PDF'=>-> {open_pdf_reader(f)}}.merge(commands) if !@trash&&pdf_file?(f)
+      commands['Detalhes']=-> {file_details(f)} if @api.orbis?
+      commands
+    end
+    def folder_commands(fd,all_folders,all_files)
+      if @trash
+        {'Restaurar'=>-> {mutate('folder',{'id'=>fd['id']},'restore')}}
+      else
+        {'Renomear'=>-> {f=form('Renomear pasta',[['name','Nome',fd['name'],'']]);mutate('folder',fd.merge(f)) if f},'Mover à lixeira'=>-> {
+          if all_folders.any?{|r|r['parentId']==fd['id']}||all_files.any?{|r|r['folderId']==fd['id']}
+            Wx.message_box('Esvazie ou mova o conteúdo desta pasta antes de excluí-la.',@brand,Wx::OK|Wx::ICON_INFORMATION,self)
+          elsif confirm('Mover pasta vazia à lixeira?');mutate('folder',{'id'=>fd['id']},'delete');end
+        }}
+      end
+    end
     def files(p,s)
       margin=@layout_model.leaves.size==1 ? (@brand=='Orbis' ? 30 : 26) : (@brand=='Orbis' ? 17 : 16)
       toolbar(p,s,[['+ Pasta',@write,-> {f=form('Nova pasta',[['name','Nome','','']]);mutate('folder',f.merge('id'=>uid,'parentId'=>@folder)) if f},{primary:false}],['↑ Enviar arquivos',@write,-> {upload_files(pick_files,folder:@folder)},{primary:true}]])
@@ -141,52 +278,71 @@ module WorkspaceNative
         sizes=all_folders.map{|fd|[fd,folder_bytes.call(fd)]}
         biggest=wrap_sizer;biggest.add(small_label(p,'MAIORES PASTAS'),0,Wx::ALIGN_CENTER_VERTICAL|Wx::RIGHT,8)
         sizes.sort_by{|_,n|-n}.first(3).each do |fd,n|
-          b=button(p,"#{fd['name']} · #{fmt_bytes(n)}"){ @folder=fd['id'];@file_query='';@tool_refreshers['files'].call };b.set_min_size([[fd['name'].size*8+110,110].max,30]);biggest.add(b,0,Wx::RIGHT|Wx::BOTTOM,6)
+          b=button(p,"#{fd['name']} · #{fmt_bytes(n)}"){ @folder=fd['id'];@file_query='';@file_grid_page=0;@tool_refreshers['files'].call };b.set_min_size([[fd['name'].size*8+110,110].max,30]);biggest.add(b,0,Wx::RIGHT|Wx::BOTTOM,6)
         end
         s.add(biggest,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::BOTTOM,margin)
       end
       tabs=Wx::BoxSizer.new(Wx::HORIZONTAL)
       [['Arquivos',false],['Lixeira',true]].each do |label,trash|
-        b=button(p,label,{primary:false,tab_style:@trash==trash ? :selected : :unselected}){@trash=trash;@tool_refreshers['files'].call};b.set_min_size([label.size*8+12,32]);tabs.add(b,0,Wx::RIGHT,18)
+        b=button(p,label,{primary:false,tab_style:@trash==trash ? :selected : :unselected}){@trash=trash;@file_grid_page=0;@tool_refreshers['files'].call};b.set_min_size([label.size*8+12,32]);tabs.add(b,0,Wx::RIGHT,18)
       end
       filler=Wx::Panel.new(p);filler.set_background_colour(@bg);tabs.add(filler,1,Wx::EXPAND);s.add(tabs,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT,margin)
+      modes=wrap_sizer
+      [['Lista','list'],['Grade','grid']].each do |label,mode|
+        b=button(p,label,{primary:file_view_mode==mode}){set_file_view_mode(mode)};b.set_min_size([72,32]);modes.add(b,0,Wx::RIGHT|Wx::BOTTOM,6)
+      end
+      s.add(modes,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT,margin)
       hline=Wx::Panel.new(p);hline.set_background_colour(@line);hline.set_min_size([-1,1]);s.add(hline,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::BOTTOM,margin)
       unless @trash
         crumbs=[['Raiz','']];f=folder;visited=[]
         while f&&!visited.include?(f['id']);visited<<f['id'];crumbs.insert(1,[f['name'],f['id']]);f=item('folders',f['parentId']);end
-        crumb=wrap_sizer;crumbs.each{|label,id|b=button(p,label){@folder=id;@file_query='';@tool_refreshers['files'].call};b.set_min_size([[label.length*8+24,52].max,28]);crumb.add(b,0,Wx::RIGHT,5)};s.add(crumb,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT,margin);s.add_spacer(8)
+        crumb=wrap_sizer;crumbs.each{|label,id|b=button(p,label){@folder=id;@file_query='';@file_grid_page=0;@tool_refreshers['files'].call};b.set_min_size([[label.length*8+24,52].max,28]);crumb.add(b,0,Wx::RIGHT,5)};s.add(crumb,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT,margin);s.add_spacer(8)
       end
-      filter=Wx::BoxSizer.new(Wx::HORIZONTAL);search=text(p,'Buscar',@file_query.to_s);search.set_hint('Buscar por nome…');@debug_file_search=search if @debug_file;search.set_min_size([tool_width('files')>=700 ? 370 : 160,44])
+      filter=wrap_sizer;search=text(p,'Buscar',@file_query.to_s);search.set_hint('Buscar por nome…');@debug_file_search=search if @debug_file;search.set_min_size([tool_width('files')>=700 ? 370 : 160,44])
       if @api.orbis?;search.set_background_colour(orbis_tone('#1e292f'));f=search.get_font;f.set_fractional_point_size(11.25*(@orbis_font_size||10)/10.0) if f.respond_to?(:set_fractional_point_size);search.set_font(f);end
       filter.add(search,0,Wx::RIGHT,7)
       sort=choice_control(p,Wx::ID_ANY,choices:['Mais recentes','Maior tamanho','Nome A–Z']);@file_sort||=0;sort.set_min_size([@brand=='Orbis' ? 164 : 156,44]);if @api.orbis?;sort.set_background_colour(orbis_tone('#1e292f'));sort.instance_variable_set(:@corner_radius,8);end;sort.set_selection(@file_sort);filter.add(sort,0,Wx::EXPAND);s.add(filter,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT,margin);s.add_spacer(14)
       sc,v=scroll_rows(p,s)
       redraw=-> {
         v.clear(true);q=search.get_value.downcase;wide=tool_width('files')>=650
-        @debug_file_rows={} if @debug_file
+        if @debug_file;@debug_file_rows={};@debug_file_tiles={};end
+        folders=rows('folders',trash:@trash).select{|r|(@trash||!q.empty?||r['parentId'].to_s==@folder)&&r['name'].to_s.downcase.include?(q)}
+        folders=case @file_sort;when 1;folders.sort_by{|fd|-folder_bytes.call(fd)};when 0;folders.sort{|a,b|b['createdAt'].to_s<=>a['createdAt'].to_s};else;folders.sort_by{|fd|fd['name'].to_s.unicode_normalize(:nfd).gsub(/\p{Mn}/,'').downcase};end
+        fs=rows('files',trash:@trash).select{|r|(@trash||!q.empty?||r['folderId'].to_s==@folder)&&r['filename'].to_s.downcase.include?(q)}
+        fs=case @file_sort;when 1 then fs.sort_by{|r|-r['bytes'].to_i};when 0 then fs.sort{|a,b|b['createdAt'].to_s<=>a['createdAt'].to_s};else fs.sort_by{|r|r['filename'].to_s.unicode_normalize(:nfd).gsub(/\p{Mn}/,'').downcase};end
+        if file_view_mode=='grid'
+          entries=folders.map{|f|[:folder,f]}+fs.map{|f|[:file,f]}
+          pages=[(entries.length/40.0).ceil,1].max;@file_grid_page=(@file_grid_page||0).clamp(0,pages-1)
+          nav=wrap_sizer
+          nav.add(small_label(sc,"#{entries.length} itens · Página #{@file_grid_page+1}/#{pages}"),0,Wx::ALIGN_CENTER_VERTICAL|Wx::RIGHT|Wx::BOTTOM,8)
+          nav.add(button(sc,'‹ Anterior',enabled:@file_grid_page>0){@file_grid_page-=1;redraw.call},0,Wx::RIGHT|Wx::BOTTOM,5)
+          nav.add(button(sc,'Próxima ›',enabled:@file_grid_page+1<pages){@file_grid_page+=1;redraw.call},0,Wx::BOTTOM,5)
+          v.add(nav,0,Wx::EXPAND|Wx::BOTTOM,8) if pages>1
+          grid=wrap_sizer
+          available=[tool_width('files')-margin*2-26,126].max
+          width=[[available-8,162].min,118].max
+          entries.slice(@file_grid_page*40,40).to_a.each do |kind,entry|
+            commands=kind==:folder ? folder_commands(entry,all_folders,all_files) : file_commands(entry)
+            file_grid_tile(sc,grid,entry,kind,width,folder_bytes,commands)
+          end
+          v.add(grid,0,Wx::EXPAND)
+          if entries.empty?;v.add(small_label(sc,@trash ? 'Lixeira vazia.' : 'Nenhum arquivo nesta pasta.'),0,Wx::ALL,18);end
+          sc.layout;sc.fit_inside;call_after{write_debug if @debug_file&&native_window_alive?(sc)}
+          next
+        end
         header=Wx::Panel.new(sc);header.set_background_colour(@brand=='Mirandesk' ? Wx::Colour.new('#080808') : orbis_tone('#20282f'));hh=Wx::BoxSizer.new(Wx::HORIZONTAL);header.set_sizer(hh)
         header.set_min_size([-1,48]) if wide
         hh.add(small_label(header,'NOME',points:8),1,Wx::ALIGN_CENTER_VERTICAL|Wx::ALL,12)
         if wide;['TAMANHO','DATA','AÇÃO'].zip([120,130,106]).each{|label,w|l=small_label(header,label,points:8);l.set_min_size([w,22]);hh.add(l,0,Wx::ALIGN_CENTER_VERTICAL|Wx::ALL,6)};end
         v.add(header,0,Wx::EXPAND)
-        folders=rows('folders',trash:@trash).select{|r|(@trash||!q.empty?||r['parentId'].to_s==@folder)&&r['name'].to_s.downcase.include?(q)}
-        folders=case @file_sort;when 1;folders.sort_by{|fd|-folder_bytes.call(fd)};when 0;folders.sort{|a,b|b['createdAt'].to_s<=>a['createdAt'].to_s};else;folders.sort_by{|fd|fd['name'].to_s.unicode_normalize(:nfd).gsub(/\p{Mn}/,'').downcase};end
         folders.each do |fd|
           separator(sc,v);row=Wx::Panel.new(sc);row.set_background_colour(@bg);row.set_min_size([-1,52]);hs=Wx::BoxSizer.new(Wx::HORIZONTAL);row.set_sizer(hs)
           lab=small_label(row,"▱ #{fd['name']}",@fg,points:10);@debug_file_rows[fd['id']]={'name'=>lab} if @debug_file;hs.add(lab,1,Wx::ALIGN_CENTER_VERTICAL|Wx::ALL,10)
-          unless @trash;lab.set_cursor(Wx::Cursor.new(Wx::CURSOR_HAND));lab.evt_left_up{|_|call_after{@folder=fd['id'];@file_query='';@tool_refreshers['files'].call}};end
+          unless @trash;lab.set_cursor(Wx::Cursor.new(Wx::CURSOR_HAND));lab.evt_left_up{|_|call_after{@folder=fd['id'];@file_query='';@file_grid_page=0;@tool_refreshers['files'].call}};end
           size=small_label(row,fmt_bytes(folder_bytes.call(fd)));size.set_min_size([wide ? 120 : 65,22]);hs.add(size,0,Wx::ALIGN_CENTER_VERTICAL|Wx::ALL,6)
           if wide;date=small_label(row,format_pt_date(fd['createdAt']));date.set_min_size([130,22]);hs.add(date,0,Wx::ALIGN_CENTER_VERTICAL|Wx::ALL,6);end
           if @write
-            commands=if @trash
-              {'Restaurar'=>-> {mutate('folder',{'id'=>fd['id']},'restore')}}
-            else
-              {'Renomear'=>-> {f=form('Renomear pasta',[['name','Nome',fd['name'],'']]);mutate('folder',fd.merge(f)) if f},'Mover à lixeira'=>-> {
-                if all_folders.any?{|r|r['parentId']==fd['id']}||all_files.any?{|r|r['folderId']==fd['id']}
-                  Wx.message_box('Esvazie ou mova o conteúdo desta pasta antes de excluí-la.',@brand,Wx::OK|Wx::ICON_INFORMATION,self)
-                elsif confirm('Mover pasta vazia à lixeira?');mutate('folder',{'id'=>fd['id']},'delete');end
-              }}
-            end
+            commands=folder_commands(fd,all_folders,all_files)
             glyphs=@trash ? ['↶'] : ['✎','×'];commands.each_with_index do |(label,fn),i|
               b=button(row,glyphs[i],{primary:false,subtle:true,points:wide ? 13.5 : 11.25},&fn);b.set_min_size(wide ? [34,34] : [27,30]);b.set_tool_tip(label);@debug_file_rows[fd['id']][label]=b if @debug_file;hs.add(b,0,Wx::ALIGN_CENTER_VERTICAL|Wx::RIGHT,wide ? 2 : 0)
             end
@@ -194,29 +350,31 @@ module WorkspaceNative
           end
           v.add(row,0,Wx::EXPAND)
         end
-        fs=rows('files',trash:@trash).select{|r|(@trash||!q.empty?||r['folderId'].to_s==@folder)&&r['filename'].to_s.downcase.include?(q)}
-        fs=case @file_sort;when 1 then fs.sort_by{|r|-r['bytes'].to_i};when 0 then fs.sort{|a,b|b['createdAt'].to_s<=>a['createdAt'].to_s};else fs.sort_by{|r|r['filename'].to_s.unicode_normalize(:nfd).gsub(/\p{Mn}/,'').downcase};end
         fs.each do |f|
           separator(sc,v);row=Wx::Panel.new(sc);row.set_background_colour(@bg);row.set_min_size([-1,52]);hs=Wx::BoxSizer.new(Wx::HORIZONTAL);row.set_sizer(hs)
-          lab=colored_label(row,"▤ #{f['filename']}");@debug_file_rows[f['id']]={'name'=>lab} if @debug_file;lab.wrap([tool_width('files')-(wide ? 350 : 110),130].max);hs.add(lab,1,Wx::ALIGN_CENTER_VERTICAL|Wx::ALL,10)
+          lab=colored_label(row,"▤ #{f['filename']}");@debug_file_rows[f['id']]={'name'=>lab} if @debug_file;lab.wrap([tool_width('files')-(wide ? 400 : 110),130].max)
+          if @api.orbis?
+            name_stack=Wx::BoxSizer.new(Wx::VERTICAL);name_stack.add(lab,0,Wx::EXPAND)
+            who=file_uploader_label(f);provenance=small_label(row,who,points:8);provenance.set_tool_tip(who);provenance.wrap([tool_width('files')-(wide ? 400 : 110),120].max)
+            name_stack.add(provenance,0,Wx::EXPAND);name_stack.add(small_label(row,format_pt_date(f['createdAt']),points:8),0,Wx::EXPAND) unless wide
+            hs.add(name_stack,1,Wx::ALL,8);row.set_min_size([-1,wide ? 65 : 80]);@debug_file_rows[f['id']]['uploader']=provenance if @debug_file
+          else;hs.add(lab,1,Wx::ALIGN_CENTER_VERTICAL|Wx::ALL,10);end
           size=small_label(row,fmt_bytes(f['bytes']));size.set_min_size([wide ? 120 : 65,22]);hs.add(size,0,Wx::ALIGN_CENTER_VERTICAL|Wx::ALL,6)
           if wide;date=small_label(row,format_pt_date(f['createdAt']));date.set_min_size([130,22]);hs.add(date,0,Wx::ALIGN_CENTER_VERTICAL|Wx::ALL,6);end
-          commands=if @trash
-            {'Restaurar'=>-> {action('file_restore',{'id'=>f['id']})},'Excluir definitivamente'=>-> {action('file_purge',{'id'=>f['id'],'confirm'=>true}) if confirm("Excluir definitivamente #{f['filename']}?")}}
-          else
-            {'Baixar original'=>-> {save_file(f)},'Mover'=>-> {move_file(f)},'Mover à lixeira'=>-> {action('file_trash',{'id'=>f['id']}) if confirm('Mover à lixeira?')}}
+          commands=file_commands(f)
+          commands.each do |label,fn|
+            next unless @write||['Baixar original','Abrir PDF','Detalhes'].include?(label)
+            next if !wide&&['Abrir PDF','Detalhes'].include?(label)
+            glyph={'Restaurar'=>'↶','Excluir definitivamente'=>'×','Baixar original'=>'↓','Mover'=>'↝','Mover à lixeira'=>'×','Abrir PDF'=>'▤','Detalhes'=>'ⓘ'}[label]
+            b=button(row,glyph,{primary:false,subtle:true,points:wide ? 13.5 : 11.25},&fn);b.set_min_size(wide ? [34,34] : [27,30]);b.set_tool_tip(label);@debug_file_rows[f['id']][label]=b if @debug_file;hs.add(b,0,Wx::ALIGN_CENTER_VERTICAL|Wx::RIGHT,wide ? 2 : 0)
           end
-          glyphs=@trash ? ['↶','×'] : ['↓','↝','×'];commands.each_with_index do |(label,fn),i|
-            next unless @write||label=='Baixar original'
-            b=button(row,glyphs[i],{primary:false,subtle:true,points:wide ? 13.5 : 11.25},&fn);b.set_min_size(wide ? [34,34] : [27,30]);b.set_tool_tip(label);@debug_file_rows[f['id']][label]=b if @debug_file;hs.add(b,0,Wx::ALIGN_CENTER_VERTICAL|Wx::RIGHT,wide ? 2 : 0)
-          end
-          [row,lab].each{|w|w.evt_right_down{|_|show_context(row,@write ? commands : (@trash ? {} : {'Baixar original'=>-> {save_file(f)}}))};w.evt_left_dclick{|_|save_file(f) unless @trash}}
+          [row,lab].each{|w|w.evt_right_down{|_|show_context(row,commands.select{|label,_|@write||['Baixar original','Abrir PDF','Detalhes'].include?(label)})};w.evt_left_dclick{|_|open_original_file(f) unless @trash}}
           v.add(row,0,Wx::EXPAND)
         end
         if folders.empty?&&fs.empty?;v.add(small_label(sc,@trash ? 'Lixeira vazia.' : 'Nenhum arquivo nesta pasta.'),0,Wx::ALL,18);end
         sc.layout;sc.fit_inside;call_after{write_debug if @debug_file&&native_window_alive?(sc)}
       }
-      debounce=Wx::Timer.new(search);search.instance_variable_set(:@filter_timer,debounce);search.evt_timer(debounce.get_id){redraw.call};search.evt_text(search.get_id){|_|@file_query=search.get_value;debounce.start_once(140)};sort.evt_choice(sort.get_id){|_|@file_sort=sort.get_selection;redraw.call}
+      debounce=Wx::Timer.new(search);search.instance_variable_set(:@filter_timer,debounce);search.evt_timer(debounce.get_id){redraw.call};search.evt_text(search.get_id){|_|@file_query=search.get_value;@file_grid_page=0;debounce.start_once(140)};sort.evt_choice(sort.get_id){|_|@file_sort=sort.get_selection;@file_grid_page=0;redraw.call}
       sc.set_drop_target(WorkspaceFrame::FileDrop.new(->(paths){upload_files(paths,folder:@folder)})) if @write&&!@trash
       redraw.call
     end

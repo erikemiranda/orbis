@@ -18,7 +18,7 @@ PINS={
  'wxwidgets-licence.txt':'7132837c2af55bd7ce8bfc72ef837e0caafee6b1e5eefb9cecdee713c29f57cc',
  'wxwidgets-lgpl.txt':'cc535c21133c895b56b374c8a1dc1eb948d99003ed2b47372069456b62f42b24'
 }
-HOST_SHA='81d45e58873f85a4d12ec574db3e79b2369055a5029749e8f5594a08955b2158'
+HOST_SHA='c5b97259ef64bfd5291b0f6b70214dcfe714cb1ae8aba947df24540b907c8479'
 BRIDGE_PINS={'orbis':'44679e9c408978551cee7f578b5bf1aff64d13c4f6162379b8de92c78c65eb5f','mirandesk':'9b10e4561577a903c85bfb77306f0ba5322ebaa57204f7b6ef2d30099709608a'}
 HERE=Path(__file__).resolve().parent
 PROJECT=HERE.parent
@@ -224,7 +224,7 @@ def stage_ui(out,flavor,source,go):
   p=out/'assets'/old
   if p.is_file():p.unlink()
  assets_project=PROJECT if flavor=='orbis' else WORKSPACE/'mirandesk'
- shared_assets=HERE/'assets' if flavor=='orbis' else WORKSPACE/'ruby-desktop'/'assets'
+ shared_assets=WORKSPACE/'ruby-desktop'/'assets'
  for name in ('JetBrainsMono-Regular.ttf','JetBrainsMono-LICENSE.txt',flavor+'-logo.png'):
   shutil.copy2(shared_assets/name,out/'assets'/name)
  shutil.copy2(shared_assets/(brand+'.ico'),out/'assets'/(brand+'.ico'))
@@ -239,6 +239,15 @@ def stage_ui(out,flavor,source,go):
  if not qr.is_file():raise RuntimeError('QRCode license missing from source')
  shutil.copy2(qr,out/'QRCode-LICENSE.txt')
  stage_vendor(source,out)
+ # Independent optional WebView2 helper; the Ruby/wx runtime itself remains
+ # native and browser-free. Include only the pinned six-file payload.
+ browser=HERE/'quick-browser';browser_lock=json.loads((browser/'LOCK.json').read_text())
+ browser_out=out/'quick-browser';browser_out.mkdir(exist_ok=True)
+ for name,meta in browser_lock.items():
+  src=browser/'payload'/name
+  if not re.fullmatch(r'[A-Za-z0-9_.-]+',name) or not src.is_file() or src.is_symlink() or src.stat().st_size!=meta['bytes'] or sha(src)!=meta['sha256']:raise RuntimeError('Unverified quick browser file '+name)
+  shutil.copy2(src,browser_out/name)
+ if {p.name for p in browser_out.iterdir()}!=set(browser_lock):raise RuntimeError('Unexpected quick browser payload')
  bridge=assets_project/'desktop'/'out'/(brand+'-AI-Bridge.exe')
  if not bridge.is_file() or sha(bridge)!=BRIDGE_PINS[flavor]:raise RuntimeError('Verified flavor-specific AI bridge missing or changed')
  shutil.copy2(bridge,out/bridge.name)
@@ -264,7 +273,7 @@ def stage_ui(out,flavor,source,go):
   subprocess.run([go,'build','-buildvcs=false','-trimpath',f'-ldflags=-s -w -H windowsgui -X main.flavor={flavor} -X main.manifestSHA={digest}','-o',str(out/(brand+'.exe')),'.'],cwd=builddir,env=env,check=True)
  print('Launcher',out/(brand+'.exe'),sha(out/(brand+'.exe')))
 def main():
- ap=ArgumentParser();ap.add_argument('--toolchain',type=Path,default=Path('/tmp/ruby-native-toolchain'));ap.add_argument('--output',type=Path);ap.add_argument('--flavor',choices=['orbis','mirandesk'],default='orbis');ap.add_argument('--source',type=Path,default=HERE/'src');ap.add_argument('--go',default=shutil.which('go') or 'go');ap.add_argument('--prepare-only',action='store_true');ap.add_argument('--existing-runtime',action='store_true');ap.add_argument('--zip',type=Path,help='Create portable ZIP after final staging (never upload)')
+ ap=ArgumentParser();ap.add_argument('--toolchain',type=Path,default=Path('/tmp/ruby-native-toolchain'));ap.add_argument('--output',type=Path);ap.add_argument('--flavor',choices=['orbis','mirandesk'],default='orbis');ap.add_argument('--source',type=Path,default=WORKSPACE/'ruby-desktop'/'src');ap.add_argument('--go',default=str(WORKSPACE/'mirandesk'/'desktop'/'toolchain'/'go'/'bin'/'go'));ap.add_argument('--prepare-only',action='store_true');ap.add_argument('--existing-runtime',action='store_true');ap.add_argument('--zip',type=Path,help='Create portable ZIP after final staging (never upload)')
  a=ap.parse_args();out=(a.output or HERE/'staging'/('Orbis' if a.flavor=='orbis' else 'Mirandesk')).resolve()
  report=import_closure(out/'runtime') if a.existing_runtime else prepare_runtime(a.toolchain,out)
  (out/'runtime-audit.json').write_text(json.dumps(report,indent=2),encoding='utf-8')

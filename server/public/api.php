@@ -283,20 +283,30 @@ function tokenMetadata(array $t):array{
     return array_intersect_key($t,array_flip(['id','role','spaceId','label','createdAt','revokedAt','lastSeen','profile']));
 }
 const TEAM_AVATARS=['initials','planet','star','moon','leaf','cat','fox','bird','lightning','flame','wave','gem','sun'];
+function avatarImage(mixed $value):string{
+    if($value===null||$value==='')return '';
+    // The app uploads only its re-encoded thumbnail (never original image).
+    if(!is_string($value)||strlen($value)>65536)err(400,'Miniatura de avatar inválida.');
+    $bytes=base64_decode($value,true);
+    if($bytes===false||strlen($bytes)<4||strlen($bytes)>49152||base64_encode($bytes)!==$value)err(400,'Miniatura de avatar inválida.');
+    $size=@getimagesizefromstring($bytes);
+    if(!is_array($size)||($size['mime']??'')!=='image/jpeg'||$size[0]!==$size[1]||$size[0]<1||$size[0]>128)err(400,'Use miniatura JPEG quadrada de até 128 pixels.');
+    return $value;
+}
 function profileOf(array $db,string $memberId):array{
     if($memberId==='owner')$p=$db['ownerProfile']??[];
     else{
         $idx=rowIndex($db['tokens'],$memberId);
         $p=$idx===null?[]:($db['tokens'][$idx]['profile']??[]);
     }
-    return ['id'=>$memberId,'name'=>is_string($p['name']??null)?$p['name']:'','avatar'=>in_array($p['avatar']??null,TEAM_AVATARS,true)?$p['avatar']:'initials','position'=>is_string($p['position']??null)?$p['position']:'','company'=>is_string($p['company']??null)?$p['company']:''];
+    return ['id'=>$memberId,'name'=>is_string($p['name']??null)?$p['name']:'','avatar'=>in_array($p['avatar']??null,TEAM_AVATARS,true)?$p['avatar']:'initials','position'=>is_string($p['position']??null)?$p['position']:'','company'=>is_string($p['company']??null)?$p['company']:'','avatarImage'=>is_string($p['avatarImage']??null)&&strlen($p['avatarImage'])<=65536?$p['avatarImage']:''];
 }
 function teamRoster(array $db,string $sid):array{
-    $p=profileOf($db,'owner');$members=[['id'=>'owner','name'=>$p['name']!==''?$p['name']:'Proprietário','avatar'=>$p['avatar'],'role'=>'owner','active'=>true,'configured'=>$p['name']!=='','position'=>$p['position'],'company'=>$p['company']]];
+    $p=profileOf($db,'owner');$members=[['id'=>'owner','name'=>$p['name']!==''?$p['name']:'Proprietário','avatar'=>$p['avatar'],'role'=>'owner','active'=>true,'configured'=>$p['name']!=='','position'=>$p['position'],'company'=>$p['company'],'avatarImage'=>$p['avatarImage']]];
     foreach($db['tokens']as $t){
         if(($t['spaceId']??'')!==$sid||!in_array($t['role']??'', ['read','write'],true))continue;
         $p=profileOf($db,$t['id']);
-        $members[]=['id'=>$t['id'],'name'=>$p['name']!==''?$p['name']:(($t['label']??'')!==''?$t['label']:'Membro'),'avatar'=>$p['avatar'],'role'=>$t['role'],'active'=>empty($t['revokedAt']),'configured'=>$p['name']!=='','position'=>$p['position'],'company'=>$p['company']];
+        $members[]=['id'=>$t['id'],'name'=>$p['name']!==''?$p['name']:(($t['label']??'')!==''?$t['label']:'Membro'),'avatar'=>$p['avatar'],'role'=>$t['role'],'active'=>empty($t['revokedAt']),'configured'=>$p['name']!=='','position'=>$p['position'],'company'=>$p['company'],'avatarImage'=>$p['avatarImage']];
     }
     return $members;
 }
@@ -306,7 +316,7 @@ function memberInSpace(array $db,string $sid,string $memberId):?array{
 }
 function updateProfile(array $cfg,array &$db,array $auth,array $body):never{
     method('POST');$name=str($body['name']??null,100,true);$avatar=one($body['avatar']??'initials',TEAM_AVATARS);
-    $oldProfile=profileOf($db,$auth['id']);$p=['name'=>$name,'avatar'=>$avatar,'position'=>str($body['position']??$oldProfile['position'],120),'company'=>str($body['company']??$oldProfile['company'],160)];
+    $oldProfile=profileOf($db,$auth['id']);$p=['name'=>$name,'avatar'=>$avatar,'position'=>str($body['position']??$oldProfile['position'],120),'company'=>str($body['company']??$oldProfile['company'],160),'avatarImage'=>array_key_exists('avatarImage',$body)?avatarImage($body['avatarImage']):$oldProfile['avatarImage']];
     if($auth['role']==='owner'){
         $db['ownerProfile']=$p;foreach($db['states']as &$s)bump($s);unset($s);
     }else{
@@ -666,6 +676,15 @@ function mutate(array $cfg,array &$db,array $auth,string $sid,array $body):never
     if($op==='upsert'){
         $rid=isset($item['id'])&&$item['id']!==''?id($item['id']):newId();$idx=rowIndex($rows,$rid);$old=$idx===null?null:$rows[$idx];
         if($old!==null&&!active($old))err(409,'Restaure o item antes de editar.');
+        // Optional optimistic compare-and-set for autosave. The catalog is
+        // already exclusively locked here, so another device cannot overwrite
+        // a note between the comparison and the write.
+        if($entity==='note'&&array_key_exists('expectedNote',$body)){
+            $expect=$body['expectedNote'];
+            if(!is_array($expect)||!is_string($expect['title']??null)||!is_string($expect['body']??null)||!is_array($expect['links']??null)||!array_is_list($expect['links'])||count($expect['links'])>300)err(400,'Versão anterior da nota inválida.');
+            $a=$expect['links'];$b=$old['links']??[];foreach($a as $link)if(!is_string($link))err(400,'Versão anterior da nota inválida.');sort($a,SORT_STRING);sort($b,SORT_STRING);
+            if($old===null||$old['title']!==$expect['title']||$old['body']!==$expect['body']||$a!==$b)err(409,'A nota mudou em outro dispositivo. O rascunho foi preservado.');
+        }
         if($old===null&&count($rows)>=10000)err(409,'Limite de itens deste tipo atingido.');
         $row=teamFields($db,$auth,$sid,$entity,$item,$old,itemFields($state,$entity,$item,$old,$rid));
         if($entity==='task'){
@@ -839,7 +858,9 @@ function uploadStart(array $cfg,array &$db,array $auth,string $sid,array $body):
     if(count($db['states'][$sid]['files'])>=10000)err(409,'Limite de arquivos no espaço atingido.');
     quotaCheck($db,$bytes);
     $uid=newId();privateSubdir($cfg['staging'],$uid);
-    $u=['id'=>$uid,'spaceId'=>$sid,'channelId'=>$cid,'uploaderId'=>$auth['id'],'filename'=>$name,'mime'=>$mime,'bytes'=>$bytes,'chunkSize'=>$chunk,'totalChunks'=>$total,
+    // Capture presentation from the authenticated member, never from client-supplied metadata.
+    $actor=authorSnapshot($db,$auth,$sid);
+    $u=['id'=>$uid,'spaceId'=>$sid,'channelId'=>$cid,'uploaderId'=>$auth['id'],'uploaderName'=>$actor['name'],'uploaderAvatar'=>$actor['avatar'],'filename'=>$name,'mime'=>$mime,'bytes'=>$bytes,'chunkSize'=>$chunk,'totalChunks'=>$total,
         'sha256'=>$digest,'folderId'=>$folder,'received'=>[],'status'=>'active','createdAt'=>utc()];
     $db['uploads'][]=$u;
     try{writeDB($cfg,$db);}catch(Throwable $e){cleanupUpload($cfg,$u);throw $e;}
@@ -949,6 +970,11 @@ function uploadFinish(array $cfg,array &$db,array $auth,string $code,string $sid
     }catch(Throwable $e){$resume();throw $e;}
     $rid=newId();$path=blobPath($cfg,$rid);$file=['id'=>$rid,'filename'=>$current['filename'],'mime'=>$current['mime'],'bytes'=>$current['bytes'],
         'sha256'=>$current['sha256'],'folderId'=>$current['folderId'],'channelId'=>rowRoom($current),'createdAt'=>utc(),'updatedAt'=>utc()];
+    // New transfers carry an immutable uploader snapshot. Older files and
+    // transfers without a snapshot are not retroactively attributed.
+    if(is_string($current['uploaderId']??null)&&is_string($current['uploaderName']??null)&&is_string($current['uploaderAvatar']??null)){
+        $file['uploadedBy']=$current['uploaderId'];$file['uploadedByName']=$current['uploaderName'];$file['uploadedByAvatar']=$current['uploaderAvatar'];
+    }
     if(!secureFile($temp)||file_exists($path)||!rename($temp,$path)){$resume();err(507,'Não foi possível concluir o arquivo.');}
     @chmod($path,0600);$state=&$db['states'][$sid];$state['files'][]=$file;bump($state);
     $current['status']='done';$current['fileId']=$rid;$current['received']=[];unset($current['leaseUntil'],$current['assemblyId']);

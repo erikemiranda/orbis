@@ -12,8 +12,12 @@ require_relative 'api'
 require_relative 'voice'
 require_relative 'image_cache'
 require_relative 'session_preference'
+require_relative 'note_journal'
+require_relative 'ui_motion'
+require_relative 'quick_browser'
 module WorkspaceNative
   class WorkspaceFrame < DockFrame
+    include NoteAutosave
     TASK_STATUS={'todo'=>'A fazer','doing'=>'Em andamento','done'=>'Concluído'}.freeze
     PRIORITIES={'high'=>'Alta','normal'=>'Normal','low'=>'Baixa'}.freeze
     RECURRENCES=%w[none daily weekly monthly].freeze
@@ -23,11 +27,17 @@ module WorkspaceNative
       @space=saved_space if saved_space&&Array(session['spaces']).any?{|sp|sp['id']==saved_space}
       @detached=detached
       @is_owner=session['role']=='owner';@write=%w[owner write].include?(session['role'])
-      @selected_note=nil;@notes_dirty=false;@folder='';@trash=false;@channel='general';@board=nil
+      @selected_note=nil;@notes_dirty=false;@note_journal=NoteJournal.new(File.dirname(preferences),api.flavor,api.token);@folder='';@trash=false;@channel=saved_chat_room(preferences,@space);@chat_scroll_by_room={};@board=nil
       @dirty_forms={};@busy=false;@offline=false;@session_revoked=false;@pending_operations=[];@modal_depth=0;@queue=Queue.new;@images=ImageCache.new(api,@queue);@tasks_filter='all';@calendar=Date.today;@timeline_days=31
       allowed=WorkspaceLayout::VIEWS.reject{|v|v=='manager'&&!(@api.orbis?&&@is_owner)||v=='team'&&!@api.orbis?}
       allowed=%w[home notes tasks kanban calendar timeline chat team manager files graph boards ai]&allowed if @api.orbis?
       super(brand:api.orbis? ? 'Orbis' : 'Mirandesk',pref_file:preferences,allowed:allowed,debug_file:debug_file)
+      if QuickBrowser.installed?
+        quick=button(@topbar,'↗',{subtle:true,points:12}){QuickBrowser.launch(@brand)}
+        quick.set_min_size([34,35]);quick.set_tool_tip('Navegador rápido · consulta HTTPS isolada')
+        @topbar.get_sizer.add(quick,0,Wx::ALIGN_CENTER_VERTICAL|Wx::RIGHT,6)
+        @topbar.layout
+      end
       refresh_state(true) unless @space.empty?
       @timer=Wx::Timer.new(self);evt_timer(@timer.get_id){tick};@timer.start(250)
       @last_poll=Time.now
@@ -64,6 +74,7 @@ module WorkspaceNative
       guarded{flush_image_refreshes}
       start_queued_operation
       guarded{process_pending_detach} if respond_to?(:process_pending_detach)
+      flush_note_autosave if respond_to?(:flush_note_autosave)
       return if @busy||@space.empty?
       if Time.now-@last_poll>4
         @last_poll=Time.now
@@ -147,7 +158,7 @@ module WorkspaceNative
     end
     def update_dirty_note_access
       return unless @notes_dirty&&@note_draft_controls
-      %i[title body].each{|key|w=@note_draft_controls[key];w.set_editable(@write) if native_window_alive?(w)}
+      %i[title body].each{|key|w=@note_draft_controls[key];w.set_editable(@note_draft_controls[:editable]&&%w[owner write].include?(@session['role'])&&!@session_revoked) if native_window_alive?(w)}
       Array(@note_draft_controls[:write_buttons]).each{|w|w.enable(@write) if native_window_alive?(w)}
     end
     def handle_poll_error(error)
@@ -198,7 +209,7 @@ module WorkspaceNative
       @timer&.stop;@voice&.cancel;@voice=nil;@images&.dispose
       @pending_operations.clear;@queue.clear if @queue.respond_to?(:clear)
       @notes_dirty=false;@note_draft_controls=nil;@pending_note_draft=nil;@selected_note=nil
-      @chat_draft='';@chat_files=[];@chat_send_pending={};@ai_draft='';@ai_manual='';@ai_context={};@ai_job=nil;@ai_submit_pending=nil;@ai_key=''
+      @chat_draft='';@chat_files=[];@chat_send_pending={};@chat_scroll_by_room={};@channel='general';@ai_draft='';@ai_manual='';@ai_context={};@ai_job=nil;@ai_submit_pending=nil;@ai_key=''
       @state={};@session={'spaces'=>[],'role'=>'read'};@space='';@revision=-1
       @orbis_members=[];@orbis_report=nil;@orbis_report_error=nil;@orbis_local_config=nil;@dirty_forms.clear;@image_refresh_pending={};@tool_refreshers.clear
       @spaces.clear if @spaces.respond_to?(:clear)
@@ -215,9 +226,14 @@ module WorkspaceNative
         next unless @space==sp
         recovered=restore_online_access;changed=force||recovered||data['revision']!=@revision
         @state=data;@revision=data['revision'];set_status_text('● Sincronizado');refresh_sidebar_summary
-        refresh_tools(except:@notes_dirty ? ['notes'] : []) if changed&&!@canvas_drag&&!@drag&&!@voice&&@modal_depth.to_i==0
+        refresh_tools(except:preserve_note_editor? ? ['notes'] : []) if changed&&!@canvas_drag&&!@drag&&!@voice&&@modal_depth.to_i==0
         write_debug if @debug_file
       end
+    end
+    def animate_new_item(control,id)
+      return unless @recent_creation&&@recent_creation.key?(id)&&Time.now-@recent_creation[id]<2
+      @animated_items||={};key=[id,control.get_parent.get_id];return if @animated_items[key]&&Time.now-@animated_items[key]<2
+      @animated_items.delete_if{|_,at|Time.now-at>3};@animated_items[key]=Time.now;UIMotion.pulse(control,@accent)
     end
     def rows(key,trash:false)
       Array(@state[key]).select{|n|trash ? !n['deletedAt'].to_s.empty? : n['deletedAt'].to_s.empty?}
@@ -228,8 +244,11 @@ module WorkspaceNative
       return set_status_text('Reconecte antes de salvar. Seu rascunho foi preservado.') if @offline
       return unless @write
       sp=@space
+      collection={'note'=>'notes','task'=>'tasks','event'=>'events','board'=>'boards','folder'=>'folders','boardItem'=>'boardItems'}.fetch(entity,nil)
+      fresh=operation=='upsert'&&collection&&(!item['id']||!self.item(collection,item['id']))
       async('Salvando…',-> {@api.request('mutate',space:sp,body:{'entity'=>entity,'op'=>operation,'item'=>item})}) do |result|
-        @notes_dirty=false if entity=='note';finished&.call(result);refresh_state(true)
+        if fresh&&result.dig('item','id');@recent_creation||={};@recent_creation.delete_if{|_,at|Time.now-at>3};@recent_creation[result['item']['id']]=Time.now;end
+        if entity=='note'&&operation=='delete'&&item['id']==@selected_note;@notes_dirty=false;@note_journal.delete(sp,item['id']);end;finished&.call(result);refresh_state(true)
       end
     end
     def action(name,body,&finished)
@@ -241,9 +260,14 @@ module WorkspaceNative
     end
     def allowed_to_change?
       return true unless @notes_dirty
-      answer=Wx.message_box('A nota tem alterações não salvas. Descartar essas alterações?',@brand,Wx::YES_NO|Wx::NO_DEFAULT|Wx::ICON_QUESTION,self)
-      return false unless answer==Wx::YES
+      return false unless persist_current_note
       @notes_dirty=false;true
+    end
+    def preserve_note_editor?
+      return true if @notes_dirty||@note_autosave_inflight
+      return false unless @note_draft_controls
+      focus=Wx::Window.find_focus rescue nil
+      %i[title body].any?{|key|w=@note_draft_controls[key];native_window_alive?(w)&&focus==w}
     end
     def close_view(view)
       super
@@ -265,6 +289,7 @@ module WorkspaceNative
           shade&.destroy if native_window_alive?(shade);shade=nil
         end
       end
+      dialog.call_after{UIMotion.fade_in(dialog)}
       dialog.show_modal
     ensure
       if native_window_alive?(shade);shade.hide;shade.destroy;end
@@ -280,7 +305,8 @@ module WorkspaceNative
       yes=button(d,'Confirmar',{primary:true}){d.end_modal(Wx::ID_OK)}
       actions.add(cancel,0,Wx::ALL,8);actions.add(yes,0,Wx::ALL,8);outer.add(actions,0,Wx::EXPAND|Wx::RIGHT|Wx::BOTTOM,10)
       d.set_sizer(outer);d.evt_char_hook{|e|if e.get_key_code==Wx::K_ESCAPE;d.end_modal(Wx::ID_CANCEL);else;e.skip;end}
-      cancel.set_focus;call_after{write_debug} if @debug_file
+      cancel.set_focus
+      call_after{write_debug} if @debug_file
       show_workspace_modal(d)==Wx::ID_OK
     ensure
       d&.destroy;@modal_depth=[@modal_depth.to_i-1,0].max
@@ -351,7 +377,7 @@ module WorkspaceNative
       head.add(heading,1,Wx::EXPAND);close_button=button(d,'×',{primary:false}){d.end_modal(Wx::ID_CANCEL)};close_button.set_min_size([28,28]);head.add(close_button,0,Wx::ALIGN_TOP)
       outer.add(head,0,Wx::EXPAND|Wx::TOP|Wx::LEFT|Wx::RIGHT,18);outer.add_spacer(9)
       divider=Wx::Panel.new(d);divider.set_background_colour(@line);divider.set_min_size([-1,1]);outer.add(divider,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT,18)
-      outer.add_spacer(8);sc=Wx::ScrolledWindow.new(d,Wx::ID_ANY,style:Wx::VSCROLL|Wx::BORDER_NONE);sc.set_background_colour(dlg_bg);sc.set_scroll_rate(0,12);s=Wx::BoxSizer.new(Wx::VERTICAL);sc.set_sizer(s);inputs={}
+      outer.add_spacer(8);sc=Wx::ScrolledWindow.new(d,Wx::ID_ANY,style:Wx::VSCROLL|Wx::BORDER_NONE);sc.set_background_colour(dlg_bg);sc.set_scroll_rate(0,12);s=Wx::BoxSizer.new(Wx::VERTICAL);sc.set_sizer(s);inputs={};initial_focus=nil
       if @debug_file
         @debug_form_viewport=sc
         sc.evt_scrollwin{|e|e.skip;call_after{write_debug if native_window_alive?(sc)}}
@@ -377,7 +403,7 @@ module WorkspaceNative
           cal_button.set_min_size([34,39]);date_row.add(cal_button,0,Wx::EXPAND)
           inputs[key]=-> {parse_native_date(entry.get_value)}
         else
-          w=text(container,caption,value,multi:kind==:multi);w.set_hint('HH:MM') if kind==:time
+          w=text(container,caption,value,multi:kind==:multi);initial_focus=w if task&&key=="title";w.set_hint('HH:MM') if kind==:time
           w.set_min_size([-1,kind==:multi ? 88 : 42]);w.set_hint('O que precisa ser feito?') if task&&key=='title';w.set_hint('Detalhes') if task&&key=='description';w.set_hint('Ex.: Mandelarium') if task&&key=='project';w.set_hint('Nome da pasta') if title=='Nova pasta'&&key=='name'
           inputs[key]=-> {w.get_value}
         end
@@ -427,6 +453,10 @@ module WorkspaceNative
       outer.add(status,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT,18)
       buttons.add_stretch_spacer;buttons.add(button(d,'Cancelar'){d.end_modal(Wx::ID_CANCEL)},0,Wx::ALL,8);buttons.add(button(d,'Salvar'){begin;validate_native_form!(title,inputs.transform_values(&:call));d.end_modal(Wx::ID_OK);rescue Date::Error;show_error.call("Informe uma data válida (#{native_date_hint} ou AAAA-MM-DD).");rescue ArgumentError=>e;show_error.call(e.message);end},0,Wx::ALL,8)
       outer.add(buttons,0,Wx::EXPAND|Wx::ALL,10);d.set_sizer(outer);d.center_on_parent;d.evt_char_hook{|e|if e.get_key_code==Wx::K_ESCAPE;d.end_modal(Wx::ID_CANCEL);else;e.skip;end}
+      if initial_focus
+        d.evt_show{|event|if event.is_shown;d.call_after{if native_window_alive?(initial_focus);initial_focus.set_focus;initial_focus.set_insertion_point_end;end};end;event.skip}
+        initial_focus.set_focus
+      end
       call_after{write_debug} if @debug_file
       show_workspace_modal(d)==Wx::ID_OK ? inputs.transform_values(&:call) : nil
     ensure
@@ -450,7 +480,7 @@ module WorkspaceNative
         return
       end
       snapshot_ratios;save_layout
-      @images.dispose;@images=ImageCache.new(@api,@queue);@space=id;@state={};@revision=-1;@folder='';@selected_note=nil;@pending_note_draft=nil;@note_draft_controls=nil;@board=nil;@channel='general';@chat_draft='';@chat_files=[]
+      @images.dispose;@images=ImageCache.new(@api,@queue);@space=id;@state={};@revision=-1;@folder='';@selected_note=nil;@pending_note_draft=nil;@note_draft_controls=nil;@board=nil;@channel=saved_chat_room(@pref_file,@space);@chat_draft='';@chat_files=[];@chat_scroll_by_room={}
       @ai_draft='';@ai_manual='';@ai_context={'notes'=>[],'tasks'=>[],'files'=>[]};@ai_job=nil;@ai_submit_pending=nil
       index=Array(@session['spaces']).index{|sp|sp['id']==id};@spaces.set_selection(index) if index
       restore_space_layout if respond_to?(:restore_space_layout)
@@ -742,7 +772,31 @@ module WorkspaceNative
         end
       end
     end
+    def valid_chat_room_id?(room)
+      room.is_a?(String)&&(room=='general'||room.match?(/\A[0-9a-f]{32}\z/i))
+    end
+    def saved_chat_room(preference,space)
+      return 'general' unless @api.orbis?&&preference
+      saved=JSON.parse(File.read(preference))
+      rooms=saved['chat_rooms']
+      room=rooms[space] if rooms.is_a?(Hash)
+      valid_chat_room_id?(room) ? room : 'general'
+    rescue StandardError
+      'general'
+    end
+    def chat_view_position(sc)
+      start=sc.get_view_start
+      y=start.respond_to?(:y) ? start.y : start[1]
+      virtual=sc.get_virtual_size;vh=virtual.respond_to?(:height) ? virtual.height : virtual[1]
+      bottom=([vh-sc.get_client_size.height,0].max/15.0).ceil
+      # Preserve reading position when away from the bottom; otherwise follow
+      # subsequent messages. A fresh room defaults to following live messages.
+      {'y'=>y,'bottom'=>y>=bottom-1}
+    end
     def chat(p,s)
+      # First render may precede the first authenticated state reply. Do not
+      # reset a saved private-room selection until the host authorizes rooms.
+      if @api.orbis?&&@state.empty?;s.add(small_label(p,'Carregando salas…'),0,Wx::ALL,12);return;end
       channels=Array(@state['chatChannels']);channels=[{'id'=>'general','title'=>'Geral'}] if channels.empty?
       @channel='general' unless channels.any?{|c|c['id']==@channel}
       current=channels.find{|c|c['id']==@channel}||channels.first;@channel=current['id']
@@ -770,7 +824,7 @@ module WorkspaceNative
             next if c['id']==@channel
             if @busy||@voice;set_status_text('Conclua o envio ou gravação antes de trocar de sala.');next;end
             if (!@chat_draft.to_s.empty?||!@chat_files.empty?)&&!confirm('Descartar o rascunho e a seleção de anexos desta sala? Os arquivos originais permanecem salvos.');next;end
-            @channel=c['id'];@chat_draft='';@chat_files=[];@tool_refreshers['chat'].call
+            @channel=c['id'];@chat_draft='';@chat_files=[];save_layout;@tool_refreshers['chat'].call
           end
           @debug_chat_rooms[c['id']]=room_btn if @debug_file;room_btn.set_min_size([label.size*8+24,30]);rooms.add(room_btn,0,Wx::RIGHT|Wx::BOTTOM,6)
         end
@@ -782,6 +836,15 @@ module WorkspaceNative
       frame=bordered_card(p,chat_fill);frame.instance_variable_set(:@visual_radius,@brand=='Orbis' ? 10 : 0);frame.instance_variable_set(:@visual_border_colour,@brand=='Orbis' ? orbis_tone('#40515a') : Wx::Colour.new('#333333'))
       frame_layout=Wx::BoxSizer.new(Wx::VERTICAL);frame.set_sizer(frame_layout)
       sc=Wx::ScrolledWindow.new(frame,Wx::ID_ANY,style:Wx::VSCROLL|Wx::BORDER_NONE);sc.set_background_colour(chat_fill);sc.set_scroll_rate(0,15);frame_layout.add(sc,1,Wx::EXPAND|Wx::ALL,@brand=='Orbis' ? 3 : 1)
+      @chat_history_view=sc
+      @chat_scroll_by_room||={};scroll_key=[sp,room]
+      remember_scroll=-> do
+        if native_window_alive?(sc)&&@chat_history_view.equal?(sc)&&@space==sp&&@channel==room
+          @chat_scroll_by_room[scroll_key]=chat_view_position(sc);write_debug if @debug_file
+        end
+      end
+      sc.evt_scrollwin{|e|e.skip;call_after{remember_scroll.call}}
+      sc.evt_mousewheel{|e|e.skip;call_after{remember_scroll.call}}
       messages_sizer=Wx::BoxSizer.new(Wx::VERTICAL);sc.set_sizer(messages_sizer)
       messages_sizer.add_stretch_spacer
       max_card_width=[tool_width('chat')-margin*2-(compact ? 18 : 30)-12,100].max
@@ -795,7 +858,7 @@ module WorkspaceNative
         who.wrap([max_card_width-28-(@api.orbis? ? 37 : 0),60].max)
         head=Wx::BoxSizer.new(Wx::HORIZONTAL)
         if @api.orbis?
-          person={'name'=>name,'avatar'=>m['authorAvatar']||author&.fetch('avatar','initials')}
+          person={'name'=>name,'avatar'=>m['authorAvatar']||author&.fetch('avatar','initials'),'avatarImage'=>m['authorAvatarImage']||author&.fetch('avatarImage',nil)}
           head.add(native_avatar(card,person,30),0,Wx::ALIGN_CENTER_VERTICAL|Wx::RIGHT,7)
         end
         head.add(who,1,Wx::ALIGN_CENTER_VERTICAL);cs.add(head,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::TOP,14)
@@ -841,16 +904,15 @@ module WorkspaceNative
       end
       messages_sizer.add_spacer(5)
       sc.fit_inside
-      unless compact
-        height=[(get_client_size.height*0.51).round,320].max
-        frame.set_min_size([-1,height]);s.add(frame,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT,margin)
-      else
-        s.add(frame,1,Wx::EXPAND|Wx::LEFT|Wx::RIGHT,margin)
-      end
+      frame.set_min_size([-1,78]);@debug_chat_frame=frame if @debug_file;s.add(frame,1,Wx::EXPAND|Wx::LEFT|Wx::RIGHT,margin)
       call_after do
         if native_window_alive?(sc)
           sc.fit_inside
-          virtual=sc.get_virtual_size;vh=virtual.respond_to?(:height) ? virtual.height : virtual[1];sc.scroll(0,[vh-sc.get_client_size.height,0].max/15+1)
+          virtual=sc.get_virtual_size;vh=virtual.respond_to?(:height) ? virtual.height : virtual[1]
+          bottom=([vh-sc.get_client_size.height,0].max/15.0).ceil
+          last=@chat_scroll_by_room[scroll_key]
+          sc.scroll(0,last&&!last['bottom'] ? last['y'].clamp(0,bottom) : bottom)
+          remember_scroll.call
           write_debug if @debug_file
         end
       end
@@ -1171,26 +1233,66 @@ module WorkspaceNative
     end
     def settings_dialog(sections)
       @modal_depth+=1
-      d=Wx::Dialog.new(self,Wx::ID_ANY,'Configurações',size:[720,700],style:Wx::DEFAULT_DIALOG_STYLE|Wx::RESIZE_BORDER);d.set_background_colour(@bg)
-      outer=Wx::BoxSizer.new(Wx::VERTICAL);header=colored_label(d,'Configurações.',large:true);header.set_font(Wx::Font.new(24,Wx::FONTFAMILY_MODERN,Wx::FONTSTYLE_NORMAL,Wx::FONTWEIGHT_NORMAL,false,@font_face));header.set_min_size([-1,48]);outer.add(header,0,Wx::EXPAND|Wx::ALL,20)
-      sc=Wx::ScrolledWindow.new(d,Wx::ID_ANY,style:Wx::VSCROLL|Wx::BORDER_NONE);sc.set_background_colour(@bg);sc.set_scroll_rate(0,12);v=Wx::BoxSizer.new(Wx::VERTICAL);sc.set_sizer(v);@debug_settings_scroll=sc if @debug_file;sc.evt_scrollwin{|e|e.skip;call_after{write_debug if @debug_file}};sc.evt_mousewheel{|e|e.skip;call_after{write_debug if @debug_file}}
-      sections.each do |title,description,entries|
-        card=bordered_card(sc,@brand=='Mirandesk' ? Wx::Colour.new('#0a0a0a') : @surface);cs=Wx::BoxSizer.new(Wx::VERTICAL);card.set_sizer(cs)
-        h=colored_label(card,title,large:true);h.set_min_size([-1,28]);cs.add(h,0,Wx::EXPAND|Wx::ALL,12)
-        unless description.to_s.empty?;l=small_label(card,description);l.wrap(620);cs.add(l,0,Wx::EXPAND|Wx::LEFT|Wx::BOTTOM,12);end
-        row=wrap_sizer
-        entries.each do |label,fn|
-          row.add(button(card,label){d.end_modal(Wx::ID_OK);call_after{guarded(&fn)}},0,Wx::RIGHT|Wx::BOTTOM,7)
+      sections=sections+[['Navegador rápido','Consulta independente do workspace. Sem os códigos privados, cookies do aplicativo ou downloads.',[['Abrir navegador',-> {QuickBrowser.launch(@brand)}]]]] if QuickBrowser.installed?
+      sections=sections+[['Sobre',"Criado por Erike Miranda.\n#{@brand} · Interface #{ruby_version_name}",[]]]
+      rect=get_screen_rect;monitor=Wx::Display.get_from_point(Wx::Point.new(rect.x+rect.width/2,rect.y+rect.height/2));monitor=0 if monitor<0
+      area=Wx::Display.new(monitor).get_client_area
+      width=[900,[area.width-36,520].max].min;height=[700,[area.height-40,430].max].min
+      d=Wx::Dialog.new(self,Wx::ID_ANY,'Configurações',size:[width,height],style:Wx::DEFAULT_DIALOG_STYLE|Wx::RESIZE_BORDER);d.set_background_colour(@bg);d.set_min_size([500,390])
+      outer=Wx::BoxSizer.new(Wx::VERTICAL);header=Wx::BoxSizer.new(Wx::VERTICAL)
+      header.add(small_label(d,@brand.upcase+' / SISTEMA',@accent,points:8),0,Wx::BOTTOM,5)
+      header.add(tracked_label(d,'Configurações',25,tracking:-0.035,height:35),0,Wx::EXPAND)
+      outer.add(header,0,Wx::EXPAND|Wx::TOP|Wx::LEFT|Wx::RIGHT,20);outer.add_spacer(9);separator(d,outer)
+      center=Wx::BoxSizer.new(Wx::HORIZONTAL)
+      side=Wx::Panel.new(d);side.set_background_colour(@sidebar_bg);side.set_min_size([180,-1]);side_sizer=Wx::BoxSizer.new(Wx::VERTICAL);side.set_sizer(side_sizer)
+      menu=Wx::ScrolledWindow.new(side,Wx::ID_ANY,style:Wx::VSCROLL|Wx::BORDER_NONE);menu.set_background_colour(@sidebar_bg);menu.set_scroll_rate(0,12);nav=Wx::BoxSizer.new(Wx::VERTICAL);menu.set_sizer(nav);side_sizer.add(menu,1,Wx::EXPAND)
+      divider=Wx::Panel.new(d);divider.set_background_colour(@line);divider.set_min_size([1,-1])
+      center.add(side,0,Wx::EXPAND|Wx::RIGHT,8);center.add(divider,0,Wx::EXPAND|Wx::RIGHT,14)
+      sc=Wx::ScrolledWindow.new(d,Wx::ID_ANY,style:Wx::VSCROLL|Wx::BORDER_NONE);sc.set_background_colour(@bg);sc.set_scroll_rate(0,12);v=Wx::BoxSizer.new(Wx::VERTICAL);sc.set_sizer(v);center.add(sc,1,Wx::EXPAND)
+      @debug_settings_scroll=sc if @debug_file
+      aliases={'Equipe e perfil'=>'Perfil e equipe','IA local / ponte'=>'IA e conexão','Permissões de espaço'=>'Permissões','Espaços de trabalho'=>'Espaços','Rede e armazenamento'=>'Rede e dados','Equipe vinculada'=>'Equipe vinculada','Equipe remota'=>'Equipe remota','Administração'=>'Administração'}
+      idx=sections.index{|title,_,_|title==@settings_last_section}||0;render=nil;body_label=nil
+      categories={}
+      reflow=-> {if native_window_alive?(sc);if body_label&&native_window_alive?(body_label);body_label.set_label(sections[idx][1]);body_label.wrap([sc.get_client_size.width-44,180].max);end;sc.layout;sc.fit_inside;write_debug if @debug_file;end}
+      render=->(selected){
+        idx=selected;@settings_last_section=sections[idx][0]
+        if categories.empty?
+          nav.add(small_label(menu,'CATEGORIAS',@accent,points:8),0,Wx::ALL,12)
+          sections.each_with_index do |(title,description,entries),i|
+            label=i==0 ? 'Geral' : aliases.fetch(title,title)
+            parent=title=='Sobre' ? side : menu
+            target=title=='Sobre' ? side_sizer : nav
+            b=button(parent,label,{primary:i==idx,points:9}){call_after{render.call(i) if native_window_alive?(d)}}
+            b.set_min_size([165,42]);target.add(b,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::BOTTOM,6);categories[label]=b
+          end
         end
-        cs.add(row,0,Wx::EXPAND|Wx::ALL,12);v.add(card,0,Wx::EXPAND|Wx::ALL,8)
-      end
-      v.add_spacer(86) # keep the final card clear of the native dialog footer
-      sc.fit_inside;outer.add(sc,1,Wx::EXPAND|Wx::ALL,12);outer.add(button(d,'Fechar'){d.end_modal(Wx::ID_CANCEL)},0,Wx::ALIGN_RIGHT|Wx::ALL,15);d.set_sizer(outer);d.evt_char_hook{|e|if e.get_key_code==Wx::K_ESCAPE;d.end_modal(Wx::ID_CANCEL);else;e.skip;end}
-      # WrapSizer calculates final card heights only after native dialog layout.
-      # Re-fit virtual height then, so last settings are genuinely reachable.
-      reflow=-> {if native_window_alive?(sc);sc.layout;sc.fit_inside;write_debug if @debug_file;end}
-      sc.evt_size{|e|e.skip;call_after{reflow.call}};call_after{reflow.call};show_workspace_modal(d)
+        categories.each_with_index{|(label,b),i|b.set_label((i==idx ? '› ' : '  ')+label);b.set_primary(i==idx)}
+        menu.layout;menu.fit_inside;side.layout
+        v.clear(true);body_label=nil;@debug_theme_tiles=nil;title,description,entries=sections[idx]
+        if title=='Aparência'&&@api.orbis?&&respond_to?(:render_appearance_settings)
+          v.add(small_label(sc,format('SEÇÃO %02d / %02d',idx+1,sections.size),@accent,points:8),0,Wx::ALL,10)
+          v.add(tracked_label(sc,'Aparência',24,tracking:-0.035,height:38),0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT,10)
+          render_appearance_settings(sc,v,d);v.add_spacer(20);sc.scroll(0,0);sc.layout;sc.fit_inside;d.layout
+          if @debug_file;@debug_settings_categories=categories;@debug_settings_selected=title;write_debug;end
+          call_after{reflow.call};next
+        end
+        card=bordered_card(sc,@brand=='Mirandesk' ? Wx::Colour.new('#0a0a0a') : @surface);cs=Wx::BoxSizer.new(Wx::VERTICAL);card.set_sizer(cs)
+        cs.add(small_label(card,format('SEÇÃO %02d / %02d',idx+1,sections.size),@accent,points:8),0,Wx::TOP|Wx::LEFT,15)
+        h=tracked_label(card,idx==0 ? 'Geral' : title,24,tracking:-0.035,height:38);cs.add(h,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::TOP,15);separator(card,cs)
+        body_label=small_label(card,description,@fg,points:10);body_label.wrap([sc.get_client_size.width-44,180].max);cs.add(body_label,0,Wx::EXPAND|Wx::ALL,15)
+        entries.each do |label,fn|
+          b=button(card,label){d.end_modal(Wx::ID_OK);call_after{guarded(&fn)}};cs.add(b,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::BOTTOM,12)
+        end
+        cs.add_spacer(14);v.add(card,0,Wx::EXPAND|Wx::ALL,8);v.add_spacer(30)
+        sc.scroll(0,0);sc.layout;sc.fit_inside;d.layout;sc.refresh(true);side.refresh(true)
+        if @debug_file;@debug_settings_categories=categories;@debug_settings_selected=title;write_debug;end
+        call_after{reflow.call}
+      }
+      outer.add(center,1,Wx::EXPAND|Wx::ALL,12);footer=Wx::BoxSizer.new(Wx::HORIZONTAL);footer.add(small_label(d,'ESC  ·  VOLTAR',points:8),1,Wx::ALIGN_CENTER_VERTICAL);footer.add(button(d,'Fechar'){d.end_modal(Wx::ID_CANCEL)},0);outer.add(footer,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::BOTTOM,16)
+      d.set_sizer(outer);d.evt_char_hook{|e|if e.get_key_code==Wx::K_ESCAPE;d.end_modal(Wx::ID_CANCEL);else;e.skip;end}
+      sc.evt_size{|e|e.skip;call_after{reflow.call}};render.call(idx);d.center_on_parent;show_workspace_modal(d)
     ensure
+      @debug_settings_categories=nil;@debug_settings_selected=nil;@debug_theme_tiles=nil
       @modal_depth=[@modal_depth-1,0].max;d&.destroy
     end
     def settings
@@ -1223,3 +1325,5 @@ require_relative 'updater_workspace'
 require_relative 'organization_workspace'
 
 require_relative 'multiwindow'
+
+require_relative 'layout_presets'

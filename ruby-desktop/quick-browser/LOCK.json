@@ -1,0 +1,26 @@
+{
+  "LICENSE.txt": {
+    "bytes": 1487,
+    "sha256": "0af8f1b807512aae39c2ac1aa4d0cae65cabecb6fd554b8439a5162a0d6eca55"
+  },
+  "Microsoft.Web.WebView2.Core.dll": {
+    "bytes": 649792,
+    "sha256": "d684f9f3d91fe7c8e210fae55a335533d49822974a59413993a2ce0c10d11a9e"
+  },
+  "Microsoft.Web.WebView2.WinForms.dll": {
+    "bytes": 39016,
+    "sha256": "e743a1f78c24c4fa8e226756088d93219b2a09550952f780954c6178c0daeb20"
+  },
+  "NOTICE.txt": {
+    "bytes": 3894,
+    "sha256": "106423785c5b7eba0a8e61d1837f2132e9c828e20ad530f565d981c1df60dd90"
+  },
+  "QuickBrowser.exe": {
+    "bytes": 26112,
+    "sha256": "e8a067b6410397791f0160c0dd3fed01fd3289a047bf7ff1dc048237e7c485d1"
+  },
+  "WebView2Loader.dll": {
+    "bytes": 159336,
+    "sha256": "ae26d6ef7c8f6b533585ead76318b6cbf8efad708064953a312dd97f4761ba45"
+  }
+}

@@ -68,7 +68,7 @@ module WorkspaceNative
       panel.evt_mousewheel{|e|zoom.call(e.get_wheel_rotation>0 ? 1.12 : 0.89,[e.x,e.y])}
       panel.evt_mouse_capture_lost{|_|pressed=nil;pan=false;down=nil;@canvas_drag=false} if panel.respond_to?(:evt_mouse_capture_lost)
       search.evt_text(search.get_id){|_|@graph_search=search.get_value;redraw.call}
-      panel.set_min_size([-1,300]);s.add(panel,1,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::BOTTOM,26);redraw.call
+      panel.set_min_size([-1,100]);panel.set_background_style(Wx::BG_STYLE_PAINT);panel.evt_size{|e|panel.refresh(true);e.skip};s.add(panel,1,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::BOTTOM,26);redraw.call
     end
     def boards(p,s)
       bs=rows('boards');@board=bs.first&.fetch('id',nil) unless bs.any?{|b|b['id']==@board}
@@ -97,8 +97,7 @@ module WorkspaceNative
       canvas=Wx::Panel.new(p,Wx::ID_ANY,style:Wx::BORDER_NONE)
       canvas_bg=(@brand=='Orbis' ? orbis_tone('#20282f') : Wx::Colour.new('#080808'))
       canvas.set_background_colour(canvas_bg);canvas.set_can_focus(true)
-      canvas_height=@layout_model.leaves.size>1 ? [(get_client_size.height*0.57).round,300].max : [(get_client_size.height*0.66).round,680].min.clamp(300,680)
-      canvas.set_min_size([-1,canvas_height]);@debug_board_canvas=canvas if @debug_file
+      canvas.set_min_size([-1,100]);canvas.set_background_style(Wx::BG_STYLE_PAINT);canvas.evt_size{|e|canvas.refresh(true);e.skip};@debug_board_canvas=canvas if @debug_file
       pointer=[40,40]
       selected=-> {items.find{|i|i['id']==@board_selected}}
       next_z=-> {(items.map{|i|i['z'].to_i}.max||0)+1}
@@ -200,14 +199,11 @@ module WorkspaceNative
       canvas.evt_right_down{|e|next unless @write;i=hit.call(e);if i;show_context(canvas,{'Trazer à frente'=>-> {mutate('boardItem',i.merge('z'=>(items.map{|x|x['z'].to_i}.max||0)+1))},'Enviar para trás'=>-> {mutate('boardItem',i.merge('z'=>(items.map{|x|x['z'].to_i}.min||0)-1))},'Remover'=>-> {mutate('boardItem',{'id'=>i['id']},'delete') if confirm('Remover esta referência?')}});else;show_context(canvas,{'Colar imagem'=>-> {paste_board(position:pointer)}});end}
       canvas.evt_key_down{|e|if e.control_down&&e.get_key_code==86&&@write;paste_board(position:pointer);elsif e.get_key_code==Wx::K_DELETE&&@write&&@board_selected;mutate('boardItem',{'id'=>@board_selected},'delete') if confirm('Remover esta referência?');else;e.skip;end}
       canvas.set_drop_target(WorkspaceFrame::FileDrop.new(->(paths){board_upload(paths,position:pointer)})) if @board&&@write
-            # Match the designed canvas height while allowing an actual scroll
-      # bar to expose the bottom in compact native windows.
-      sc=Wx::ScrolledWindow.new(p,Wx::ID_ANY,style:Wx::VSCROLL|Wx::BORDER_NONE);sc.set_background_colour(@bg);sc.set_scroll_rate(0,14)
-      host=Wx::Panel.new(sc);host.set_background_colour(@bg);side.reparent(host);canvas.reparent(host)
-      layout.add(canvas,1,Wx::EXPAND);host.set_sizer(layout)
-      host.set_min_size([-1,layout.get_min_size.height]);wrap=Wx::BoxSizer.new(Wx::VERTICAL);wrap.add(host,0,Wx::EXPAND);sc.set_sizer(wrap);sc.fit_inside
+      # A canvas is a viewport, not a fixed-height document. Keep toolbar
+      # and board list reserved; the actual canvas takes all remaining space.
+      layout.add(canvas,1,Wx::EXPAND)
       margin=@layout_model.leaves.size>1 ? 16 : (@brand=='Orbis' ? 30 : 26)
-      s.add(sc,1,Wx::EXPAND|Wx::LEFT|Wx::RIGHT,margin)
+      s.add(layout,1,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::BOTTOM,margin)
     end
     def paste_board(position:[40,40])
       return unless @board&&@write

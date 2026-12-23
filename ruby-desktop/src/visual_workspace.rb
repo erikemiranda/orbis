@@ -5,14 +5,14 @@ module WorkspaceNative
   class FlatButton < Wx::Panel
     def initialize(parent,label,fg,bg,line,font,primary:false,primary_bg:nil,primary_ink:nil,subtle:false,enabled:true,handler:nil)
       super(parent,Wx::ID_ANY,style:Wx::BORDER_NONE|Wx::TAB_TRAVERSAL|Wx::FULL_REPAINT_ON_RESIZE)
-      @label=label;@fg=fg;@bg=bg;@line=line;@font=font;@active=enabled;@primary=primary;@primary_bg=primary_bg||fg;@primary_ink=primary_ink||bg;@subtle=subtle;@handler=handler;@hover=false
+      @label=label;@fg=fg;@bg=bg;@line=line;@font=font;@active=enabled;@primary=primary;@primary_bg=primary_bg||fg;@primary_ink=primary_ink||bg;@subtle=subtle;@handler=handler;@hover=false;@hover_mix=0.0;@hover_timer=nil
       set_background_colour(bg);set_cursor(Wx::Cursor.new(enabled ? Wx::CURSOR_HAND : Wx::CURSOR_ARROW))
       set_min_size([[label.length*8+32,38].max,40])
       set_name(label);set_tool_tip(label)
       evt_paint do
         paint do |dc|
           dc.set_background(Wx::Brush.new(@bg));dc.clear
-          fill=@primary&&@active ? @primary_bg : (@hover&&@active ? @line : @bg)
+          fill=@primary&&@active ? @primary_bg : (@active ? UIMotion.blend(@bg,@line,@hover_mix) : @bg)
           dc.set_brush(Wx::Brush.new(fill));dc.set_pen(Wx::Pen.new(@active ? (@primary ? @primary_bg : @line) : Wx::Colour.new('#333333')))
           w,h=get_client_size.width,get_client_size.height
           if @tab_style
@@ -37,7 +37,8 @@ module WorkspaceNative
           end
         end
       end
-      evt_enter_window{|e|@hover=true;refresh;e.skip};evt_leave_window{|e|@hover=false;refresh;e.skip}
+      set_hover=->(active){@hover=active;target=active ? 1.0 : 0.0;from=@hover_mix;@hover_timer&.stop;@hover_timer=UIMotion.tween(self,0.11){|t|@hover_mix=from+(target-from)*t;refresh}}
+      evt_enter_window{|e|set_hover.call(true);e.skip};evt_leave_window{|e|set_hover.call(false);e.skip}
       evt_left_up{|_|warn("BUTTON hit #{@label} active=#{@active}") if ENV['DOCK_TRACE'];call_after{warn("BUTTON run #{@label}") if ENV['DOCK_TRACE'];@handler.call if @active} if @active}
       evt_key_down{|e|if [Wx::K_SPACE,Wx::K_RETURN].include?(e.get_key_code)&&@active;call_after{@handler.call if @active};else;e.skip;end}
     end
@@ -45,6 +46,7 @@ module WorkspaceNative
     def set_foreground_colour(c);@fg=c;refresh;true;end
     def enabled?;@active;end
     def set_label(value);@label=value.to_s;refresh;true;end
+    def set_primary(value);@primary=!!value;refresh;true;end
     def get_label;@label;end
   end
   # Combobox renderer matching the old app: native popup menu, native
@@ -174,7 +176,10 @@ module WorkspaceNative
         @sidebar_profile_avatar=avatar
         avatar.evt_paint do
           avatar.paint do |dc|
-            dc.set_background(Wx::Brush.new(@surface));dc.clear;dc.set_pen(Wx::Pen.new(@accent));dc.set_brush(Wx::TRANSPARENT_BRUSH);dc.draw_circle(19,19,17);dc.set_font(get_font);dc.set_text_foreground(@accent);current=@session['profile']||{};n=current['name'].to_s;initials=n.split.first(2).map{|word|word[0]}.join.upcase;initials='?' if initials.empty?;symbol=WorkspaceNative::OrbisFeatures::AVATARS.fetch(current['avatar'],'') rescue '';initials=symbol unless symbol.empty?||current['avatar']=='initials';w,h=dc.get_text_extent(initials);dc.draw_text(initials,19-w/2,19-h/2)
+            dc.set_background(Wx::Brush.new(@surface));dc.clear
+            current=@session['profile']||{};photo=avatar_photo_bitmap(current,34)
+            if photo;dc.draw_bitmap(photo,2,2,true);next;end
+            dc.set_pen(Wx::Pen.new(@accent));dc.set_brush(Wx::TRANSPARENT_BRUSH);dc.draw_circle(19,19,17);dc.set_font(get_font);dc.set_text_foreground(@accent);current=@session['profile']||{};n=current['name'].to_s;initials=n.split.first(2).map{|word|word[0]}.join.upcase;initials='?' if initials.empty?;symbol=WorkspaceNative::OrbisFeatures::AVATARS.fetch(current['avatar'],'') rescue '';initials=symbol unless symbol.empty?||current['avatar']=='initials';w,h=dc.get_text_extent(initials);dc.draw_text(initials,19-w/2,19-h/2)
           end
         end
         pr.add(avatar,0,Wx::ALIGN_CENTER_VERTICAL|Wx::ALL,6);stack=Wx::BoxSizer.new(Wx::VERTICAL);l=colored_label(profile_panel,name.empty? ? 'Meu perfil' : name);role=small_label(profile_panel,@is_owner ? 'Proprietário' : 'Membro',points:8);@sidebar_profile_name=l;@sidebar_profile_role=role;stack.add(l,0,Wx::BOTTOM,3);stack.add(role,0);pr.add(stack,1,Wx::ALIGN_CENTER_VERTICAL|Wx::RIGHT,7);edit=small_label(profile_panel,'✎',@accent,points:10);pr.add(edit,0,Wx::ALIGN_CENTER_VERTICAL|Wx::ALL,7);[profile_panel,avatar,l,role,edit].each{|w|w.evt_left_up{|_|profile}};s.add(profile_panel,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT,20);s.add_spacer(8)
@@ -440,7 +445,7 @@ module WorkspaceNative
       if @debug_file&&@debug_task_parent.equal?(parent);@debug_task_rows[r['id']].merge!('title'=>title,'edit'=>edit);end
       outer.add(controls,0,Wx::EXPAND|Wx::LEFT,30) if narrow
       [row,title].each{|w|w.evt_right_down{|_|show_context(row,task_commands(r))};w.evt_left_dclick{|_|@write ? edit_task(r) : task_readonly(r)}}
-      v.add(row,0,Wx::EXPAND);row
+      v.add(row,0,Wx::EXPAND);animate_new_item(row,r['id']);row
     end
     def tasks(p,s)
       toolbar(p,s,[['+ Nova tarefa',@write,-> {edit_task}]])
@@ -532,7 +537,7 @@ module WorkspaceNative
     def kanban(p,s)
       cols=Array(@state['kanbanColumns']);cols=WorkspaceFrame::TASK_STATUS.map{|id,title|{'id'=>id,'title'=>title,'kind'=>id}} if cols.empty?
       actions=[['+ Cartão',@write,-> {edit_task}]];actions<<['Configurar colunas',@is_owner,-> {edit_columns(cols)}] if @api.orbis?;toolbar(p,s,actions)
-      sc=Wx::ScrolledWindow.new(p,Wx::ID_ANY,style:Wx::HSCROLL|Wx::VSCROLL|Wx::BORDER_NONE);sc.set_background_colour(@bg);sc.set_scroll_rate(12,12);hs=Wx::BoxSizer.new(Wx::HORIZONTAL);sc.set_sizer(hs);targets={};@kanban_debug_targets=targets;@kanban_debug_cards={};@kanban_debug_plans={}
+      sc=Wx::ScrolledWindow.new(p,Wx::ID_ANY,style:Wx::VSCROLL|Wx::BORDER_NONE);sc.set_background_colour(@bg);sc.set_scroll_rate(0,12);hs=wrap_sizer;sc.set_sizer(hs);targets={};@kanban_debug_targets=targets;@kanban_debug_cards={};@kanban_debug_plans={}
       drag=nil;column_cards={};headers={};reflow_pending=false
       # Native captured drag needs edge scrolling when a modular pane only
       # exposes a portion of the board. Stop immediately on release/capture loss.
@@ -544,7 +549,7 @@ module WorkspaceNative
         r=sc.get_screen_rect;edge=26
         next unless pos.x.between?(r.x,r.x+r.width)&&pos.y.between?(r.y,r.y+r.height)
         origin=sc.get_view_start;ox=origin.respond_to?(:x) ? origin.x : origin[0];oy=origin.respond_to?(:y) ? origin.y : origin[1]
-        dx=pos.x<r.x+edge ? -1 : pos.x>r.x+r.width-edge ? 1 : 0
+        dx=0
         dy=pos.y<r.y+edge ? -1 : pos.y>r.y+r.height-edge ? 1 : 0
         virtual=sc.get_virtual_size;client=sc.get_client_size
         vw,vh=virtual.respond_to?(:width) ? [virtual.width,virtual.height] : virtual
@@ -560,7 +565,7 @@ module WorkspaceNative
       sc.evt_window_destroy{|e|edge_timer.stop if e.get_event_object==sc;e.skip}
       wide=@layout_model.leaves.size==1&&tool_width('kanban')>=760
       gutter=wide ? (@api.orbis? ? 30 : 26) : 16
-      initial_width=[210,(tool_width('kanban')-gutter*2-14*(cols.size-1))/cols.size].max
+      initial_width=[210,[(tool_width('kanban')-gutter*2-14*([cols.size,4].min-1))/[cols.size,4].min,500].min].max
       reflow=-> {
         next unless native_window_alive?(sc)
         reflow_pending=false
@@ -570,14 +575,27 @@ module WorkspaceNative
           header=headers[column];head_height=native_window_alive?(header) ? header.get_best_size.height : 46
           head_height+height+50
         end.max||420
-        column_cards.each_key{|column|column.set_min_size([210,[420,min_height].max]) if native_window_alive?(column)&&column.get_min_size.height!=[420,min_height].max}
-        sc.layout;sc.fit_inside;write_debug if @debug_file
+        available=[sc.get_client_size.width-18,210].max
+        count=[cols.size,[(available+14)/224,1].max,4].min
+        width=[(available-14*count)/count,196].max
+        column_cards.each_key do |column|
+          next unless native_window_alive?(column)
+          size=[width,[420,min_height].max]
+          column.set_min_size(size) if [column.get_min_size.width,column.get_min_size.height]!=size
+        end
+        sc.layout;sc.fit_inside
+        # Windows can preserve old client pixels as a child grows. Repaint the
+        # entire parent and each column once layout is settled, not only the
+        # newly exposed strips. This prevents old rounded outlines remaining.
+        sc.refresh(true);column_cards.each_key{|column|column.refresh(true) if native_window_alive?(column)}
+        write_debug if @debug_file
       }
       request_reflow=-> {unless reflow_pending;reflow_pending=true;call_after{reflow.call};end}
       inside=->(r,x,y){x>=r[0]&&x<r[0]+r[2]&&y>=r[1]&&y<r[1]+r[3]}
       cols.each_with_index do |c,index|
         next_column=cols[(index+1)%cols.size]
-        column=Wx::Panel.new(sc);color=@brand=='Mirandesk' ? Wx::Colour.new('#080808') : orbis_tone('#20282f');column.set_background_colour(color);column.set_min_size([210,420]);targets[c['id']]=column;column_cards[column]=[]
+        column=Wx::Panel.new(sc);color=@brand=='Mirandesk' ? Wx::Colour.new('#080808') : orbis_tone('#20282f');column.set_background_colour(color);column.set_background_style(Wx::BG_STYLE_PAINT);column.set_double_buffered(true) if column.respond_to?(:set_double_buffered);column.set_min_size([initial_width,420]);targets[c['id']]=column;column_cards[column]=[]
+        column.evt_size{|e|column.refresh(true);e.skip}
         column.evt_paint do
           column.paint do |dc|
             w,h=column.get_client_size.width,column.get_client_size.height;dc.set_background(Wx::Brush.new(@bg));dc.clear;dc.set_pen(Wx::Pen.new(@line));dc.set_brush(Wx::Brush.new(column.get_background_colour));dc.draw_rounded_rectangle(0,0,w-1,h-1,@api.orbis? ? 10 : 5)
@@ -648,11 +666,11 @@ module WorkspaceNative
           else
             card.evt_left_up{|e|open_task.call if e.y<=plan[:title_end]||inside.call(plan[:edit],e.x,e.y)}
           end
-          cs.add(card,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT,12);cs.add_spacer(9)
+          cs.add(card,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT,12);animate_new_item(card,t['id']);cs.add_spacer(9)
         end
-        cs.add_spacer(12);hs.add(column,1,Wx::ALIGN_TOP|Wx::RIGHT,index==cols.size-1 ? 0 : 14)
+        cs.add_spacer(12);hs.add(column,0,Wx::ALIGN_TOP|Wx::RIGHT|Wx::BOTTOM,14)
       end
-      s.add(sc,1,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::BOTTOM,gutter);sc.fit_inside;request_reflow.call
+      s.add(sc,1,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::BOTTOM,gutter);sc.evt_size{|e|request_reflow.call;e.skip};sc.fit_inside;request_reflow.call
       if @debug_file
         @kanban_debug_viewport=sc;sc.evt_scrollwin{|e|e.skip;call_after{write_debug if native_window_alive?(sc)}};sc.evt_mousewheel{|e|e.skip;call_after{write_debug if native_window_alive?(sc)}}
       end
@@ -677,7 +695,7 @@ module WorkspaceNative
         editor_scroll.set_background_colour(@bg);editor_scroll.set_scroll_rate(0,12)
         p=Wx::Panel.new(editor_scroll);p.set_background_colour(@bg);s=Wx::BoxSizer.new(Wx::VERTICAL);p.set_sizer(s)
         p.set_min_size([[tool_width('notes')-18,240].max,440])
-        scroll_sizer=Wx::BoxSizer.new(Wx::VERTICAL);scroll_sizer.add(p,0,Wx::EXPAND);editor_scroll.set_sizer(scroll_sizer)
+        scroll_sizer=Wx::BoxSizer.new(Wx::VERTICAL);scroll_sizer.add(p,1,Wx::EXPAND);editor_scroll.set_sizer(scroll_sizer)
         outer_s.add(editor_scroll,1,Wx::EXPAND|Wx::LEFT|Wx::RIGHT,10)
       end
       fit_editor=-> {if editor_scroll;min=s.get_min_size;p.set_min_size([[tool_width('notes')-18,240].max,min.height]);p.layout;editor_scroll.fit_inside;end}
@@ -741,38 +759,43 @@ module WorkspaceNative
         note_font=Wx::Font.new(10,Wx::FONTFAMILY_MODERN,Wx::FONTSTYLE_NORMAL,Wx::FONTWEIGHT_NORMAL,false,@font_face);note_font.set_fractional_point_size(@brand=='Orbis'&&!phone_orbis ? 10.5 : 9.75) if note_font.respond_to?(:set_fractional_point_size)
         attr=Wx::RTC::RichTextAttr.new;attr.set_font(note_font);attr.set_text_colour(@fg);attr.set_background_colour(note_bg);attr.set_line_spacing(@brand=='Orbis'&&!phone_orbis ? 14 : 13)
         body.set_basic_style(attr);body.set_default_style(attr);body.set_value(n['body'].to_s);body.set_margins(phone_orbis ? 12 : 14,12);body.set_hint('Escreva em Markdown. Use [[Nome da nota]] para vincular.')
-        body.set_min_size([-1,docked ? (phone_width ? [(get_client_size.height*0.46).round,225].max : [(get_client_size.height*0.24).round,120].max) : 35])
+        body.set_min_size([-1,phone_width ? 225 : 120])
         # Markdown is plain source, never import rich clipboard styles/images.
         body.evt_text_paste(body.get_id) do |event|
           pasted=false;Wx::Clipboard.open{|cb|data=Wx::TextDataObject.new;if cb.get_data(data);body.write_text(data.get_text);pasted=true;end};event.skip unless pasted
         end
-        title.enable(@write);body.enable(@write)
+        note_elsewhere=note_editor_open_elsewhere?(n['id']);note_editable=%w[owner write].include?(@session['role'])&&!@session_revoked&&!note_elsewhere;title.enable(note_editable);body.enable(note_editable)
         rs.add(title,0,Wx::EXPAND|Wx::ALL,docked ? 0 : 5);separator(right,rs)
         links=Array(n['links']).dup;previewing=false
         if @pending_note_draft&&@pending_note_draft[:id]==n['id']
           draft=@pending_note_draft;@pending_note_draft=nil;title.change_value(draft[:title]);body.change_value(draft[:body]);links=draft[:links].dup;@notes_dirty=true
         end
-        @note_draft_controls={title:title,body:body,links:links}
+        recovered=@note_journal.read(@space,n['id'])
+        if recovered&&note_editable
+          title.change_value(recovered['item']['title']);body.change_value(recovered['item']['body']);links.replace(Array(recovered['item']['links']));@notes_dirty=true
+        end
+        @note_draft_controls={title:title,body:body,links:links,id:n['id'],space:@space,editable:note_editable,base:recovered ? recovered['base'] : NoteJournal.digest(n)}
         preview=Wx::RTC::RichTextCtrl.new(right,Wx::ID_ANY,'',style:Wx::TE_MULTILINE|Wx::BORDER_NONE);preview.set_background_colour(@bg);preview.set_foreground_colour(@fg);preview.set_font(get_font);preview.set_editable(false);preview.hide
         preview.evt_text_url(preview.get_id) do |event|
           url=event.respond_to?(:get_string) ? event.get_string.to_s : ''
           rel=item('notes',url.delete_prefix('note:')) if url.start_with?('note:')
           select_note.call(rel) if rel
         end
-        status=small_label(right,@notes_dirty ? '● Alterações não salvas' : 'Salvo',points:8)
-        mark=-> {unless @notes_dirty;@notes_dirty=true;status.set_label('● Alterações não salvas');right.layout;fit_editor.call;end;write_debug if @debug_file}
+        status=small_label(right,note_elsewhere ? '● Aberta em outra janela · leitura' : (@notes_dirty ? '● Rascunho protegido · aguardando envio' : '✓ Salvo automaticamente'),points:8)
+        @note_draft_controls[:status]=status
+        mark=-> {mark_note_edit;right.layout;fit_editor.call}
         title.evt_text(title.get_id){|_|mark.call};body.evt_text(body.get_id){|_|mark.call}
-        save=-> {name=title.get_value.strip;name='Sem título' if name.empty?;found=body.get_value.scan(/\[\[([^\]]+)\]\]/).flatten.filter_map{|name|records.find{|x|x['title'].to_s.casecmp?(name.strip)||x['id']==name}&.fetch('id',nil)};mutate('note',n.merge('title'=>name,'body'=>body.get_value,'links'=>(links+found).uniq))}
+        save=-> {save_note_now}
         actions=wrap_sizer;refresh_links=nil
         action_style=phone_orbis ? {points:12} : {}
         size_action=->(b,label){if phone_orbis;b.set_min_size([[(label.size*9.6+24).round,44].max,44]);end;b}
         mode_button=nil;mode_button=button(right,'Visualizar',action_style){previewing=!previewing;if previewing;render_markdown(preview,body.get_value);end;mode_button.set_label(previewing ? 'Editar' : 'Visualizar');body_parent.show(!previewing) if phone_orbis;body.show(!previewing);preview.show(previewing);right.layout;fit_editor.call;write_debug if @debug_file};actions.add(size_action.call(mode_button,'Visualizar'),0,Wx::ALL,3);@markdown_preview=preview;@markdown_button=mode_button
-        save_btn=button(right,'Salvar',action_style,enabled:@write){save.call};actions.add(size_action.call(save_btn,'Salvar'),0,Wx::ALL,3)
-        actions.add(status,0,Wx::ALIGN_CENTER_VERTICAL|Wx::ALL,4)
-        link_btn=button(right,'Vincular nota',action_style,enabled:@write){others=records.reject{|r|r['id']==n['id']||links.include?(r['id'])};unless others.empty?;names=others.map{|r|r['title']+' · '+r['id'][0,5]};f=form('Vincular nota',[['target','Nota relacionada',names.first,names]]);if f;links<<others[names.index(f['target'])]['id'];mark.call;refresh_links&.call;end;end};actions.add(size_action.call(link_btn,'Vincular nota'),0,Wx::ALL,3)
+        save_btn=button(right,'Salvar agora',action_style,enabled:note_editable){save.call};actions.add(size_action.call(save_btn,'Salvar agora'),0,Wx::ALL,3)
+        actions.add(status,0,Wx::ALIGN_CENTER_VERTICAL|Wx::ALL,4);actions.add(button(right,'Editar nesta janela'){if note_editor_open_elsewhere?(n['id']);set_status_text('Feche ou selecione outra nota na janela que está editando.');else;@tool_refreshers['notes'].call;end},0,Wx::ALL,3) if note_elsewhere
+        link_btn=button(right,'Vincular nota',action_style,enabled:@write&&note_editable){others=records.reject{|r|r['id']==n['id']||links.include?(r['id'])};unless others.empty?;names=others.map{|r|r['title']+' · '+r['id'][0,5]};f=form('Vincular nota',[['target','Nota relacionada',names.first,names]]);if f;links<<others[names.index(f['target'])]['id'];mark.call;refresh_links&.call;end;end};actions.add(size_action.call(link_btn,'Vincular nota'),0,Wx::ALL,3)
         if docked&&!links.empty?;actions.add(button(right,'↗ Vínculos'){show_context(right,links.filter_map{|id|rel=item('notes',id);rel ? [rel['title'],-> {select_note.call(rel)}] : nil}.to_h)},0,Wx::ALL,3);end
-        trash_btn=button(right,'Lixeira',action_style.merge(subtle:true),enabled:@write){if @write&&confirm('Mover esta nota para a lixeira?');@notes_dirty=false;mutate('note',{'id'=>n['id']},'delete');end};actions.add(size_action.call(trash_btn,'Lixeira'),0,Wx::ALL,3);@note_draft_controls[:write_buttons]=[save_btn,link_btn,trash_btn]
-        rs.add_spacer(8) if docked;rs.add(actions,0,Wx::EXPAND);rs.add_spacer(8) if docked;body.set_min_size([-1,[(get_client_size.height*0.48).round,320].max]) unless docked;if phone_orbis;body_parent.get_sizer.add(body,1,Wx::EXPAND|Wx::ALL,3);body_parent.set_min_size([-1,[(get_client_size.height*0.46).round,225].max]);rs.add(body_parent,0,Wx::EXPAND);else;rs.add(body,0,Wx::EXPAND|Wx::ALL,docked ? 0 : 6);end;preview.set_min_size([-1,phone_width ? [(get_client_size.height*0.46).round,225].max : [(get_client_size.height*0.24).round,120].max]) if docked;rs.add(preview,docked ? 0 : 1,Wx::EXPAND|Wx::ALL,6)
+        trash_btn=button(right,'Lixeira',action_style.merge(subtle:true),enabled:@write&&note_editable){if @write&&confirm('Mover esta nota para a lixeira?');@notes_dirty=false;mutate('note',{'id'=>n['id']},'delete');end};actions.add(size_action.call(trash_btn,'Lixeira'),0,Wx::ALL,3);@note_draft_controls[:write_buttons]=[save_btn,link_btn,trash_btn]
+        rs.add_spacer(8) if docked;rs.add(actions,0,Wx::EXPAND);rs.add_spacer(8) if docked;if phone_orbis;body_parent.get_sizer.add(body,1,Wx::EXPAND|Wx::ALL,3);body_parent.set_min_size([-1,225]);rs.add(body_parent,1,Wx::EXPAND);else;rs.add(body,1,Wx::EXPAND|Wx::ALL,docked ? 0 : 6);end;preview.set_min_size([-1,phone_width ? 225 : 120]);rs.add(preview,1,Wx::EXPAND|Wx::ALL,6)
         rs.add(small_label(right,'VÍNCULOS'),0,Wx::ALL,5)
         link_panel=Wx::Panel.new(right);link_panel.set_background_colour(@bg);link_sizer=wrap_sizer;link_panel.set_sizer(link_sizer);rs.add(link_panel,0,Wx::EXPAND|Wx::ALL,5)
         refresh_links=-> do
@@ -782,7 +805,7 @@ module WorkspaceNative
           else
             linked.each do |rel|
               link_sizer.add(button(link_panel,rel['title']){select_note.call(rel)},0,Wx::RIGHT,5)
-              link_sizer.add(button(link_panel,'×',enabled:@write){links.delete(rel['id']);mark.call;refresh_links.call},0,Wx::RIGHT,6) if @write
+              link_sizer.add(button(link_panel,'×',enabled:@write&&note_editable){links.delete(rel['id']);mark.call;refresh_links.call},0,Wx::RIGHT,6) if @write&&note_editable
             end
           end
           link_panel.layout;right.layout;fit_editor.call

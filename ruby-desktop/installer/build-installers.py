@@ -17,7 +17,7 @@ HERE = Path(__file__).resolve().parent
 PROJECT = RUBY_ROOT.parent
 WORKSPACE = PROJECT.parent
 FLAVORS = ("Orbis", "Mirandesk")
-FONT_LOCK = RUBY_ROOT / "assets" / "fonts" / "FONT-MANIFEST.json"
+FONT_LOCK = WORKSPACE / "ruby-desktop" / "assets" / "fonts" / "FONT-MANIFEST.json"
 def font_files():
     raw=json.loads(FONT_LOCK.read_text());return {"assets/fonts/"+name:meta for name,meta in raw.items()} | {"assets/fonts/FONT-MANIFEST.json":{"bytes":FONT_LOCK.stat().st_size,"sha256":sha256(FONT_LOCK)}}
 # Runtime data is accepted only by exact upstream-generated path + length +
@@ -26,20 +26,23 @@ def font_files():
 # they are the verified distribution files, never arbitrary certificates,
 # private keys, or user's workspace files.
 RUNTIME_LOCK = HERE / "runtime-lock.json"
-VENDOR_LOCK = RUBY_ROOT / "vendor" / "VENDOR-MANIFEST.json"
+VENDOR_LOCK = WORKSPACE / "ruby-desktop" / "vendor" / "VENDOR-MANIFEST.json"
 ROOT_SOURCE = {
  "app.rb", "api.rb", "dock_frame.rb", "layout.rb", "workspace.rb",
  "orbis_features.rb", "image_cache.rb", "pairing_qr.rb", "canvas_workspace.rb",
- "voice.rb", "secret_store.rb", "visual_workspace.rb", "ai_workspace.rb", "organization_workspace.rb", "updater_workspace.rb", "multiwindow.rb", "orbis_palette.rb", "session_preference.rb", "window_geometry.rb",
+ "voice.rb", "secret_store.rb", "visual_workspace.rb", "ai_workspace.rb", "organization_workspace.rb", "updater_workspace.rb", "multiwindow.rb", "orbis_palette.rb", "session_preference.rb", "window_geometry.rb", "note_journal.rb", "layout_presets.rb", "quick_browser.rb", "pdf_reader_native.rb", "ui_motion.rb", "avatar_photo.rb",
 }
 BRIDGE_PINS={"Orbis":"44679e9c408978551cee7f578b5bf1aff64d13c4f6162379b8de92c78c65eb5f","Mirandesk":"9b10e4561577a903c85bfb77306f0ba5322ebaa57204f7b6ef2d30099709608a"}
+BROWSER_LOCK = RUBY_ROOT / "quick-browser" / "LOCK.json"
+def browser_files():
+    return {"quick-browser/"+name:meta for name,meta in json.loads(BROWSER_LOCK.read_text()).items()}
 ROOT_META = {"README.txt", "QRCode-LICENSE.txt", "package-manifest.json", "runtime-audit.json"}
 SAFE_COMPONENT = re.compile(r"^[A-Za-z0-9_.+()@ -]+$")
 WINDOWS_RESERVED = re.compile(r"^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\..*)?$",re.I)
 
 def allowlisted_root(flavor):
  brand=flavor.lower()
- names=set(ROOT_SOURCE)|set(ROOT_META)|{flavor+".exe",flavor+"-AI-Bridge.exe", "assets/JetBrainsMono-Regular.ttf", "assets/JetBrainsMono-LICENSE.txt", f"assets/{brand}-logo.png"}
+ names=set(ROOT_SOURCE)|set(ROOT_META)|set(browser_files())|{flavor+".exe",flavor+"-AI-Bridge.exe", "assets/JetBrainsMono-Regular.ttf", "assets/JetBrainsMono-LICENSE.txt", f"assets/{brand}-logo.png"}
  if flavor=="Orbis":names.update({"OrbisHost.exe","assets/Orbis.ico"});names.update(font_files())
  else:names.update({"private_flavor.rb","assets/Mirandesk.ico"})
  return names
@@ -79,6 +82,7 @@ def validate_tree(path: Path, flavor: str) -> list[tuple[str,int,str]]:
     required={flavor+".exe",flavor+"-AI-Bridge.exe","app.rb","api.rb","dock_frame.rb","layout.rb","workspace.rb","QRCode-LICENSE.txt","README.txt","package-manifest.json","runtime-audit.json","assets/JetBrainsMono-Regular.ttf","assets/JetBrainsMono-LICENSE.txt",f"assets/{flavor.lower()}-logo.png"}
     if flavor=="Orbis":required.update({"OrbisHost.exe","assets/Orbis.ico"});required.update(font_files())
     else:required.update({"private_flavor.rb","assets/Mirandesk.ico"})
+    required.update(browser_files())
     for name in [flavor+".exe",flavor+"-AI-Bridge.exe"]+(["OrbisHost.exe"] if flavor=="Orbis" else []):
         p=path/name
         if not p.is_file() or p.is_symlink() or pe_machine(p)!=0x8664:raise ValueError(f"missing/non-x64 app executable: {name}")
@@ -114,6 +118,9 @@ def validate_tree(path: Path, flavor: str) -> list[tuple[str,int,str]]:
             elif n.startswith("assets/fonts/"):
                 locked=font_files().get(n) if flavor=="Orbis" else None
                 if not locked or locked["bytes"]!=sz or locked["sha256"]!=h:raise ValueError(f"font not exact verified licensed data: {n}")
+            elif n.startswith("quick-browser/"):
+                locked=browser_files().get(n)
+                if not locked or locked["bytes"]!=sz or locked["sha256"]!=h:raise ValueError(f"quick browser not exact verified payload: {n}")
             elif n not in root_allowed:
                 raise ValueError(f"unapproved application payload file: {n}")
             files[n]=(sz,h)
@@ -121,7 +128,7 @@ def validate_tree(path: Path, flavor: str) -> list[tuple[str,int,str]]:
     if not expected_runtime.keys()<=files.keys():raise ValueError("verified runtime incomplete")
     if not expected_vendor.keys()<=files.keys():raise ValueError("verified vendor incomplete")
     if files[flavor+"-AI-Bridge.exe"][1]!=BRIDGE_PINS[flavor]:raise ValueError("AI bridge hash mismatch")
-    if flavor=="Orbis" and files["OrbisHost.exe"][1]!="81d45e58873f85a4d12ec574db3e79b2369055a5029749e8f5594a08955b2158":raise ValueError("OrbisHost does not match verified headless 1.1.2 artifact")
+    if flavor=="Orbis" and files["OrbisHost.exe"][1]!="c5b97259ef64bfd5291b0f6b70214dcfe714cb1ae8aba947df24540b907c8479":raise ValueError("OrbisHost does not match verified headless 1.1.2 artifact")
     audit=json.loads((path/"runtime-audit.json").read_text())
     if audit!={"peFiles":143,"missing":{},"browserModules":False,"verifiedBundledImportSymbols":25103,"missingBundledImportSymbols":[]}:raise ValueError("runtime audit does not match validated distribution")
     pkg=path/"package-manifest.json"

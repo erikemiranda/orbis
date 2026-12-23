@@ -5,6 +5,7 @@ require 'fileutils'
 require 'date'
 require_relative 'pairing_qr'
 require_relative 'orbis_palette'
+require_relative 'avatar_photo'
 module WorkspaceNative
   # Additional native wx controls for the local/team edition. No HTML or browser rendering.
   module OrbisFeatures
@@ -142,30 +143,101 @@ module WorkspaceNative
       t=Wx::StaticText.new(parent,Wx::ID_ANY,text.to_s);t.set_foreground_colour(@fg)
       t.set_font(Wx::Font.new(@orbis_font_size+(large ? 9 : 0),Wx::FONTFAMILY_DEFAULT,Wx::FONTSTYLE_NORMAL,large ? Wx::FONTWEIGHT_BOLD : Wx::FONTWEIGHT_NORMAL,false,@font_face));t
     end
-    def appearance_dialog
-      return unless allowed_to_change?
-      before=orbis_appearance(@orbis_appearance)
-      d=Wx::Dialog.new(self,Wx::ID_ANY,'Aparência',size:[550,650],style:Wx::DEFAULT_DIALOG_STYLE|Wx::RESIZE_BORDER);d.set_background_colour(@bg)
-      outer=Wx::BoxSizer.new(Wx::VERTICAL);sc=Wx::ScrolledWindow.new(d,Wx::ID_ANY,style:Wx::VSCROLL|Wx::BORDER_NONE);sc.set_background_colour(@bg);sc.set_scroll_rate(0,14);s=Wx::BoxSizer.new(Wx::VERTICAL);choices={}
+    def recolor_appearance_modal(dialog)
+      walk=->(node){
+        next unless native_window_alive?(node)
+        node.set_background_colour(@bg) if node.is_a?(Wx::Panel)||node.is_a?(Wx::Dialog)||node.is_a?(Wx::ScrolledWindow)
+        if node.is_a?(FlatButton)
+          node.instance_variable_set(:@bg,node.get_parent.get_background_colour);node.instance_variable_set(:@line,@line);node.instance_variable_set(:@primary_bg,@accent_base||@accent);node.instance_variable_set(:@primary_ink,@accent_ink||@bg);node.set_foreground_colour(@fg)
+        elsif node.is_a?(FlatChoice)
+          node.set_background_colour(@surface);node.set_foreground_colour(@fg);node.instance_variable_set(:@line,@line)
+        elsif node.is_a?(TrackedLabel)
+          node.instance_variable_set(:@color,@fg);node.refresh
+        elsif node.is_a?(Wx::StaticText)||node.is_a?(Wx::TextCtrl)
+          node.set_foreground_colour(@fg);node.set_background_colour(@surface) if node.is_a?(Wx::TextCtrl)
+        end
+        node.get_children.each{|child|walk.call(child)} if node.respond_to?(:get_children)
+      }
+      walk.call(dialog);dialog.refresh(true)
+    end
+    def render_appearance_settings(sc,s,d)
+      before=orbis_appearance(@orbis_appearance);choices={}
+      paint=nil;apply_now=nil;tiles=[]
       [['theme','Tema',THEMES.keys],['accent','Cor de destaque',['Do tema']+ACCENTS.keys+['Personalizada']],['font','Fonte',FONTS.keys+['Fonte instalada']],['size','Tamanho do texto',SIZES.keys]].each do |key,label,values|
         s.add(colored_label(sc,label),0,Wx::TOP|Wx::LEFT,10);c=choice_control(sc,Wx::ID_ANY,choices:values);c.set_selection(values.index(before[key])||0);choices[key]=[c,values];s.add(c,0,Wx::EXPAND|Wx::ALL,8)
+        next unless key=='theme'
+        s.add(small_label(sc,'30 TEMAS · SELECIONE A MINIATURA',@accent,points:8),0,Wx::LEFT|Wx::TOP,10)
+        gallery=Wx::ScrolledWindow.new(sc,Wx::ID_ANY,style:Wx::VSCROLL|Wx::BORDER_NONE);gallery.set_background_colour(@bg);gallery.set_scroll_rate(0,12);gallery.set_min_size([-1,278]);grid=wrap_sizer;gallery.set_sizer(grid)
+        THEMES.each_with_index do |(name,colors),i|
+          tile=Wx::Panel.new(gallery,Wx::ID_ANY,style:Wx::BORDER_NONE|Wx::FULL_REPAINT_ON_RESIZE)
+          tile.set_background_colour(@bg);tile.set_min_size([172,112]);tile.set_cursor(Wx::Cursor.new(Wx::CURSOR_HAND));tile.set_can_focus(true);tile.set_name("Tema #{name}");tile.set_tool_tip(name)
+          tile.evt_paint do
+            tile.paint do |dc|
+              dc.set_background(Wx::Brush.new(@bg));dc.clear
+              w=tile.get_client_size.width;h=tile.get_client_size.height;selected=choices['theme'][0].get_selection==i
+              bg,sidebar,surface,line,fg=colors.map{|v|Wx::Colour.new(v)}
+              acc=Wx::Colour.new(accessible_accent(THEME_ACCENTS[name]||'#83d4c0',colors[0]))
+              dc.set_pen(Wx::Pen.new(selected ? @accent : @line,selected ? 2 : 1));dc.set_brush(Wx::Brush.new(bg));dc.draw_rounded_rectangle(4,4,w-8,h-28,5)
+              dc.set_pen(Wx::TRANSPARENT_PEN);dc.set_brush(Wx::Brush.new(sidebar));dc.draw_rectangle(9,9,36,h-39)
+              dc.set_brush(Wx::Brush.new(acc));dc.draw_rounded_rectangle(13,15,26,7,2)
+              3.times{|j|dc.set_brush(Wx::Brush.new(line));dc.draw_rounded_rectangle(13,30+j*12,25-j*3,3,1)}
+              dc.set_brush(Wx::Brush.new(surface));dc.draw_rectangle(48,9,w-58,15)
+              dc.set_brush(Wx::Brush.new(acc));dc.draw_rounded_rectangle(w-39,13,23,7,2)
+              dc.set_brush(Wx::Brush.new(fg));dc.draw_rounded_rectangle(55,15,43,3,1)
+              dc.set_brush(Wx::Brush.new(surface));dc.draw_rounded_rectangle(49,31,(w-58)/2-3,h-69,3);dc.draw_rounded_rectangle(51+(w-58)/2,31,(w-58)/2-3,h-69,3)
+              dc.set_brush(Wx::Brush.new(line));dc.draw_rounded_rectangle(56,38,(w-78)/2,3,1);dc.draw_rounded_rectangle(57+(w-58)/2,38,(w-78)/2,3,1)
+              dc.set_font(Wx::Font.new(9,Wx::FONTFAMILY_MODERN,Wx::FONTSTYLE_NORMAL,selected ? Wx::FONTWEIGHT_BOLD : Wx::FONTWEIGHT_NORMAL,false,@font_face));dc.set_text_foreground(selected ? @accent : @fg);label=(selected ? '› ' : '')+name;tw,th=dc.get_text_extent(label);dc.draw_text(label,[(w-tw)/2,4].max,h-21)
+            end
+          end
+          choose=-> {choices['theme'][0].set_selection(i);choices['accent'][0].set_selection(0);tiles.each(&:refresh);apply_now&.call}
+          tile.evt_left_up{|_|choose.call};tile.evt_key_down{|event|if [Wx::K_SPACE,Wx::K_RETURN].include?(event.get_key_code);choose.call;else;event.skip;end}
+          tiles<<tile;grid.add(tile,0,Wx::ALL,3)
+        end
+        s.add(gallery,0,Wx::EXPAND|Wx::ALL,8);gallery.fit_inside
+        gallery.evt_size{|event|event.skip;call_after{if native_window_alive?(gallery);gallery.layout;gallery.fit_inside;end}}
+        @debug_theme_tiles=tiles if @debug_file
       end
       hex=text(sc,'Cor HEX',before['hex']);s.add(colored_label(sc,'Cor personalizada (#RRGGBB)'),0,Wx::LEFT,10);s.add(hex,0,Wx::EXPAND|Wx::ALL,8)
       preview=Wx::Panel.new(sc);ps=Wx::BoxSizer.new(Wx::VERTICAL);px=Wx::StaticText.new(preview,Wx::ID_ANY,'Seu espaço, do seu jeito.');sample=Wx::StaticText.new(preview,Wx::ID_ANY,'● Sincronizado    + Nova tarefa')
       ps.add(px,0,Wx::ALL,8);ps.add(sample,0,Wx::ALL,8);preview.set_sizer(ps);s.add(preview,0,Wx::EXPAND|Wx::ALL,10)
       custom_face=before['customFace'].to_s
       current=-> {orbis_appearance(choices.transform_values{|c,arr|arr[c.get_selection]}.merge('hex'=>hex.get_value,'customFace'=>custom_face))}
-      paint=-> {a=current.call;colors=THEMES[a['theme']];preview.set_background_colour(Wx::Colour.new(colors[0]));px.set_foreground_colour(Wx::Colour.new(colors[4]));sample.set_foreground_colour(Wx::Colour.new(accessible_accent(orbis_accent_value(a),colors[0])));px.set_font(Wx::Font.new(SIZES[a['size']]+4,Wx::FONTFAMILY_DEFAULT,Wx::FONTSTYLE_NORMAL,Wx::FONTWEIGHT_BOLD,false,orbis_face_name(a)));preview.refresh}
-      choices.each_value{|c,_|c.evt_choice(c.get_id){paint.call}};hex.evt_text(hex.get_id){paint.call}
+      paint=-> {tiles.each(&:refresh);a=current.call;colors=THEMES[a['theme']];preview.set_background_colour(Wx::Colour.new(colors[0]));px.set_foreground_colour(Wx::Colour.new(colors[4]));sample.set_foreground_colour(Wx::Colour.new(accessible_accent(orbis_accent_value(a),colors[0])));px.set_font(Wx::Font.new(SIZES[a['size']]+4,Wx::FONTFAMILY_DEFAULT,Wx::FONTSTYLE_NORMAL,Wx::FONTWEIGHT_BOLD,false,orbis_face_name(a)));preview.refresh}
+      applying=false
+      apply_now=-> {
+        next if applying
+        applying=true
+        begin
+          a=current.call
+          paint.call
+          unless a==orbis_appearance(@orbis_appearance)
+            apply_orbis_appearance(a,true);recolor_appearance_modal(d);paint.call
+          end
+        ensure;applying=false;end
+      }
+      choices.each do |key,(c,_)|
+        c.evt_choice(c.get_id){choices['accent'][0].set_selection(0) if key=='theme';apply_now.call}
+      end
+      hex.evt_text(hex.get_id){if hex.get_value.match?(/\A#[0-9A-Fa-f]{6}\z/);apply_now.call;else;paint.call;end}
+
       s.add(button(sc,'Escolher fonte instalada…'){
         data=Wx::FontData.new;data.set_allow_symbols(false);data.set_initial_font(Wx::Font.new(10,Wx::FONTFAMILY_DEFAULT,Wx::FONTSTYLE_NORMAL,Wx::FONTWEIGHT_NORMAL,false,orbis_face_name(current.call)))
-        chooser=Wx::FontDialog.new(d,data);begin;if chooser.show_modal==Wx::ID_OK;custom_face=chooser.get_font_data.get_chosen_font.get_face_name.to_s;control,values=choices['font'];control.set_selection(values.index('Fonte instalada'));paint.call;end;ensure;chooser.destroy;end
+        chooser=Wx::FontDialog.new(d,data);begin;if chooser.show_modal==Wx::ID_OK;custom_face=chooser.get_font_data.get_chosen_font.get_face_name.to_s;control,values=choices['font'];control.set_selection(values.index('Fonte instalada'));apply_now.call;end;ensure;chooser.destroy;end
       },0,Wx::ALL,8)
-      s.add(button(sc,'Restaurar padrão'){default=orbis_default_appearance;choices.each{|k,(c,arr)|c.set_selection(arr.index(default[k]))};custom_face='';hex.set_value(default['hex']);paint.call},0,Wx::ALL,8)
-      sc.set_sizer(s);outer.add(sc,1,Wx::EXPAND);outer.add(d.create_button_sizer(Wx::OK|Wx::CANCEL),0,Wx::EXPAND|Wx::ALL,10);d.set_sizer(outer);sc.fit_inside;paint.call
-      apply_orbis_appearance(current.call,true) if d.show_modal==Wx::ID_OK
+      s.add(button(sc,'Restaurar padrão'){default=orbis_default_appearance;choices.each{|k,(c,arr)|c.set_selection(arr.index(default[k]))};custom_face='';hex.set_value(default['hex']);apply_now.call},0,Wx::ALL,8)
+      s.add(small_label(sc,'● Alterações aplicadas e salvas automaticamente.',@accent,points:8),0,Wx::ALL,10)
+      sc.layout;sc.fit_inside;paint.call;call_after{write_debug} if @debug_file
+    end
+    def appearance_dialog
+      return unless allowed_to_change?
+      @modal_depth=@modal_depth.to_i+1
+      d=Wx::Dialog.new(self,Wx::ID_ANY,'Aparência',size:[800,760],style:Wx::DEFAULT_DIALOG_STYLE|Wx::RESIZE_BORDER);d.set_background_colour(@bg)
+      outer=Wx::BoxSizer.new(Wx::VERTICAL);sc=Wx::ScrolledWindow.new(d,Wx::ID_ANY,style:Wx::VSCROLL|Wx::BORDER_NONE);sc.set_background_colour(@bg);sc.set_scroll_rate(0,14);s=Wx::BoxSizer.new(Wx::VERTICAL);sc.set_sizer(s)
+      render_appearance_settings(sc,s,d);outer.add(sc,1,Wx::EXPAND);outer.add(button(d,'Fechar'){d.end_modal(Wx::ID_OK)},0,Wx::ALIGN_RIGHT|Wx::ALL,8);d.set_sizer(outer);sc.fit_inside
+      d.evt_char_hook{|event|if event.get_key_code==Wx::K_ESCAPE;d.end_modal(Wx::ID_OK);else;event.skip;end}
+      d.call_after{UIMotion.fade_in(d)};d.show_modal
     ensure
-      d&.destroy
+      @debug_theme_tiles=nil;d&.destroy;@modal_depth=[@modal_depth.to_i-1,0].max
     end
     def style_storage_warning
       return unless native_window_alive?(@storage_warning_label)
@@ -204,7 +276,7 @@ module WorkspaceNative
         @state=data;@revision=data['revision'];update_storage_warning;set_status_text('● Sincronizado');refresh_sidebar_summary
         if changed
           @orbis_report=nil;@orbis_report_error=nil
-          refresh_tools(except:@notes_dirty ? ['notes'] : []) if lost||(!@canvas_drag&&!@drag&&!@voice&&@modal_depth.to_i==0)
+          refresh_tools(except:preserve_note_editor? ? ['notes'] : []) if lost||(!@canvas_drag&&!@drag&&!@voice&&@modal_depth.to_i==0)
           refresh_branding
         end
         write_debug if @debug_file
@@ -234,21 +306,34 @@ module WorkspaceNative
     end
     def refresh_branding
       return unless @api.orbis?&&@brand_panel
-      branding=@state['branding']||{};name=branding['name'].to_s;f=item('files',branding['logoFileId'])
+      branding=@state['branding']||{};name=branding['name'].to_s.strip;f=item('files',branding['logoFileId'])
       key=[@space,name,f&&f['sha256']]
-      @brand_panel.get_sizer.clear(true)
-      if name.empty?&&!f;@brand_panel.hide;@sidebar.layout;return;end
-      @brand_panel.show
-      if f&&%w[image/png image/jpeg image/webp].include?(f['mime'])
-        img=@images.lookup(@space,f){refresh_branding if @space==key[0]&&(@state['branding']||{})['logoFileId']==f['id']}
-        if img
-          w=[img.get_width,175].min;h=(img.get_height.to_f/img.get_width*w).round.clamp(1,58);ratio=[w.to_f/img.get_width,h.to_f/img.get_height].min
-          bm=Wx::Bitmap.new(img.scale((img.get_width*ratio).round.clamp(1,175),(img.get_height*ratio).round.clamp(1,58)))
-          @brand_panel.get_sizer.add(Wx::StaticBitmap.new(@brand_panel,Wx::ID_ANY,bm),0,Wx::ALL,6)
+      # Brand replaces the original wordmark/mark instead of duplicating it.
+      @brand_panel.hide
+      if native_window_alive?(@sidebar_wordmark)
+        title=name.empty? ? 'Orbis' : name
+        font=@sidebar_wordmark.get_font;points=title.length>10 ? 13.0 : 17.25;font.set_fractional_point_size(points) if font.respond_to?(:set_fractional_point_size);@sidebar_wordmark.set_font(font)
+        while !name.empty?&&@sidebar_wordmark.get_text_extent(title).width>155&&points>10.0;points-=0.75;font.set_fractional_point_size(points) if font.respond_to?(:set_fractional_point_size);@sidebar_wordmark.set_font(font);end
+        label=title
+        while label.length>2&&@sidebar_wordmark.get_text_extent(label).width>155;label=label.delete_suffix('…')[0...-1]+'…';end
+        @sidebar_wordmark.set_label(label);@sidebar_wordmark.set_tool_tip(title)
+      end
+      @sidebar_subtitle.set_label(name.empty? ? 'WORKSPACE / LOCAL' : 'WORKSPACE / EQUIPE') if native_window_alive?(@sidebar_subtitle)
+      if native_window_alive?(@sidebar_brand_bitmap)
+        @sidebar_brand_bitmap.set_bitmap(@sidebar_default_bitmap) if @sidebar_default_bitmap
+        if f&&f['deletedAt'].to_s.empty?&&%w[image/png image/jpeg image/webp].include?(f['mime'])
+          img=@images.lookup(@space,f){refresh_branding if @space==key[0]&&(@state['branding']||{})['logoFileId']==f['id']}
+          if img
+            ratio=[42.0/img.get_width,42.0/img.get_height].min
+            sw=(img.get_width*ratio).round.clamp(1,42);sh=(img.get_height*ratio).round.clamp(1,42)
+            bm=Wx::Bitmap.new(45,45)
+            Wx::MemoryDC.draw_on(bm){|dc|dc.set_background(Wx::Brush.new(@sidebar_bg));dc.clear;dc.draw_bitmap(Wx::Bitmap.new(img.scale(sw,sh)),(45-sw)/2,(45-sh)/2,true)}
+            @sidebar_brand_bitmap.set_bitmap(bm)
+          end
         end
       end
-      unless name.empty?;l=colored_label(@brand_panel,name);l.wrap(190);@brand_panel.get_sizer.add(l,0,Wx::ALL,6);end
-      @brand_panel.layout;@sidebar.layout;update_crumb
+      @sidebar.layout;update_crumb
+      write_debug if @debug_file
     end
     def update_crumb
       super
@@ -270,10 +355,42 @@ module WorkspaceNative
     end
     def profile
       return super unless @api.orbis?
-      current=@session['profile']||{};f=form('Meu perfil',[['name','Nome',current['name']||'',''],['position','Cargo (informativo)',current['position']||'',''],['company','Empresa',current['company']||'',''],['avatar','Avatar',AVATARS.fetch(current['avatar']||'initials','Iniciais'),AVATARS.values]])
+      current=@session['profile']||{};has_photo=AvatarPhoto.valid_encoded?(current['avatarImage'])
+      keep=has_photo ? 'Manter foto atual' : 'Usar iniciais / símbolo'
+      photo_options=[keep,'Escolher foto do dispositivo…'];photo_options<<'Remover foto (usar símbolo)' if has_photo
+      f=form('Meu perfil',[['name','Nome',current['name']||'',''],['position','Cargo (informativo)',current['position']||'',''],['company','Empresa',current['company']||'',''],['avatar','Avatar alternativo',AVATARS.fetch(current['avatar']||'initials','Iniciais'),AVATARS.values],['photo','Foto de perfil',keep,photo_options]])
       return unless f
       f['avatar']=AVATARS.key(f['avatar'])||'initials'
-      async('Salvando perfil…',-> {@api.request('profile_update',body:f)}){|r|@session['profile']=r['profile'];refresh_state(true)}
+      case f.delete('photo')
+      when 'Escolher foto do dispositivo…'
+        path=pick_files.first;return unless path
+        begin
+          encoded=AvatarPhoto.encode_file(path)
+          return unless confirm_avatar_photo(encoded)
+          f['avatarImage']=encoded
+        rescue StandardError=>e
+          Wx.message_box(e.message,@brand,Wx::OK|Wx::ICON_WARNING,self);return
+        end
+      when 'Remover foto (usar símbolo)'
+        f['avatarImage']=''
+      end
+      async('Salvando perfil…',-> {@api.request('profile_update',body:f)}){|r|@session['profile']=r['profile'];refresh_sidebar_summary;refresh_state(true)}
+    end
+    def confirm_avatar_photo(encoded)
+      d=Wx::Dialog.new(self,Wx::ID_ANY,'Prévia da foto',size:[320,290]);d.set_background_colour(@bg);s=Wx::BoxSizer.new(Wx::VERTICAL);d.set_sizer(s)
+      photo=AvatarPhoto.bitmap(encoded,128);return false unless photo
+      s.add(Wx::StaticBitmap.new(d,Wx::ID_ANY,photo),0,Wx::ALIGN_CENTER_HORIZONTAL|Wx::ALL,14)
+      label=small_label(d,'A foto será recortada em quadrado e enviada sem os metadados do original.');label.wrap(270);s.add(label,0,Wx::EXPAND|Wx::ALL,10)
+      s.add(button(d,'Usar esta foto'){d.end_modal(Wx::ID_OK)},0,Wx::ALIGN_CENTER_HORIZONTAL|Wx::ALL,6);s.add(button(d,'Cancelar'){d.end_modal(Wx::ID_CANCEL)},0,Wx::ALIGN_CENTER_HORIZONTAL|Wx::ALL,6)
+      d.center_on_parent;@modal_depth+=1;d.call_after{write_debug if @debug_file};show_workspace_modal(d)==Wx::ID_OK
+    ensure
+      @modal_depth=[@modal_depth-1,0].max if d;d&.destroy
+    end
+    def avatar_photo_bitmap(person,size)
+      return nil unless @api.orbis?&&AvatarPhoto.valid_encoded?(person['avatarImage'])
+      @avatar_photo_cache||={};key=[person['avatarImage'],size]
+      @avatar_photo_cache.shift if @avatar_photo_cache.size>=32&&!@avatar_photo_cache.key?(key)
+      @avatar_photo_cache[key] ||= AvatarPhoto.bitmap(person['avatarImage'],size)
     end
     def token_dialog(title,code,desc)
       d=Wx::Dialog.new(self,Wx::ID_ANY,title,size:[530,590]);d.set_background_colour(@bg);s=Wx::BoxSizer.new(Wx::VERTICAL)
@@ -310,7 +427,10 @@ module WorkspaceNative
       avatar=Wx::Panel.new(parent);avatar.set_min_size([size,size]);avatar.set_background_colour(@surface)
       avatar.evt_paint do
         avatar.paint do |dc|
-          dc.set_background(Wx::Brush.new(parent.get_background_colour));dc.clear;dc.set_pen(Wx::Pen.new(@accent));dc.set_brush(Wx::Brush.new(@surface));dc.draw_circle(size/2,size/2,size/2-2)
+          dc.set_background(Wx::Brush.new(parent.get_background_colour));dc.clear
+          photo=avatar_photo_bitmap(person,size-4)
+          if photo;dc.draw_bitmap(photo,2,2,true);next;end
+          dc.set_pen(Wx::Pen.new(@accent));dc.set_brush(Wx::Brush.new(@surface));dc.draw_circle(size/2,size/2,size/2-2)
           name=person['name'].to_s;v=person['avatar']=='initials'||person['avatar'].to_s.empty? ? name.split.first(2).map{|w|w[0]}.join.upcase : AVATARS.fetch(person['avatar'],'?');v='?' if v.empty?
           dc.set_font(get_font);dc.set_text_foreground(@accent);w,h=dc.get_text_extent(v);dc.draw_text(v,(size-w)/2,(size-h)/2)
         end
@@ -691,12 +811,40 @@ module WorkspaceNative
       root.instance_variable_set(:@pending_team_mode,mode)
       root.instance_variable_set(:@pending_team_mode,nil) unless root.close
     end
+    def local_join_profile
+      p=@session['profile']||{}
+      name=p['name'].to_s.strip
+      return nil if name.empty?
+      identity={'name'=>name,'avatar'=>AVATARS.key?(p['avatar']) ? p['avatar'] : 'initials','position'=>p['position'].to_s,'company'=>p['company'].to_s}
+      identity['avatarImage']=p['avatarImage'] if AvatarPhoto.valid_encoded?(p['avatarImage'])
+      identity
+    end
     def join_team
       return unless @api.owner_host
+      identity=local_join_profile
+      unless identity
+        Wx.message_box('Crie seu perfil primeiro. Seu nome, avatar, cargo e empresa serão usados para entrar em projetos.','Meu perfil',Wx::OK,self)
+        profile;return
+      end
       f=form('Participar de equipe existente',[['code','Código do convite','','']]);return unless f
-      return unless confirm('Vincular a equipe? Seus dados locais permanecem separados. Será necessário reabrir o Orbis.')
+      return unless confirm("Vincular a equipe como #{identity['name']}? Seu perfil pode acompanhar o convite. Seus dados locais permanecem separados.")
       code=f['code'].to_s.strip;raise 'Código de convite inválido.' unless code.match?(/\Aorbis1\|https:\/\/[^|]+\|[0-9a-f]{64}\|[A-Za-z0-9_-]{32,160}\z/)
-      async('Conectando…',-> {@api.local('/orbis/team/join',body:{'code'=>code})}){|_|request_team_mode('team','Equipe vinculada. Abra o Orbis novamente.')}
+      async('Conectando…',-> {
+        result=@api.local('/orbis/team/join',body:{'code'=>code});url=URI(result.fetch('url'))
+        raise 'Endereço de equipe inválido.' unless url.scheme=='http'&&url.host=='127.0.0.1'&&url.port!=39370&&url.userinfo.nil?&&url.path=='/'&&url.query.nil?&&url.fragment.nil?
+        peer=WorkspaceApi.bootstrap_local(url.to_s);raise 'Equipe indisponível.' unless peer['team']==true
+        remote=WorkspaceApi.new(base:url.to_s,token:peer.fetch('token'),flavor:'orbis')
+        session=remote.request('session');raise 'Perfil de equipe inválido.' unless %w[read write].include?(session['role'])&&session['profile'].is_a?(Hash)
+        [remote,session['profile']]
+      }) do |remote,existing|
+        configured=existing['name'].to_s.strip
+        message=configured.empty? ? "Usar seu perfil #{identity['name']} neste projeto? Nome, avatar, cargo e empresa serão enviados." : "O convite já está associado a #{configured}. Deseja substituir os dados de apresentação pelo seu perfil #{identity['name']}?"
+        if confirm(message)
+          async('Enviando perfil…',-> {remote.request('profile_update',body:identity)}){|_|request_team_mode('team','Equipe vinculada com seu perfil. Abra o Orbis novamente.')}
+        else
+          request_team_mode('team','Equipe vinculada com o perfil existente. Abra o Orbis novamente.')
+        end
+      end
     end
     def rejoin_saved_team
       return unless @api.owner_host

@@ -11,7 +11,7 @@ module WorkspaceNative
       'tasks'=>%i[tasks_filter task_query],
       'calendar'=>%i[calendar calendar_mode],
       'timeline'=>%i[timeline_scale timeline_days],
-      'chat'=>%i[channel chat_draft chat_files],
+      'chat'=>%i[channel chat_draft chat_files chat_scroll_by_room],
       'files'=>%i[folder trash file_query file_sort],
       'graph'=>%i[graph_zoom graph_pan graph_search graph_positions],
       'boards'=>%i[board board_pan board_zoom board_selected]
@@ -42,7 +42,8 @@ module WorkspaceNative
         set_status_text('Aguarde a sincronização ou termine a gravação antes de sair.')
         return false
       end
-      if ([self]+siblings).any?{|f|f.instance_variable_get(:@notes_dirty)||!f.instance_variable_get(:@chat_draft).to_s.empty?||!Array(f.instance_variable_get(:@chat_files)).empty?}&&!confirm('Há rascunhos ou notas com alterações não salvas. Descartá-los e fechar todas as janelas?')
+      return false unless ([self]+siblings).all?{|f|f.allowed_to_change?}
+      if ([self]+siblings).any?{|f|!f.instance_variable_get(:@chat_draft).to_s.empty?||!Array(f.instance_variable_get(:@chat_files)).empty?}&&!confirm('Há mensagens não enviadas. Descartá-las e fechar todas as janelas?')
         return false
       end
       ([self]+siblings).each{|f|f.instance_variable_set(:@notes_dirty,false)}
@@ -77,6 +78,13 @@ module WorkspaceNative
       layouts=previous['space_layouts'].is_a?(Hash) ? previous['space_layouts'].dup : {}
       layouts[@space]=@layout_model.to_h
       metadata=@layout_model.to_h.merge('space'=>@space,'space_layouts'=>layouts)
+      # Each layout file is the identity of one window. Only a room ID is
+      # persisted per space; bodies, attachments and drafts stay in memory.
+      rooms=previous['chat_rooms'].is_a?(Hash) ? previous['chat_rooms'].dup : {}
+      if @layout_model.leaves.include?('chat')&&Array(@state['chatChannels']).any?{|c|c['id']==@channel}
+        rooms[@space]=@channel
+      end
+      metadata['chat_rooms']=rooms.select{|space,room|Array(@session['spaces']).any?{|sp|sp['id']==space}&&valid_chat_room_id?(room)}
       metadata['active']=!@window_layout_closed if @detached
       if is_shown_on_screen&&!is_iconized
         r=get_screen_rect
@@ -120,7 +128,9 @@ module WorkspaceNative
       # Ruby interprets backslashes in glob patterns, including Windows paths.
       # Keep just the filename wildcard and pass the actual parent as base.
       dir=File.dirname(@pref_file)
-      Dir.glob('detached-*.json',base:dir).sort.first(12).each do |entry|
+      restored=0
+      Dir.glob('detached-*.json',base:dir).sort.each do |entry|
+        break if restored>=12
         file=File.join(dir,entry)
         frame=nil
         begin
@@ -131,6 +141,7 @@ module WorkspaceNative
           debug=@debug_file ? @debug_file+'.'+File.basename(file) : nil
           frame=WorkspaceFrame.new(@api,Marshal.load(Marshal.dump(@session)),preferences:file,debug_file:debug,initial_space:state['space'],detached:true)
           frame.restore_window_geometry(state);frame.show(true);frame.maximize(true) if state['maximized'];frame.layout;frame.save_layout
+          restored+=1
         rescue StandardError=>e
           warn "Restore detached: #{e.class}: #{e.message}"
           frame&.destroy if native_window_alive?(frame)
@@ -184,13 +195,44 @@ module WorkspaceNative
       return unless space==@space&&(!was_visible||@layout_model.leaves.include?(view))
       detach_view(view,bounds)
     end
+    # Open a new instance rather than moving the existing pane. No view state
+    # (especially chat drafts) is copied; it loads the authorized host state
+    # normally, with a fresh selected room, cache, composer and scroll model.
+    def open_tool_instance(view,bounds=nil)
+      return if @session_revoked||@space.to_s.empty?||!@layout_allowed.include?(view)
+      # A shared recovery journal must not be edited by two copies until the
+      # note editor's exclusive lease is available. Other tools (especially
+      # chat) are independent already. The guard is bypassed when the note
+      # module implements note_editor_open_elsewhere?.
+      if view=='notes'&&!respond_to?(:note_editor_open_elsewhere?)&&DockFrame.instances.any?{|f|native_window_alive?(f)&&f.layout_model.leaves.include?('notes')&&f.instance_variable_get(:@api).equal?(@api)&&f.instance_variable_get(:@space)==@space}
+        Wx.message_box('Para proteger os rascunhos, finalize a edição de Notas na outra janela antes de criar uma nova.',@brand,Wx::OK|Wx::ICON_INFORMATION,self)
+        return
+      end
+      live=DockFrame.instances.count{|f|native_window_alive?(f)&&f.instance_variable_get(:@detached)&&f.instance_variable_get(:@api).equal?(@api)}
+      if live>=12
+        set_status_text('Limite de 12 janelas adicionais. Feche uma para criar outra.')
+        return
+      end
+      unless bounds
+        r=get_screen_rect
+        bounds=detached_bounds(Wx::Point.new(r.x+r.width/2+48,r.y+r.height/3+48))
+      end
+      spawn_tool_window(view,bounds,{})
+    end
     def detach_view(view,bounds)
       return if @voice||@session_revoked
       if @busy
         @pending_detach=[view,bounds,@space,@layout_model.leaves.include?(view)]
         return
       end
-      payload=capture_view_state(view)
+      frame=spawn_tool_window(view,bounds,capture_view_state(view))
+      if frame
+        clear_transferred_view(view)
+        write_debug if @debug_file
+      end
+      frame
+    end
+    def spawn_tool_window(view,bounds,payload)
       dir=File.dirname(@pref_file||File.join(Dir.tmpdir,'workspace-layout.json'));FileUtils.mkdir_p(dir)
       id=uid
       preference=File.join(dir,"detached-#{id}.json")
@@ -200,8 +242,7 @@ module WorkspaceNative
       begin
         frame=WorkspaceFrame.new(@api,Marshal.load(Marshal.dump(@session)),preferences:preference,debug_file:debug,initial_space:@space,detached:true)
         frame.receive_view_state(view,payload)
-        x,y,w,h=bounds;frame.set_size(x,y,w,h);frame.show(true);frame.raise_window;frame.layout;frame.save_layout
-        clear_transferred_view(view)
+        x,y,w,h=bounds;frame.set_size(x,y,w,h);frame.show(true);frame.call_after{UIMotion.fade_in(frame)};frame.raise_window;frame.layout;frame.save_layout
         frame.refresh_view_after_transfer(view)
         write_debug if @debug_file
       rescue StandardError

@@ -258,11 +258,11 @@ module WorkspaceNative
       s=Wx::BoxSizer.new(Wx::VERTICAL);brand_row=Wx::BoxSizer.new(Wx::HORIZONTAL)
       logo_path=ENV['WORKSPACE_LOGO'];if logo_path&&File.file?(logo_path)
         begin
-          im=Wx::Image.new(logo_path);size=@brand=='Orbis' ? 45 : 40;bm=Wx::Bitmap.new(im.scale(size,size));brand_row.add(Wx::StaticBitmap.new(@sidebar,Wx::ID_ANY,bm),0,Wx::ALIGN_CENTER_VERTICAL|Wx::RIGHT,@brand=='Orbis' ? 12 : 8)
+          im=Wx::Image.new(logo_path);size=@brand=='Orbis' ? 45 : 40;bm=Wx::Bitmap.new(im.scale(size,size));@sidebar_default_bitmap=bm;@sidebar_brand_bitmap=Wx::StaticBitmap.new(@sidebar,Wx::ID_ANY,bm);@sidebar_brand_bitmap.set_min_size([size,size]);brand_row.add(@sidebar_brand_bitmap,0,Wx::ALIGN_CENTER_VERTICAL|Wx::RIGHT,@brand=='Orbis' ? 12 : 8)
         rescue StandardError
         end
       end
-      words=Wx::BoxSizer.new(Wx::VERTICAL);wordmark=colored_label(@sidebar,@brand,large:true);if @brand=='Orbis';f=wordmark.get_font;f.set_fractional_point_size(17.25) if f.respond_to?(:set_fractional_point_size);wordmark.set_font(f);end;words.add(wordmark,0,Wx::ALL,1);subtitle=colored_label(@sidebar,@brand=='Mirandesk' ? 'ERIKE MIRANDA / STUDIO' : 'WORKSPACE / LOCAL');subtitle.set_font(Wx::Font.new(@brand=='Orbis' ? 7 : 6,Wx::FONTFAMILY_MODERN,Wx::FONTSTYLE_NORMAL,Wx::FONTWEIGHT_NORMAL,false,@font_face));words.add(subtitle,0,Wx::ALL,1);brand_row.add(words,1,Wx::EXPAND)
+      words=Wx::BoxSizer.new(Wx::VERTICAL);wordmark=colored_label(@sidebar,@brand,large:true);if @brand=='Orbis';f=wordmark.get_font;f.set_fractional_point_size(17.25) if f.respond_to?(:set_fractional_point_size);wordmark.set_font(f);end;@sidebar_wordmark=wordmark;words.add(wordmark,0,Wx::ALL,1);subtitle=colored_label(@sidebar,@brand=='Mirandesk' ? 'ERIKE MIRANDA / STUDIO' : 'WORKSPACE / LOCAL');subtitle.set_font(Wx::Font.new(@brand=='Orbis' ? 7 : 6,Wx::FONTFAMILY_MODERN,Wx::FONTSTYLE_NORMAL,Wx::FONTWEIGHT_NORMAL,false,@font_face));@sidebar_subtitle=subtitle;words.add(subtitle,0,Wx::ALL,1);brand_row.add(words,1,Wx::EXPAND)
       s.add(brand_row,0,Wx::EXPAND|Wx::TOP|Wx::LEFT|Wx::RIGHT,@brand=='Orbis' ? 17 : 22)
       s.add_spacer(@brand=='Mirandesk' ? 34 : 29)
       l=colored_label(@sidebar,'ESPAÇOS DE TRABALHO');l.set_font(Wx::Font.new(7,Wx::FONTFAMILY_MODERN,Wx::FONTSTYLE_NORMAL,Wx::FONTWEIGHT_NORMAL,false,@font_face));l.set_foreground_colour(Wx::Colour.new('#888888'));s.add(l,0,Wx::LEFT|Wx::BOTTOM,@brand=='Mirandesk' ? 10 : 9)
@@ -273,9 +273,17 @@ module WorkspaceNative
       nav_sizer=Wx::BoxSizer.new(Wx::VERTICAL);@nav_list.set_sizer(nav_sizer)
       allowed.each do |view|
         label=drag_handle(@nav_list,LABELS[view],view:view)
-        label.set_min_size([190,@brand=='Orbis' ? 41 : 42]);label.set_cursor(Wx::Cursor.new(Wx::CURSOR_HAND))
+        label.set_min_size([190,@brand=='Orbis' ? 41 : 42]);label.set_cursor(Wx::Cursor.new(Wx::CURSOR_HAND));label.set_tool_tip('Clique para abrir · arraste qualquer área do botão')
         @nav[view]=label;nav_sizer.add(label,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT,@brand=='Orbis' ? 14 : 12)
         bind_drag(label,view,true)
+        if respond_to?(:open_tool_instance)
+          label.evt_right_down do |_|
+            m=Wx::Menu.new;id=next_id;m.append(id,'Nova instância em nova janela')
+            if label.get_popup_menu_selection_from_user(m)==id
+              call_after{guarded{open_tool_instance(view)}}
+            end
+          end
+        end
       end
       @nav_list.fit_inside;s.add(@nav_list,1,Wx::EXPAND)
       @nav_list.evt_scrollwin{|e|e.skip;call_after{write_debug} if @debug_file}
@@ -319,7 +327,7 @@ module WorkspaceNative
       return if side=='center'&&target=='notes'&&!@layout_model.leaves.include?(view)&&!allowed_to_change?
       if side=='center'&&@layout_model.leaves.include?(view);focus_view(view);return;end
       if @layout_model.split(view,target,side);render_layout
-      else;set_status_text('Não foi possível encaixar: no máximo quatro ferramentas diferentes.');end
+      else;set_status_text('Não foi possível encaixar: no máximo quatro ferramentas por janela. Use Nova instância para repetir.');end
     end
     def close_view(view)
       render_layout if (view!='notes'||allowed_to_change?) && @layout_model.close(view)
@@ -392,6 +400,9 @@ module WorkspaceNative
       # workspace can be opened explicitly from the native dock menu.
       if respond_to?(:detach_view)
         m.append_separator
+        if respond_to?(:open_tool_instance)
+          id=next_id;next_id+=1;map[id]=[target,'duplicate'];m.append(id,'Nova instância em nova janela')
+        end
         id=next_id;next_id+=1;map[id]=[target,'detached'];m.append(id,'Destacar em nova janela')
         if respond_to?(:monitor_work_areas)&&monitor_work_areas.size>1
           monitors=Wx::Menu.new
@@ -405,7 +416,9 @@ module WorkspaceNative
       selection=anchor.get_popup_menu_selection_from_user(m)
       if map[selection]
         key,d,area=map[selection]
-        if d=='detached'||d=='monitor'
+        if d=='duplicate'
+          call_after{guarded{open_tool_instance(key)}}
+        elsif d=='detached'||d=='monitor'
           call_after do
             rect=@leaf_windows[key].get_screen_rect
             pt=area ? Wx::Point.new(area[0]+area[2]/2,area[1]+area[3]/3) : Wx::Point.new(rect.x+rect.width/2+48,rect.y+rect.height/3+48)
@@ -575,7 +588,7 @@ module WorkspaceNative
       source.evt_left_down do |e|
         warn "DOWN #{view}" if ENV["DOCK_TRACE"]
         end_pointer_drag(false) if @drag
-        source_rect=source.get_screen_rect;point=Wx::Point.new(source_rect.x+e.x,source_rect.y+e.y)
+        source_rect=source.get_screen_rect;point=Wx.get_mouse_position
         @drag={view:view,start:point,last_position:point,last_motion:Process.clock_gettime(Process::CLOCK_MONOTONIC),source_rect:source_rect,started:false,navigation:navigation,source:source,geometry:capture_dock_geometry}
         source.capture_mouse unless source.has_capture?
         unless @dock_poll_timer
@@ -599,14 +612,14 @@ module WorkspaceNative
       source.evt_motion do |e|
         warn "MOTION #{view} #{e.left_is_down}" if ENV["DOCK_TRACE"]
         if @drag&&@drag[:source]==source&&e.left_is_down
-          r=@drag[:source_rect];point=Wx::Point.new(r.x+e.x,r.y+e.y);@drag[:last_position]=point;@drag[:last_motion]=Process.clock_gettime(Process::CLOCK_MONOTONIC);update_pointer_drag(point)
+          point=Wx.get_mouse_position;@drag[:last_position]=point;@drag[:last_motion]=Process.clock_gettime(Process::CLOCK_MONOTONIC);update_pointer_drag(point)
         end
         e.skip
       end
       source.evt_left_up do |e|
         warn "UP #{view}" if ENV["DOCK_TRACE"]
         if @drag&&@drag[:source]==source
-          r=@drag[:source_rect];point=Wx::Point.new(r.x+e.x,r.y+e.y);update_pointer_drag(point);end_pointer_drag(true,point)
+          point=Wx.get_mouse_position;update_pointer_drag(point);end_pointer_drag(true,point)
         end
         e.skip
       end
@@ -770,6 +783,9 @@ module WorkspaceNative
 
       if defined?(@debug_chat_input)&&native_window_alive?(@debug_chat_input)&&@debug_chat_input.is_shown_on_screen
         data['chatRoom']=@channel
+        if native_window_alive?(@chat_history_view)&&@chat_history_view.is_shown_on_screen
+          data['chatHistory']=geo.call(@chat_history_view);data['chatScroll']=chat_view_position(@chat_history_view)
+        end
         data['chatRooms']=(@debug_chat_rooms||{}).reject{|_,w|!native_window_alive?(w)}.transform_values(&geo)
         data['chatFiles']=@chat_files
         data['chatDraft']=@chat_draft
@@ -784,6 +800,7 @@ module WorkspaceNative
         data['fileSearch']=geo.call(@debug_file_search);data['fileFolder']=@folder;data['fileTrash']=@trash
         data['fileQuota']=geo.call(@debug_file_quota) if native_window_alive?(@debug_file_quota)&&@debug_file_quota.is_shown_on_screen
         data['fileRows']=(@debug_file_rows||{}).transform_values{|controls|controls.reject{|_,w|!native_window_alive?(w)}.transform_values(&geo)}
+        data['fileView']=file_view_mode;data['fileTiles']=@debug_file_tiles||{}
       end
 
       if defined?(@debug_calendar_canvas)&&native_window_alive?(@debug_calendar_canvas)&&@debug_calendar_canvas.is_shown_on_screen
@@ -817,6 +834,9 @@ module WorkspaceNative
         labels=[];walk=->(w){next unless native_window_alive?(w)&&w.is_shown_on_screen;labels<<w.get_label.to_s if w.is_a?(Wx::StaticText);w.get_children.each{|ch|walk.call(ch)}}
         @leaf_windows.each_value{|w|walk.call(w)};data['visibleLabels']=labels
       end
+      data['pdfReader']=@debug_pdf_reader if @debug_pdf_reader
+      data['pdfSearch']=@debug_pdf_search if @debug_pdf_search
+      data['pdfControls']=@debug_pdf_controls.transform_values(&geo) if @debug_pdf_controls
       data['buttons']=Array(@debug_buttons).filter_map{|label,w|[label,geo.call(w)] if native_window_alive?(w)&&w.is_shown_on_screen}
       if @debug_kanban_config&&native_window_alive?(@debug_kanban_config[:viewport])
         config=@debug_kanban_config
@@ -827,13 +847,18 @@ module WorkspaceNative
       end
       if @debug_form_fields
         data['formFields']=@debug_form_fields.transform_values(&geo)
+        focus=Wx::Window.find_focus rescue nil;data['formFocus']=@debug_form_fields.find{|_,w|w==focus}&.first
         data['formViewport']=geo.call(@debug_form_viewport) if native_window_alive?(@debug_form_viewport)
         data['formSelections']=@debug_form_fields.filter_map{|k,w|[k,w.get_selection] if native_window_alive?(w)&&w.is_a?(Wx::Choice)}.to_h
       end
+      if @sidebar_wordmark&&native_window_alive?(@sidebar_wordmark);data['brandWordmark']=@sidebar_wordmark.get_label;data['brandLogo']=geo.call(@sidebar_brand_bitmap) if native_window_alive?(@sidebar_brand_bitmap);end
       data['formError']=@debug_form_error if @debug_form_error
+      if @debug_theme_tiles;data['themeTiles']=@debug_theme_tiles.filter_map{|w|[w.get_name,geo.call(w)] if native_window_alive?(w)&&w.is_shown_on_screen}.to_h;end
+      if @debug_settings_categories;data['settingsCategories']=@debug_settings_categories.filter_map{|k,w|[k,geo.call(w)] if native_window_alive?(w)&&w.is_shown_on_screen}.to_h;data['settingsSelected']=@debug_settings_selected;end
+      data['chatHistory']=geo.call(@debug_chat_frame) if @debug_chat_frame&&native_window_alive?(@debug_chat_frame)&&@debug_chat_frame.is_shown_on_screen
       data['chatInput']=geo.call(@debug_chat_input) if @debug_chat_input&&native_window_alive?(@debug_chat_input)&&@debug_chat_input.is_shown_on_screen
       if @note_draft_controls&&native_window_alive?(@note_draft_controls[:title])
-        data['noteEditor']={'titleRect'=>geo.call(@note_draft_controls[:title]),'bodyRect'=>geo.call(@note_draft_controls[:body]),'title'=>@note_draft_controls[:title].get_value,'dirty'=>@notes_dirty}
+        data['noteEditor']={'titleRect'=>geo.call(@note_draft_controls[:title]),'bodyRect'=>geo.call(@note_draft_controls[:body]),'title'=>@note_draft_controls[:title].get_value,'body'=>@note_draft_controls[:body].get_value,'dirty'=>@notes_dirty}
       end
       File.write(@debug_file+'.tmp',JSON.generate(data));File.rename(@debug_file+'.tmp',@debug_file)
     rescue StandardError=>e
