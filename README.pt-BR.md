@@ -14,45 +14,45 @@ Orbis reúne notas, tarefas, calendário, projetos, arquivos, conversas e refer�
 
 ## Veja o Orbis em funcionamento
 
-As demonstrações mostram a interface real em tela ampla e retrato, com dados de um projeto inteiramente fictício. A aparência inicial é **Claro / Âmbar, IBM Plex Sans**. As cenas em paisagem registram a interface web conectada; as cenas em retrato registram a interface responsiva e o modo pessoal local em ambiente de teste.
+As demonstrações mostram a interface real em inglês em tela ampla e retrato, com dados de um projeto inteiramente fictício. A aparência inicial é **Claro / Âmbar, IBM Plex Sans**. As cinco primeiras cenas usam a implementação desktop nativa para Windows 2.0.6, registrada em ambiente de teste Linux. As cenas em retrato usam as interfaces conectada e pessoal local de Android 1.1.15 em ambiente responsivo de teste.
 
 ### Workspace modular
 
 Arraste ferramentas, divida o espaço em até quatro painéis redimensionáveis e salve suas disposições como perfis de tela.
 
-![Demonstração de painéis e perfis de tela](docs/demos/01_workspace-modular.gif)
+![Demonstração de painéis e perfis de tela](docs/demos/en/01_modular-workspace.gif)
 
 ### Notas conectadas e organização
 
 Escreva notas em Markdown com salvamento automático opcional; relacione ideias e navegue pelo grafo de notas.
 
-![Demonstração de notas e rede de conhecimento](docs/demos/02_notas-e-rede.gif)
+![Demonstração de notas e rede de conhecimento](docs/demos/en/02_notes-and-graph.gif)
 
 Planeje com tarefas, Kanban, calendário e cronograma, sem alternar entre aplicativos.
 
-![Demonstração de Kanban, calendário e cronograma](docs/demos/03_kanban-agenda-cronograma.gif)
+![Demonstração de Kanban, calendário e cronograma](docs/demos/en/03_kanban-calendar-timeline.gif)
 
 Organize imagens e anotações em um quadro livre de referências.
 
-![Demonstração do quadro de referências](docs/demos/04_quadro-referencias.gif)
+![Demonstração do quadro de referências](docs/demos/en/04_reference-board.gif)
 
 ### Personalize o seu espaço
 
 Escolha entre mais de 30 combinações prontas de aparência (32 prévias na interface web a partir de quatro bases visuais e oito cores de destaque; 30 temas curados no Windows), cor personalizada, fontes e tamanhos de texto. O tema padrão é claro com destaque âmbar e IBM Plex Sans; JetBrains Mono e fontes do sistema também estão disponíveis. Configure temas diurno e noturno, horários e alternância automática. Inglês é o idioma inicial; português, francês e espanhol estão nas configurações.
 
-![Demonstração da personalização visual](docs/demos/05_temas-personalizacao.gif)
+![Demonstração da personalização visual](docs/demos/en/05_themes-customization.gif)
 
 ### Orbis no Android
 
 A interface se adapta à orientação vertical e horizontal, com controles próprios para toque, menus estilizados, reprodutores internos e visualização de arquivos.
 
 <p align="center">
-  <img src="docs/demos/06_android-tarefas.gif" alt="Criar tarefa e consultar agenda no Android" width="315">
-  <img src="docs/demos/07_android-chat-pdf.gif" alt="Chat, reprodução de áudio e leitor PDF no Android" width="315">
+  <img src="docs/demos/en/06_android-tasks.gif" alt="Criar tarefa e consultar agenda no Android" width="315">
+  <img src="docs/demos/en/07_android-chat-pdf.gif" alt="Chat, reprodução de áudio e leitor PDF no Android" width="315">
 </p>
 <p align="center">
-  <img src="docs/demos/08_android-arquivos-video.gif" alt="Miniaturas, imagem ampliada e vídeo no Android" width="315">
-  <img src="docs/demos/09_android-modo-pessoal.gif" alt="Criar perfil, nota local e consultar conexão opcional no Android" width="315">
+  <img src="docs/demos/en/08_android-files-video.gif" alt="Miniaturas, imagem ampliada e vídeo no Android" width="315">
+  <img src="docs/demos/en/09_android-personal-mode.gif" alt="Criar perfil, nota local e consultar conexão opcional no Android" width="315">
 </p>
 
 ## Comece sem conectar nada

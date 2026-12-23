@@ -14,7 +14,7 @@ Orbis brings notes, tasks, calendars, projects, files, conversations and visual 
 
 ## See Orbis in action
 
-These clips show actual localized Orbis interfaces with a fictional creative project. The default is **Light / Amber with IBM Plex Sans**. Landscape demonstrations show the connected web workspace, and portrait demonstrations show the responsive Android-connected and local interfaces in a test environment. The simulated camera sequence is explicitly labeled; it does not represent a physical Android camera test.
+These clips show actual Orbis interfaces with a fictional creative project. The default is **Light / Amber with IBM Plex Sans**. The five desktop demonstrations use the native desktop implementation for Windows 2.0.6, recorded in a Linux test environment. The portrait demonstrations use the Android 1.1.15 connected and local interfaces in a responsive test environment. The pairing and shared conversation clips show the connected interfaces; the simulated camera sequence is explicitly labeled and is not a physical Android camera test.
 
 ### Modular workspace
 
