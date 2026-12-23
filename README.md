@@ -10,6 +10,8 @@ Orbis brings notes, tasks, calendars, projects, files, conversations and visual 
 
 **[Download Windows 2.0.1](https://github.com/erikemiranda/orbis/releases/download/v2.0.1/Orbis-Setup.exe)** · **[Download Android 1.1.13](https://github.com/erikemiranda/orbis/releases/download/v1.1.13/Orbis-1.1.13.apk)** · [Release history](https://github.com/erikemiranda/orbis/releases)
 
+**[Illustrated User Manual (English PDF · 33 pages)](https://github.com/erikemiranda/orbis/releases/download/v2.0.1/Orbis-User-Manual-EN-2.0.1-1.1.13.pdf)**
+
 ## See Orbis in action
 
 These clips show actual localized Orbis interfaces with a fictional creative project. The default is **Light / Amber with IBM Plex Sans**. Landscape demonstrations show the connected web workspace, and portrait demonstrations show the responsive Android-connected and local interfaces in a test environment. The simulated camera sequence is explicitly labeled; it does not represent a physical Android camera test.

@@ -10,6 +10,8 @@ Orbis reúne notas, tarefas, calendário, projetos, arquivos, conversas e refer�
 
 **[Baixar Orbis para Windows (2.0.1)](https://github.com/erikemiranda/orbis/releases/download/v2.0.1/Orbis-Setup.exe)** · **[Baixar APK para Android (1.1.13)](https://github.com/erikemiranda/orbis/releases/download/v1.1.13/Orbis-1.1.13.apk)** · [Histórico de versões](https://github.com/erikemiranda/orbis/releases)
 
+**[Manual visual em inglês (PDF · 33 páginas)](https://github.com/erikemiranda/orbis/releases/download/v2.0.1/Orbis-User-Manual-EN-2.0.1-1.1.13.pdf)**
+
 ## Veja o Orbis em funcionamento
 
 As demonstrações mostram a interface real em tela ampla e retrato, com dados de um projeto inteiramente fictício. A aparência inicial é **Claro / Âmbar, IBM Plex Sans**. As cenas em paisagem registram a interface web conectada; as cenas em retrato registram a interface responsiva e o modo pessoal local em ambiente de teste.
