@@ -169,7 +169,7 @@ public class TaskWidget extends AppWidgetProvider {
   PendingIntent open=link(c,id,sp,"",false);
   root.setOnClickPendingIntent(R.id.widget_heading,open);root.setOnClickPendingIntent(R.id.widget_space,configure(c,id));
   root.setOnClickPendingIntent(R.id.widget_refresh,event(c,id,REFRESH,sp,""));root.setOnClickPendingIntent(R.id.widget_status,open);
-  root.setTextViewText(R.id.widget_space,data==null?"Selecionar espaço ›":data.optString("name")+" ›");
+  root.setTextViewText(R.id.widget_space,data==null?"Espaço do PC ›":"PC · "+data.optString("name")+" ›");
   String status=override;int count=0;boolean writable=canWrite(data);
   boolean recent=online||(override==null&&data!=null&&System.currentTimeMillis()-data.optLong("checked",0)<120000);
   if("chat".equals(k)){

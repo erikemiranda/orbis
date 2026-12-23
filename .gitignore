@@ -15,3 +15,7 @@ web/testing/
 *.exe
 *.pass
 access-code.txt
+
+# Generated, bundled local Android UI (prepare.sh)
+android/assets/local-ui/
+android/assets/local-ui-stage.*/

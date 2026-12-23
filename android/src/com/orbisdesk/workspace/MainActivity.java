@@ -20,7 +20,7 @@ import java.util.*;
 import java.util.concurrent.*;
 
 public final class MainActivity extends Activity {
- static final int FILE_PICK=31,RECORD_PERMISSION=32,CREATE_DOCUMENT=33,INSTALL_PERMISSION=34,VOICE_PERMISSION=35,QR_PERMISSION=36,QR_SCAN=37,AVATAR_PICK=38;
+ static final int FILE_PICK=31,RECORD_PERMISSION=32,CREATE_DOCUMENT=33,INSTALL_PERMISSION=34,VOICE_PERMISSION=35,QR_PERMISSION=36,QR_SCAN=37,AVATAR_PICK=38,LOCAL_WORKSPACE=39;
  static final int BLACK=0xff24282d,WHITE=0xffe8eef0,MUTED=0xffb6bec6,ACCENT=0xff8fe3ca;
  private final Handler ui=new Handler(Looper.getMainLooper());
  private final ExecutorService worker=Executors.newSingleThreadExecutor();
@@ -28,6 +28,7 @@ public final class MainActivity extends Activity {
  private final ExecutorService releaseWorker=Executors.newSingleThreadExecutor();
  private WebView web;private FrameLayout root;private ScrollView overlayScroll;private LinearLayout overlay;private TextView overlayTitle,overlayDetail,publicUpdateStatus;private Button retry,changeComputer,pairConnect,offlineButton,pairScan,publicUpdateButton;private EditText pairCode;private ProgressBar splashProgress;
  private volatile boolean trusted,visible,destroyed,personalMode;
+ private boolean localWorkspaceOpen;
  private View personalView;private Button personalHome;private java.util.function.Consumer<String> avatarCallback;private long connectionEpoch;
  private volatile Pairing verifiedPair;private boolean connecting;private long lastScopeRefresh;
  private AlertDialog offlineDialog,offlineNoteDialog;
@@ -88,19 +89,19 @@ public final class MainActivity extends Activity {
  static final class Job {volatile boolean cancelled;volatile Future<?> future;}
  static final class PendingExport {final File temp;final Api.Metadata meta;PendingExport(File t,Api.Metadata m){temp=t;meta=m;}}
  @Override public void onCreate(Bundle saved){
-  super.onCreate(saved);IntentFilter revokeFilter=new IntentFilter(TaskWidget.ACCESS_REVOKED);if(Build.VERSION.SDK_INT>=33)registerReceiver(revokedReceiver,revokeFilter,Context.RECEIVER_NOT_EXPORTED);else registerReceiver(revokedReceiver,revokeFilter);getWindow().setStatusBarColor(BLACK);getWindow().setNavigationBarColor(BLACK);
+  super.onCreate(saved);localWorkspaceOpen=saved!=null&&saved.getBoolean("localWorkspaceOpen");IntentFilter revokeFilter=new IntentFilter(TaskWidget.ACCESS_REVOKED);if(Build.VERSION.SDK_INT>=33)registerReceiver(revokedReceiver,revokeFilter,Context.RECEIVER_NOT_EXPORTED);else registerReceiver(revokedReceiver,revokeFilter);getWindow().setStatusBarColor(BLACK);getWindow().setNavigationBarColor(BLACK);
   if(Build.VERSION.SDK_INT>=30)getWindow().setDecorFitsSystemWindows(false);
   else getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE|View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN|View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
-  cleanupOwnedPending();File[] stale=getCacheDir().listFiles((dir,name)->name.startsWith("voice-")&&name.endsWith(".m4a"));if(stale!=null)for(File f:stale)f.delete();createView();Pairing paired=Secrets.pairing(this);boolean forceShared=TaskWidget.OPEN.equals(getIntent().getAction())&&paired!=null;if(paired==null||(!forceShared&&getPreferences(MODE_PRIVATE).getBoolean("personalMode",false)))showPersonal();else verifyAndOpen(paired,false);
+  cleanupOwnedPending();File[] stale=getCacheDir().listFiles((dir,name)->name.startsWith("voice-")&&name.endsWith(".m4a"));if(stale!=null)for(File f:stale)f.delete();createView();Pairing paired=Secrets.pairing(this);boolean forceShared=TaskWidget.OPEN.equals(getIntent().getAction())&&paired!=null;if(!forceShared)showPersonal();else verifyAndOpen(paired,false);
  }
  private String widgetUrl(Intent i){return i!=null&&TaskWidget.OPEN.equals(i.getAction())?WidgetTask.deepLink(i.getStringExtra(TaskWidget.KIND),i.getStringExtra(TaskWidget.SPACE),i.getStringExtra(TaskWidget.TASK),i.getBooleanExtra(TaskWidget.NEW,false)):OriginPolicy.base();}
  @Override public void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);if(web!=null&&TaskWidget.OPEN.equals(i.getAction())){if(personalMode&&Secrets.pairing(this)!=null)openPaired();else if(verifiedPair!=null&&verifiedPair==OriginPolicy.pairing())web.loadUrl(widgetUrl(i));}}
- @Override public void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);if(web!=null)web.saveState(out);}
+ @Override public void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);out.putBoolean("localWorkspaceOpen",localWorkspaceOpen);if(web!=null)web.saveState(out);}
  @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);if(root!=null)root.requestApplyInsets();}
  @Override public void onStart(){super.onStart();updateGate.start();pendingUpdate=null;}
  @Override public void onStop(){updateGate.stop();if(releaseCheck!=null)releaseCheck.cancel(true);releaseEpoch=-1;releaseCheck=null;TaskWidget.schedule(this);super.onStop();}
- @Override public void onResume(){super.onResume();visible=true;if(web!=null)web.onResume();checkPublicUpdate(false);
-  String token=activeSession;if(token.isEmpty())token=Secrets.get(this);if(!personalMode&&verifiedPair!=null&&Secrets.pairing(this)==null){unpair();toast("Seu acesso foi revogado. Gere um novo convite no computador.");return;}if(!personalMode&&verifiedPair!=null&&OriginPolicy.session(token))recheckForeground(verifiedPair);maybeOfferUpdate(false);TaskWidget.requestForeground(this);
+ @Override public void onResume(){super.onResume();visible=true;if(web!=null)web.onResume();if(!personalMode)checkPublicUpdate(false);
+  String token=activeSession;if(token.isEmpty())token=Secrets.get(this);if(!personalMode&&verifiedPair!=null&&Secrets.pairing(this)==null){unpair();toast("Seu acesso foi revogado. Gere um novo convite no computador.");return;}if(!personalMode&&verifiedPair!=null&&OriginPolicy.session(token))recheckForeground(verifiedPair);if(!personalMode){maybeOfferUpdate(false);TaskWidget.requestForeground(this);}
   if(deferExport&&pendingExport!=null){PendingExport exp=pendingExport;pendingExport=null;deferExport=false;chooseDocument(exp);}
   if(pendingCompletedUri!=null){Uri uri=pendingCompletedUri;Api.Metadata m=pendingCompletedMeta;String message=pendingCompletedMessage;pendingCompletedUri=null;pendingCompletedMeta=null;pendingCompletedMessage=null;downloadComplete(uri,m,message);}
 
@@ -186,17 +187,17 @@ public final class MainActivity extends Activity {
   if(destroyed)return;connectionEpoch++;connecting=false;personalMode=true;trusted=false;verifiedPair=null;activeSession="";
   getPreferences(MODE_PRIVATE).edit().putBoolean("personalMode",true).apply();clearVoice(false);closeOfflineDialogs();
   if(currentJob!=null)cancel(currentJob,true);
-  if(web!=null){web.stopLoading();web.setVisibility(View.GONE);}
+  if(web!=null){web.stopLoading();web.removeJavascriptInterface("MirandeskAndroid");root.removeView(web);web.destroy();web=null;}
   if(overlayScroll!=null)overlayScroll.setVisibility(View.GONE);
   if(personalView!=null)root.removeView(personalView);
-  PersonalWorkspace screen=new PersonalWorkspace(this,this::beginJoin,this::openPaired,()->checkPublicUpdate(true));
-  personalView=screen.view();root.addView(personalView,new FrameLayout.LayoutParams(-1,-1));
+  if(!localWorkspaceOpen){localWorkspaceOpen=true;startActivityForResult(new Intent(this,LocalWorkspaceActivity.class),LOCAL_WORKSPACE);}
+
  }
  private void beginJoin(){
   try{if(!PersonalStore.load(this).configured()){showPersonal();return;}}catch(Exception e){toast("Seu perfil pessoal não pôde ser aberto.");return;}
-  setIntent(new Intent(this,MainActivity.class));leavePersonal();showPairing("");
+  setIntent(new Intent(this,MainActivity.class));leavePersonal();if(web==null)createView();showPairing("");
  }
- private void openPaired(){Pairing p=Secrets.pairing(this);if(p==null){beginJoin();return;}leavePersonal();verifyAndOpen(p,false);}
+ private void openPaired(){Pairing p=Secrets.pairing(this);if(p==null){beginJoin();return;}leavePersonal();if(web==null)createView();verifyAndOpen(p,false);}
  private void verifyAndOpen(Pairing p,boolean newPair){
   if(connecting||destroyed||personalMode)return;connecting=true;trusted=false;verifiedPair=null;long epoch=++connectionEpoch;showLoading();
   worker.execute(()->{try{
@@ -388,6 +389,11 @@ public final class MainActivity extends Activity {
  }
  @Override protected void onActivityResult(int request,int result,Intent data){
   super.onActivityResult(request,result,data);
+  if(request==LOCAL_WORKSPACE){localWorkspaceOpen=false;String action=result==RESULT_OK&&data!=null?data.getStringExtra(LocalWorkspaceActivity.ACTION):"";
+   if(LocalWorkspaceActivity.CONNECT.equals(action)){openPaired();return;}
+   if(LocalWorkspaceActivity.UPDATE.equals(action)){personalMode=true;overlayScroll.setVisibility(View.VISIBLE);overlay.setVisibility(View.VISIBLE);overlayTitle.setText("ORBIS / ATUALIZAÇÕES");overlayDetail.setText("Verificação manual. Volte ao espaço pessoal quando terminar.");splashProgress.setVisibility(View.GONE);pairCode.setVisibility(View.GONE);pairConnect.setVisibility(View.GONE);pairScan.setVisibility(View.GONE);retry.setVisibility(View.GONE);changeComputer.setVisibility(View.GONE);offlineButton.setVisibility(View.GONE);checkPublicUpdate(true);return;}
+   finish();return;
+  }
   if(request==AVATAR_PICK){java.util.function.Consumer<String> callback=avatarCallback;avatarCallback=null;if(result==RESULT_OK&&data!=null&&data.getData()!=null&&callback!=null){Uri uri=data.getData();worker.execute(()->{try{String image=AvatarThumbnail.fromUri(this,uri);ui.post(()->{if(!destroyed&&personalMode)callback.accept(image);});}catch(Exception e){ui.post(()->toast(e.getMessage()==null?"Não foi possível criar o avatar.":e.getMessage()));}});}return;}
 
   if(request==QR_SCAN){if(result==RESULT_OK&&data!=null){String code=data.getStringExtra(QrScanActivity.CODE);if(code!=null){pairCode.setText(code);submitPair();}}return;}

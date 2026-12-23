@@ -1,5 +1,14 @@
 # Orbis — Changelog
 
+## 2.0.0-preview.11 e Android 1.1.10 — Workspace local e avatares
+- Fotos de perfil e miniaturas circulares, com antialiasing no Windows e recorte nativo no Android.
+- Compatibilidade com fotos existentes preservada; arquivo original não é alterado.
+- Android independente: a mesma interface modular do Orbis conectado funciona com os próprios dados do dispositivo, sem precisar conectar ao PC. Notas, tarefas, Kanban, calendário, cronograma, chat pessoal, arquivos, rede de notas, quadros de referência, leitores, aparência e perfis de tela.
+- Migração não destrutiva dos registros pessoais e rascunhos existentes para catálogo local criptografado; arquivos armazenados em partes autenticadas. Conexão com PC explícita e opcional.
+- Recursos exclusivos da colaboração/equipe e IA por servidor dependem da conexão. Widgets externos da tela inicial continuam identificados como PC; ainda não exibem registros locais.
+- Testes sintéticos Chromium com origem local e CSP, migração, arquivos SHA, PDF, layout e zero tráfego externo aprovados; teste físico Android permanece pendente.
+- Testes de renderização wxGTK e de perfil com API isolada; compilação APK.
+
 ## 2.0.0-preview.10 — Windows e web
 - Notas: salvamento automático ligado por padrão, atualização de título e prévia ao digitar, rascunhos protegidos quando desligado e botão Salvar agora somente no modo manual.
 - Miniaturas de PDF/vídeo, expansão nos leitores de imagem/vídeo/PDF/áudio; áudio no chat sem nome do arquivo, nome do remetente prefixado no arquivo para novos envios.
