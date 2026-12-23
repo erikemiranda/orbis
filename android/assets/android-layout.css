@@ -185,3 +185,14 @@ html, body { overflow-x: hidden; }
     .dock-panel > .dock-body { padding:6px 5px 9px!important; }
   }
 }
+
+/* A readable overview and a reachable drawer trigger on narrow portrait screens. */
+@media (max-width: 599px) and (orientation: portrait) {
+  #menu { min-width:42px; width:42px; min-height:42px; height:42px; flex:0 0 42px; }
+  .dock-body[data-view="home"] .grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .dock-body[data-view="home"] .overview-card { min-width:0; white-space:normal; }
+  .dock-body[data-view="home"] .overview-card > * { min-width:0; overflow-wrap:anywhere; }
+}
+@container (max-width:260px) {
+  .dock-body[data-view="home"] .grid { grid-template-columns:minmax(0,1fr); }
+}

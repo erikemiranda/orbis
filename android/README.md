@@ -78,3 +78,7 @@ Compatibilidade do cliente conectado com o novo encaixe externo, controles de re
 - Build: android/local-ui/prepare.sh gera os assets offline a partir da UI do repositório, aplica overlay explícito e inclui licenças. A pasta gerada não é versionada.
 - Testes: após gerar assets, execute android/tests/test_local_workspace.py e test_local_first_run.py com Playwright, Pillow e ReportLab. CHROMIUM pode apontar para um Chromium instalado. Os testes usam bridge sintética; validação física AndroidKeystore, SAF, microfone e widgets não foi executada.
 - Widgets Android externos continuam vinculados ao PC; a interface identifica a origem.
+
+### 1.1.11
+
+- Respeita as barras do sistema, recortes e teclado no modo local, com botão de navegação sempre alcançável. Visão geral em retrato usa duas colunas legíveis.

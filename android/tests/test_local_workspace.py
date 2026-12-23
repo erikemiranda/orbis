@@ -93,7 +93,24 @@ with sync_playwright() as pw:
  for action,space in [('state',uid()),('ai_submit',sp)]:
   try:api(action,{} if action=='ai_submit' else None,space);raise AssertionError('unexpected')
   except Exception as e:assert 'unexpected' not in str(e)
- page.set_viewport_size({'width':390,'height':780});page.wait_for_timeout(500);print('PHONE',page.locator('#menu').get_attribute('aria-expanded'),page.locator('#sidebar').get_attribute('class'),page.locator('#sidebar').bounding_box(),flush=True);go('notes');page.screenshot(path=str(evidence/'notes-portrait.png'));assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+2')
+ # Emulate the usable WebView rectangle after native system-bar insets. The
+ # Android Activity itself is cross-compiled, not physically instrumented.
+ page.set_viewport_size({'width':390,'height':744});page.wait_for_timeout(500)
+ menu=page.locator('#menu');drawer=page.locator('#sidebar')
+ assert menu.is_visible() and menu.bounding_box()['width']>=42 and menu.bounding_box()['height']>=42
+ if menu.get_attribute('aria-expanded')=='true':menu.click()
+ menu.click()
+ for _ in range(50):
+  if menu.get_attribute("aria-expanded")=="true" and drawer.bounding_box()["x"]>=-1:break
+  page.wait_for_timeout(20)
+ assert menu.get_attribute("aria-expanded")=="true" and drawer.bounding_box()["x"]>=-1
+ go('home');page.wait_for_timeout(300)
+ assert page.locator('.overview-card').count()==6
+ assert page.locator('.dock-body[data-view=home] .grid').evaluate("(e)=>getComputedStyle(e).gridTemplateColumns.split(' ').length")==2
+ assert page.locator('.overview-card').evaluate_all("es=>es.every(e=>e.scrollWidth<=e.clientWidth+2)")
+ page.screenshot(path=str(evidence/'home-safe-portrait.png'))
+ print('PASS portrait drawer reachable and overview cards readable',flush=True)
+ go('notes');page.wait_for_timeout(300);page.screenshot(path=str(evidence/'notes-portrait.png'));assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+2')
  page.locator('.dock-panel[data-view=notes]').get_by_role('button',name='Encaixar outra ferramenta').click()
  # Android custom picker intentionally activated for portrait; choose via native-themed list.
  for label,value in [('Ferramenta','Tarefas'),('Posição','Direita')]:

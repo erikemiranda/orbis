@@ -5,6 +5,7 @@ import android.app.*;
 import android.content.*;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
+import android.graphics.Insets;
 import android.net.Uri;
 import android.net.http.SslError;
 import android.os.*;
@@ -34,8 +35,21 @@ public final class LocalWorkspaceActivity extends Activity {
  @Override public void onCreate(Bundle saved){
   super.onCreate(saved);store=new LocalWorkspaceStore(this);
   // The workspace uses its own non-routable origin. It never attaches MainActivity's bridge.
-  web=new WebView(this);web.setBackgroundColor(MainActivity.BLACK);web.setOverScrollMode(View.OVER_SCROLL_NEVER);setContentView(web);
-  WebSettings ws=web.getSettings();ws.setJavaScriptEnabled(true);ws.setDomStorageEnabled(false);ws.setAllowFileAccess(false);ws.setAllowContentAccess(false);ws.setAllowFileAccessFromFileURLs(false);ws.setAllowUniversalAccessFromFileURLs(false);ws.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);ws.setGeolocationEnabled(false);ws.setSupportMultipleWindows(false);ws.setJavaScriptCanOpenWindowsAutomatically(false);ws.setMediaPlaybackRequiresUserGesture(true);ws.setSafeBrowsingEnabled(true);ws.setSupportZoom(false);
+  // Match the connected Activity: Android 15+ enforces edge-to-edge.
+  // Keep status/navigation bars, cutouts and the keyboard outside the WebView.
+  getWindow().setStatusBarColor(MainActivity.BLACK);getWindow().setNavigationBarColor(MainActivity.BLACK);
+  if(Build.VERSION.SDK_INT>=30)getWindow().setDecorFitsSystemWindows(false);
+  else getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE|View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN|View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+  FrameLayout root=new FrameLayout(this);root.setBackgroundColor(MainActivity.BLACK);
+  root.setOnApplyWindowInsetsListener((v,i)->{
+   if(Build.VERSION.SDK_INT>=30){
+    Insets sys=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());Insets ime=i.getInsets(WindowInsets.Type.ime());
+    v.setPadding(sys.left,sys.top,sys.right,Math.max(sys.bottom,ime.bottom));
+   }else v.setPadding(i.getSystemWindowInsetLeft(),i.getSystemWindowInsetTop(),i.getSystemWindowInsetRight(),i.getSystemWindowInsetBottom());
+   return i;
+  });
+  web=new WebView(this);web.setBackgroundColor(MainActivity.BLACK);web.setOverScrollMode(View.OVER_SCROLL_NEVER);root.addView(web,new FrameLayout.LayoutParams(-1,-1));setContentView(root);root.requestApplyInsets();
+  WebSettings ws=web.getSettings();ws.setUseWideViewPort(true);ws.setLoadWithOverviewMode(false);ws.setJavaScriptEnabled(true);ws.setDomStorageEnabled(false);ws.setAllowFileAccess(false);ws.setAllowContentAccess(false);ws.setAllowFileAccessFromFileURLs(false);ws.setAllowUniversalAccessFromFileURLs(false);ws.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);ws.setGeolocationEnabled(false);ws.setSupportMultipleWindows(false);ws.setJavaScriptCanOpenWindowsAutomatically(false);ws.setMediaPlaybackRequiresUserGesture(true);ws.setSafeBrowsingEnabled(true);ws.setSupportZoom(false);
   // Interception and a strict CSP deny external HTTP(S). Non-routable host remains a fail-closed default.
   CookieManager.getInstance().setAcceptThirdPartyCookies(web,false);WebView.setWebContentsDebuggingEnabled(false);
   web.addJavascriptInterface(new Bridge(),"OrbisLocalNative");
