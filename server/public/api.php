@@ -243,6 +243,45 @@ function mimeType(mixed $value):string{
     if(!is_string($value)||strlen($value)>100||!preg_match('/\A[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*\z/i',$value))err(400,'Tipo de arquivo inválido.');
     return strtolower($value);
 }
+function audioAttachmentFile(string $mime,string $name):bool{
+    if(str_starts_with($mime,'audio/'))return true;
+    return ($mime===''||$mime==='application/octet-stream')&&preg_match('/\.(?:wav|mp3|m4a|webm|ogg|opus|aac|flac|amr|aif|aiff|caf|wma|mka)\z/i',$name)===1;
+}
+function safeAudioNamePart(string $value):string{
+    if(preg_match('//u',$value)!==1)return '';
+    // Keep ordinary Unicode letters/accents; drop path syntax, reserved
+    // Windows punctuation and controls (including bidi/format controls).
+    $value=preg_replace('~[\\\\/:*?"<>|\p{C}]+~u',' ',$value)??'';
+    $value=preg_replace('/\s+/u',' ',$value)??'';
+    return trim($value," .\t\n\r\0\x0B");
+}
+function utf8FilenameLimit(string $value,int $bytes):string{
+    if($bytes<=0)return '';
+    $piece=substr($value,0,$bytes);
+    while($piece!==''&&preg_match('//u',$piece)!==1)$piece=substr($piece,0,-1);
+    return rtrim($piece,' .');
+}
+function audioPrefixedName(string $original,string $actor):string{
+    $actorName=utf8FilenameLimit(safeAudioNamePart($actor),240);$sender=utf8FilenameLimit($actorName,96);if($sender==='')$sender='Membro';
+    $name=safeAudioNamePart($original);if($name==='')$name='Áudio';
+    if(preg_match('/\A\.[\p{L}\p{N}]{1,24}\z/u',$original)===1)$name='Áudio'.$original;
+    // Idempotent for previously prefixed audio; distinguish an actual
+    // delimiter from an ordinary filename starting with the same word.
+    $names=array_values(array_unique(array_filter([$actorName,$sender],fn($v)=>$v!=='')));
+    $prefix='/\A(?:'.implode('|',array_map(fn($v)=>preg_quote($v,'/'),$names)).')\s*(?:-|–|—|_)\s*/iu';
+    while(preg_match($prefix,$name)===1){$next=preg_replace($prefix,'',$name,1);if(!is_string($next)||$next===$name)break;$name=$next;}
+    $name=ltrim($name,' .');if($name==='')$name='Áudio';
+    $ext='';$stem=$name;$dot=strrpos($name,'.');
+    if($dot!==false){
+        $suffix=substr($name,$dot);
+        // Retain the actual (case-preserving) normal extension in the
+        // byte budget; do not cut through a UTF-8 codepoint or extension.
+        if(preg_match('/\A\.[\p{L}\p{N}]{1,24}\z/u',$suffix)===1){$ext=$suffix;$stem=substr($name,0,$dot);}
+    }
+    $stem=utf8FilenameLimit($stem,240-strlen($sender)-3-strlen($ext));
+    if($stem==='')$stem='Áudio';
+    return $sender.' - '.$stem.$ext;
+}
 function blobPath(array $cfg,string $fileId):string{return $cfg['blobs'].'/'.id($fileId).'.blob';}
 function stagePath(array $cfg,string $uid):string{return $cfg['staging'].'/'.id($uid);}
 function partPath(array $cfg,string $uid,int $n):string{return stagePath($cfg,$uid).'/'.$n.'.part';}
@@ -588,7 +627,31 @@ function configureKanban(array $cfg,array &$db,string $sid,array $body):never{
         }
     }unset($task);
     if($columns===$old&&$changed===0)result(['columns'=>$columns,'revision'=>$state['revision'],'moved'=>0]);
-    $state['kanbanColumns']=$columns;bump($state);writeDB($cfg,$db);result(['columns'=>$columns,'revision'=>$state['revision'],'moved'=>$changed]);
+    $state['kanbanColumns']=$columns;if(isset($state['kanbanColumnColors']))$state['kanbanColumnColors']=array_intersect_key($state['kanbanColumnColors'],array_fill_keys(array_column($columns,'id'),true));bump($state);writeDB($cfg,$db);result(['columns'=>$columns,'revision'=>$state['revision'],'moved'=>$changed]);
+}
+// A separate additive map keyed by stable column ID keeps colors intact even when
+// an older client renames or reorders columns using the original schema.
+function setKanbanColumnColor(array $cfg,array &$db,string $sid,array $body):never{
+    method('POST');$state=&$db['states'][$sid];
+    $cid=kanbanID($body['columnId']??null);
+    if(!kanbanFind($state['kanbanColumns']??defaultKanban(),$cid))err(404,'Coluna não encontrada.');
+    $color=one($body['color']??null,['default','rose','peach','butter','mint','sky','lilac','sand','sage','coral','lavender','aqua','grey']);
+    $colors=$state['kanbanColumnColors']??[];
+    if(!is_array($colors))$colors=[];
+    if($color==='default')unset($colors[$cid]);else $colors[$cid]=$color;
+    $columns=$state['kanbanColumns']??defaultKanban();
+    if(array_key_exists('title',$body)){
+        $title=str($body['title'],160,true);
+        foreach($columns as &$column){
+            if($column['id']!==$cid)continue;
+            if(isset($body['expectedTitle'])&&str($body['expectedTitle'],160,true)!==$column['title'])err(409,'O nome da coluna mudou. Atualize e tente novamente.');
+            $column['title']=$title;break;
+        }unset($column);
+    }
+    if($colors!==($state['kanbanColumnColors']??[])||$columns!==$state['kanbanColumns']){
+        $state['kanbanColumnColors']=$colors;$state['kanbanColumns']=$columns;bump($state);writeDB($cfg,$db);
+    }
+    result(['columnId'=>$cid,'color'=>$color,'revision'=>$state['revision']]);
 }
 function defaultItem(string $entity):array {
     return match($entity){
@@ -672,9 +735,14 @@ function liveChild(array $state,string $parent):bool{
 function mutate(array $cfg,array &$db,array $auth,string $sid,array $body):never{
     $entity=one($body['entity']??null,array_keys(COLLECTIONS));$op=one($body['op']??null,['upsert','delete','restore']);
     $item=$body['item']??null;if(!is_array($item)||($item!==[]&&array_is_list($item)))err(400,'Item inválido.');
+    // Optional create-only precondition; never combine it with an edit CAS.
+    if(array_key_exists('expectedNoteAbsent',$body)&&($entity!=='note'||$op!=='upsert'||$body['expectedNoteAbsent']!==true||array_key_exists('expectedNote',$body)))err(400,'Condição de criação da nota inválida.');
     $state=&$db['states'][$sid];$collection=COLLECTIONS[$entity];$rows=&$state[$collection];
     if($op==='upsert'){
         $rid=isset($item['id'])&&$item['id']!==''?id($item['id']):newId();$idx=rowIndex($rows,$rid);$old=$idx===null?null:$rows[$idx];
+        // The dispatcher holds the exclusive catalog lock: an existing row,
+        // including a tombstone, prevents a fresh draft from overwriting it.
+        if($entity==='note'&&($body['expectedNoteAbsent']??false)===true&&$old!==null)err(409,'Já existe uma nota com este identificador. O rascunho foi preservado.');
         if($old!==null&&!active($old))err(409,'Restaure o item antes de editar.');
         // Optional optimistic compare-and-set for autosave. The catalog is
         // already exclusively locked here, so another device cannot overwrite
@@ -968,7 +1036,8 @@ function uploadFinish(array $cfg,array &$db,array $auth,string $code,string $sid
         $fresh=authenticate($cfg,$db,$code);scope($db,$fresh,$sid,true);requireUploadRoom($db,$fresh,$sid,$current);reference($db['states'][$sid],'folders',$current['folderId']);
         if(count($db['states'][$sid]['files'])>=10000)err(409,'Limite de arquivos neste espaço atingido.');
     }catch(Throwable $e){$resume();throw $e;}
-    $rid=newId();$path=blobPath($cfg,$rid);$file=['id'=>$rid,'filename'=>$current['filename'],'mime'=>$current['mime'],'bytes'=>$current['bytes'],
+    $name=$current['filename'];if(audioAttachmentFile($current['mime'],$name)&&is_string($current['uploaderName']??null))$name=audioPrefixedName($name,$current['uploaderName']);
+    $rid=newId();$path=blobPath($cfg,$rid);$file=['id'=>$rid,'filename'=>$name,'mime'=>$current['mime'],'bytes'=>$current['bytes'],
         'sha256'=>$current['sha256'],'folderId'=>$current['folderId'],'channelId'=>rowRoom($current),'createdAt'=>utc(),'updatedAt'=>utc()];
     // New transfers carry an immutable uploader snapshot. Older files and
     // transfers without a snapshot are not retroactively attributed.
@@ -1311,6 +1380,8 @@ try{
             $sid=scope($db,$auth,$_GET['space']??null,true);configureRooms($cfg,$db,$auth,$sid,objBody());
         case 'kanban_columns':
             ownerOnly($auth);$sid=scope($db,$auth,$_GET['space']??null,true);configureKanban($cfg,$db,$sid,objBody());
+        case 'kanban_column_color':
+            ownerOnly($auth);$sid=scope($db,$auth,$_GET['space']??null,true);setKanbanColumnColor($cfg,$db,$sid,objBody());
         case 'task_complete':
             $sid=scope($db,$auth,$_GET['space']??null,true);completeTask($cfg,$db,$auth,$sid,objBody());
         case 'mutate':

@@ -14,6 +14,7 @@ final class PersonalWorkspace {
  private final MainActivity host;private final Runnable join,openPaired,checkUpdate;
  private final ScrollView root;private final LinearLayout panel;
  private PersonalModel model;private String selected="",section="notes";
+ private final java.util.Map<String,TextView[]> noteRows=new java.util.HashMap<>();
  private static final int BG=MainActivity.BLACK,TEXT=MainActivity.WHITE,MUTED=MainActivity.MUTED,ACCENT=MainActivity.ACCENT,CARD=0xff2d3339;
  PersonalWorkspace(MainActivity a,Runnable join,Runnable openPaired,Runnable checkUpdate){
   host=a;this.join=join;this.openPaired=openPaired;this.checkUpdate=checkUpdate;
@@ -35,7 +36,7 @@ final class PersonalWorkspace {
  private interface Change {void run()throws Exception;}
  private boolean save(Change change){try{change.run();PersonalStore.save(host,model);return true;}catch(Exception e){notice(e instanceof IllegalArgumentException?e.getMessage():"Não foi possível salvar. Os dados anteriores foram preservados.");reload();return false;}}
  private void render(){
-  panel.removeAllViews();if(model==null)return;
+  panel.removeAllViews();noteRows.clear();if(model==null)return;
   if(!model.configured()){profileForm(panel,true);return;}
   if(!selected.isEmpty()&&model.project(selected)!=null){projectPage();return;}
   JSONObject me=model.profile();String name=me.optString("name");head("ORBIS / SEU ESPAÇO","Olá, "+name,"Seu perfil e seus projetos locais são independentes de qualquer computador.");
@@ -59,20 +60,60 @@ final class PersonalWorkspace {
    if(save(()->{model.setProfile(name.getText().toString(),position.getText().toString(),company.getText().toString(),chosen[0],chosenPhoto[0]);if(first&&model.projects().length()==0)model.addProject("Pessoal","personal");})){((android.view.inputmethod.InputMethodManager)host.getSystemService(android.content.Context.INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(name.getWindowToken(),0);render();}
   },true);if(!first)action(p,"Voltar",this::render,false);
  }
- private void newProject(){LinearLayout p=form();EditText name=edit(p,"Nome do espaço","",180,false);Spinner kind=new Spinner(host);kind.setAdapter(new ArrayAdapter<String>(host,android.R.layout.simple_spinner_dropdown_item,new String[]{"Projeto","Pessoal","Trabalho"}));p.addView(kind);AlertDialog d=new AlertDialog.Builder(host).setTitle("Novo espaço local").setView(scroll(p)).setNegativeButton("Cancelar",null).setPositiveButton("Criar",null).create();d.setOnShowListener(v->d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(w->{if(save(()->{JSONObject project=model.addProject(name.getText().toString(),new String[]{"project","personal","work"}[kind.getSelectedItemPosition()]);selected=project.optString("id");section="notes";})){d.dismiss();render();}}));d.show();}
+ /** Keep the native Spinner/selection model, but use an app-themed sheet
+  * in portrait. Landscape continues to use the platform dropdown unchanged. */
+ private Spinner optionSpinner(String title,String[] options){
+  Spinner s=new Spinner(host){
+   @Override public boolean performClick(){
+    if(host.getResources().getConfiguration().orientation!=android.content.res.Configuration.ORIENTATION_PORTRAIT)return super.performClick();
+    if(!isEnabled())return false;
+    return showOptionSheet(this,title);
+   }
+  };
+  s.setAdapter(new ArrayAdapter<String>(host,android.R.layout.simple_spinner_dropdown_item,options));return s;
+ }
+ private boolean showOptionSheet(Spinner source,String title){
+  SpinnerAdapter adapter=source.getAdapter();if(adapter==null||adapter.getCount()==0)return false;
+  Dialog sheet=new Dialog(host);sheet.requestWindowFeature(Window.FEATURE_NO_TITLE);
+  LinearLayout content=form();content.setBackground(bg(CARD));content.addView(text(title,16,TEXT,true));
+  LinearLayout choices=new LinearLayout(host);choices.setOrientation(LinearLayout.VERTICAL);
+  ScrollView sc=scroll(choices);int maxH=Math.max(dp(92),host.getResources().getDisplayMetrics().heightPixels/2);
+  content.addView(sc,new LinearLayout.LayoutParams(-1,Math.min(maxH,dp(adapter.getCount()*58))));
+  for(int i=0;i<adapter.getCount();i++){
+   final int index=i;boolean chosen=index==source.getSelectedItemPosition();String label=String.valueOf(adapter.getItem(i));
+   Button b=action(choices,(chosen?"✓  ":"")+label,()->{if(source.isEnabled()&&source.getAdapter()==adapter&&index<adapter.getCount()){source.setSelection(index);sheet.dismiss();}},chosen);
+   b.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);b.setContentDescription(label+(chosen?", selecionado":""));b.setSelected(chosen);
+   if(adapter instanceof ListAdapter)b.setEnabled(((ListAdapter)adapter).isEnabled(index));
+  }
+  action(content,"Fechar",sheet::dismiss,false);sheet.setContentView(content);sheet.setCancelable(true);sheet.setCanceledOnTouchOutside(true);
+  sheet.show();Window window=sheet.getWindow();if(window!=null){window.setBackgroundDrawableResource(android.R.color.transparent);window.setGravity(Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);window.setLayout(Math.min(dp(460),Math.max(dp(140),host.getResources().getDisplayMetrics().widthPixels-dp(16))),WindowManager.LayoutParams.WRAP_CONTENT);window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);window.setDimAmount(.58f);}
+  return true;
+ }
+ private void newProject(){LinearLayout p=form();EditText name=edit(p,"Nome do espaço","",180,false);Spinner kind=optionSpinner("Tipo de espaço",new String[]{"Projeto","Pessoal","Trabalho"});p.addView(kind);AlertDialog d=new AlertDialog.Builder(host).setTitle("Novo espaço local").setView(scroll(p)).setNegativeButton("Cancelar",null).setPositiveButton("Criar",null).create();d.setOnShowListener(v->d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(w->{if(save(()->{JSONObject project=model.addProject(name.getText().toString(),new String[]{"project","personal","work"}[kind.getSelectedItemPosition()]);selected=project.optString("id");section="notes";})){d.dismiss();render();}}));d.show();}
  private void projectPage(){
   JSONObject p=model.project(selected);head("ORBIS / LOCAL",p.optString("name"),"Dados neste dispositivo. Este espaço não foi compartilhado nem sincronizado.");
   action(panel,"← Meus espaços",()->{selected="";render();},false);
   LinearLayout tabs=new LinearLayout(host);tabs.setOrientation(LinearLayout.HORIZONTAL);panel.addView(tabs,new LinearLayout.LayoutParams(-1,-2));String[] kinds={"notes","tasks","events"};String[] labels={"Notas","Tarefas","Agenda"};
   for(int i=0;i<kinds.length;i++){String k=kinds[i];Button b=new Button(host);b.setText(labels[i]);b.setAllCaps(false);b.setTextColor(section.equals(k)?BG:TEXT);b.setBackground(bg(section.equals(k)?ACCENT:CARD));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(48),1);lp.setMargins(dp(3),dp(4),dp(3),dp(4));tabs.addView(b,lp);b.setOnClickListener(v->{section=k;render();});}
   action(panel,"+ "+(section.equals("notes")?"Nova nota":section.equals("tasks")?"Nova tarefa":"Novo evento"),()->itemForm(null),true);
-  JSONArray a=model.rows(selected,section);if(a.length()==0)panel.addView(text("Nada por aqui ainda.",14,MUTED,false));
+  JSONArray a=model.rows(selected,section);if(section.equals("notes")){try{a=model.noteDisplayRows(selected);}catch(JSONException e){notice("Não foi possível abrir os rascunhos.");return;}}if(a.length()==0)panel.addView(text("Nada por aqui ainda.",14,MUTED,false));
   if(section.equals("events"))calendar(a);
   else if(section.equals("tasks")){for(String state:new String[]{"todo","doing","done"}){panel.addView(text(statusName(state),13,ACCENT,true));for(int i=0;i<a.length();i++){JSONObject item=a.optJSONObject(i);if(item!=null&&state.equals(item.optString("status")))itemRow(item);}}}
-  else for(int i=0;i<a.length();i++){JSONObject item=a.optJSONObject(i);if(item!=null)itemRow(item);}
+  else for(int i=0;i<a.length();i++){JSONObject item=a.optJSONObject(i);if(item!=null)noteRow(item);}
  }
  private String statusName(String s){return "done".equals(s)?"Concluída":"doing".equals(s)?"Em andamento":"A fazer";}
  private void itemRow(JSONObject item){LinearLayout c=card(panel);c.addView(text(item.optString("title"),18,TEXT,true));String detail=item.optString("detail");if(detail.length()>160)detail=detail.substring(0,160)+"…";if(!detail.isEmpty())c.addView(text(detail,14,MUTED,false));if(!item.optString("date").isEmpty())c.addView(text(item.optString("date"),12,ACCENT,false));action(c,"Abrir / editar",()->itemForm(item),false);}
+ private void noteRow(JSONObject item){
+  String id=item.optString("id");LinearLayout c=card(panel);TextView title=text("",18,TEXT,true),excerpt=text("",14,MUTED,false),state=text("",12,ACCENT,false);c.addView(title);c.addView(excerpt);c.addView(state);noteRows.put(id,new TextView[]{title,excerpt,state});updateNoteRow(id,item.optString("title"),item.optString("detail"),item.optBoolean("draft",false)? "Rascunho neste aparelho":"");action(c,"Abrir / editar",()->{try{noteForm(model.noteDisplay(selected,id));}catch(JSONException e){notice("Não foi possível abrir a nota.");}},false);
+ }
+ private void updateNoteRow(String id,String title,String detail,String status){
+  TextView[] row=noteRows.get(id);if(row==null)return;row[0].setText(title.trim().isEmpty()?"Sem título":title);row[1].setText(detail.length()>160?detail.substring(0,160)+"…":detail);row[1].setVisibility(detail.isEmpty()?View.GONE:View.VISIBLE);row[2].setText(status);row[2].setVisibility(status.isEmpty()?View.GONE:View.VISIBLE);
+ }
+ private interface NoteChange {void run(PersonalModel next)throws Exception;}
+ /** Publish an in-memory state only after the existing encrypted atomic store accepts it. */
+ private void changeNote(NoteChange change)throws Exception{
+  PersonalModel next=new PersonalModel(new JSONObject(model.db.toString()));change.run(next);PersonalStore.save(host,next);model=next;
+ }
  private void calendar(JSONArray a){
   LocalDate first=LocalDate.now().withDayOfMonth(1);panel.addView(text(first.format(DateTimeFormatter.ofPattern("MMMM yyyy",new java.util.Locale("pt","BR"))),17,TEXT,true));
   int offset=first.getDayOfWeek().getValue()%7,days=first.lengthOfMonth();LinearLayout week=new LinearLayout(host);panel.addView(week);for(String n:new String[]{"D","S","T","Q","Q","S","S"}){TextView t=text(n,12,MUTED,false);t.setGravity(Gravity.CENTER);week.addView(t,new LinearLayout.LayoutParams(0,dp(28),1));}
@@ -80,22 +121,35 @@ final class PersonalWorkspace {
   java.util.List<JSONObject> list=new java.util.ArrayList<>();for(int i=0;i<a.length();i++)if(a.optJSONObject(i)!=null)list.add(a.optJSONObject(i));list.sort(java.util.Comparator.comparing(x->x.optString("date")));for(JSONObject item:list)itemRow(item);
  }
  private void noteForm(JSONObject old){
-  final String project=selected;
-  final String[] id={old==null?null:old.optString("id")};
-  if(old==null&&!save(()->{id[0]=model.saveItem(project,"notes",null,"Nova nota","","","todo").optString("id");}))return;
-  JSONObject current=model.item(project,"notes",id[0]);LinearLayout p=form();EditText title=edit(p,"Título",current.optString("title"),240,false);EditText detail=edit(p,"Texto",current.optString("detail"),262144,true);TextView status=text("✓ Salvo automaticamente neste aparelho",12,ACCENT,false);p.addView(status);
-  final boolean[] safe={true};
-  Runnable persist=()->{
-   try{String name=title.getText().toString();if(name.trim().isEmpty())name="Sem título";model.saveItem(project,"notes",id[0],name,detail.getText().toString(),"","todo");PersonalStore.save(host,model);safe[0]=true;status.setText("✓ Salvo automaticamente neste aparelho");}
-   catch(Exception e){safe[0]=false;status.setText("⚠ Não foi possível salvar. Mantenha esta nota aberta e tente novamente.");}
+  final String project=selected,id=old==null?java.util.UUID.randomUUID().toString():old.optString("id");
+  if(old==null){try{changeNote(next->{next.stageNote(project,id,"Nova nota","");if(next.noteAutosave(project))next.commitNote(project,id);});render();}catch(Exception e){notice("Não foi possível criar a nota. Os dados anteriores foram preservados.");return;}}
+  JSONObject current;try{current=model.noteDisplay(project,id);}catch(JSONException e){notice("Não foi possível abrir a nota.");return;}if(current==null)return;
+  LinearLayout p=form();EditText title=edit(p,"Título",current.optString("title"),240,false);EditText detail=edit(p,"Texto",current.optString("detail"),262144,true);
+  Switch autosave=new Switch(host);autosave.setText("Salvar automaticamente");autosave.setTextColor(TEXT);autosave.setChecked(model.noteAutosave(project));autosave.setMinHeight(dp(48));p.addView(autosave);
+  TextView status=text(current.optBoolean("draft")?"Rascunho protegido neste aparelho":"✓ Salvo neste aparelho",12,ACCENT,false);p.addView(status);
+  final boolean[] safe={true},changing={false};
+  Button saveNow=action(p,"Salvar agora",()->{},true);
+  Runnable refresh=()->{boolean auto=model.noteAutosave(project);saveNow.setVisibility(auto?View.GONE:View.VISIBLE);try{saveNow.setEnabled(!safe[0]||model.noteDraft(project,id)!=null);}catch(JSONException e){saveNow.setEnabled(true);}};
+  java.util.function.Consumer<Boolean> persist=commit->{
+   String name=title.getText().toString(),body=detail.getText().toString();
+   try{changeNote(next->{next.stageNote(project,id,name,body);if(commit)next.commitNote(project,id);});safe[0]=true;status.setText(commit?"✓ Salvo neste aparelho":"Rascunho protegido neste aparelho");}
+   catch(Exception e){safe[0]=false;status.setText("⚠ Não foi possível proteger as alterações. Mantenha esta nota aberta e tente novamente.");}
+   updateNoteRow(id,name,body,!safe[0]?"Alterações ainda não gravadas":commit?"":"Rascunho neste aparelho");refresh.run();
   };
-  android.text.TextWatcher watcher=new android.text.TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int count,int after){}public void onTextChanged(CharSequence s,int st,int before,int count){persist.run();}public void afterTextChanged(android.text.Editable e){}};
+  saveNow.setOnClickListener(v->persist.accept(true));refresh.run();
+  autosave.setOnCheckedChangeListener((button,enabled)->{
+   if(changing[0])return;
+   try{changeNote(next->{if(!safe[0])next.stageNote(project,id,title.getText().toString(),detail.getText().toString());next.setNoteAutosave(project,enabled);});safe[0]=true;render();status.setText(enabled?"✓ Salvo automaticamente neste aparelho":model.noteDraft(project,id)!=null?"Rascunho protegido neste aparelho":"Salvamento manual ativado");}
+   catch(Exception e){changing[0]=true;autosave.setChecked(model.noteAutosave(project));changing[0]=false;notice("Não foi possível alterar o salvamento. Os dados anteriores foram preservados.");}
+   refresh.run();
+  });
+  android.text.TextWatcher watcher=new android.text.TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int count,int after){}public void onTextChanged(CharSequence s,int st,int before,int count){persist.accept(model.noteAutosave(project));}public void afterTextChanged(android.text.Editable e){}};
   title.addTextChangedListener(watcher);detail.addTextChangedListener(watcher);
   AlertDialog d=new AlertDialog.Builder(host).setTitle("Nota pessoal").setView(scroll(p)).setCancelable(false).setNeutralButton("Excluir",null).setPositiveButton("Fechar",null).create();
-  d.setOnShowListener(v->{title.requestFocus();title.setSelection(title.length());d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(w->{persist.run();if(safe[0]){d.dismiss();render();}});d.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(w->new AlertDialog.Builder(host).setTitle("Excluir esta nota?").setNegativeButton("Cancelar",null).setPositiveButton("Excluir",(x,y)->{if(save(()->model.remove(project,"notes",id[0]))){d.dismiss();render();}}).show());});d.show();
+  d.setOnShowListener(v->{title.requestFocus();title.setSelection(title.length());d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(w->{if(!safe[0])persist.accept(model.noteAutosave(project));if(safe[0]){d.dismiss();render();}});d.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(w->new AlertDialog.Builder(host).setTitle("Excluir esta nota?").setMessage("A nota e seu rascunho neste aparelho serão excluídos.").setNegativeButton("Cancelar",null).setPositiveButton("Excluir",(x,y)->{try{changeNote(next->next.removeNote(project,id));d.dismiss();render();}catch(Exception e){notice("Não foi possível excluir. Os dados anteriores foram preservados.");}}).show());});d.show();
  }
  private void itemForm(JSONObject old){if("notes".equals(section)){noteForm(old);return;}String kind=section,id=old==null?null:old.optString("id");LinearLayout p=form();EditText title=edit(p,"Título",old==null?"":old.optString("title"),240,false);EditText detail=edit(p,kind.equals("notes")?"Texto":"Descrição",old==null?"":old.optString("detail"),kind.equals("notes")?262144:65536,true);String[] date={old==null?"":old.optString("date")};if(kind.equals("events")&&date[0].isEmpty())date[0]=LocalDate.now().toString();if(!kind.equals("notes")){Button set=action(p,date[0].isEmpty()?"Definir data":date[0],()->{},false);set.setOnClickListener(v->{LocalDate dt=date[0].isEmpty()?LocalDate.now():LocalDate.parse(date[0]);new DatePickerDialog(host,(view,y,m,d)->{date[0]=LocalDate.of(y,m+1,d).toString();set.setText(date[0]);},dt.getYear(),dt.getMonthValue()-1,dt.getDayOfMonth()).show();});if(kind.equals("tasks"))action(p,"Limpar data",()->{date[0]="";set.setText("Definir data");},false);}
-  Spinner state=new Spinner(host);state.setAdapter(new ArrayAdapter<String>(host,android.R.layout.simple_spinner_dropdown_item,new String[]{"A fazer","Em andamento","Concluída"}));String[] statuses={"todo","doing","done"};if(kind.equals("tasks")){p.addView(text("Status",13,MUTED,false));p.addView(state);if(old!=null)state.setSelection(java.util.Arrays.asList(statuses).indexOf(old.optString("status")));}
+  Spinner state=optionSpinner("Status da tarefa",new String[]{"A fazer","Em andamento","Concluída"});String[] statuses={"todo","doing","done"};if(kind.equals("tasks")){p.addView(text("Status",13,MUTED,false));p.addView(state);if(old!=null)state.setSelection(java.util.Arrays.asList(statuses).indexOf(old.optString("status")));}
   AlertDialog.Builder builder=new AlertDialog.Builder(host).setTitle(old==null?"Novo registro":"Editar registro").setView(scroll(p)).setNegativeButton("Cancelar",null).setPositiveButton("Salvar",null);if(old!=null)builder.setNeutralButton("Excluir",null);AlertDialog d=builder.create();d.setOnShowListener(v->{title.requestFocus();d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(w->{if(save(()->model.saveItem(selected,kind,id,title.getText().toString(),detail.getText().toString(),date[0],statuses[Math.max(0,state.getSelectedItemPosition())]))){d.dismiss();render();}});if(old!=null)d.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(w->new AlertDialog.Builder(host).setTitle("Excluir registro local?").setMessage("Somente este registro será excluído.").setNegativeButton("Cancelar",null).setPositiveButton("Excluir",(x,y)->{if(save(()->model.remove(selected,kind,id))){d.dismiss();render();}}).show());});d.show();
  }
 }

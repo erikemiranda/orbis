@@ -23,6 +23,22 @@ public class PersonalModelTest {
   try{d.setProfile("","x","x","planet");throw new AssertionError("blank name accepted");}catch(IllegalArgumentException expected){ok(true,"blank name rejected");}
   try{d.setProfile("A","B","C","admin");throw new AssertionError("unsafe avatar accepted");}catch(IllegalArgumentException expected){ok(true,"unknown avatar rejected");}
   try{d.saveItem(aid,"events",null,"Sem data","","","todo");throw new AssertionError("empty event date accepted");}catch(IllegalArgumentException expected){ok(true,"event date required");}
+  String noteId=note.getString("id"),newId=java.util.UUID.randomUUID().toString();
+  ok(d.noteAutosave(aid)&&d.noteAutosave(bid),"older projects default to autosave enabled");
+  d.setNoteAutosave(aid,false);d.stageNote(aid,noteId,"Título em edição","Texto  com espaços\n");d.stageNote(aid,newId,"Nova local","Ainda não salva");
+  ok(d.item(aid,"notes",noteId).getString("title").equals("Nota")&&d.item(aid,"notes",newId)==null,"manual mode does not mutate existing notes or create saved shell");
+  ok(d.noteDisplay(aid,noteId).getString("title").equals("Título em edição")&&d.noteDisplayRows(aid).length()==2,"live draft overlays existing row and lists new note");
+  d=new PersonalModel(new JSONObject(d.db.toString()));
+  ok(!d.noteAutosave(aid)&&d.noteAutosave(bid)&&d.noteDraft(aid,newId)!=null&&d.noteDraft(bid,newId)==null,"preference and draft survive reopen and remain scoped");
+  d.commitNote(aid,noteId);
+  ok(d.noteDraft(aid,noteId)==null&&d.noteDraft(aid,newId)!=null&&d.item(aid,"notes",noteId).getString("detail").equals("Texto  com espaços\n"),"explicit save commits only chosen note, preserving text whitespace");
+  d.commitNote(aid,newId);
+  ok(d.item(aid,"notes",newId)!=null&&d.noteDraft(aid,newId)==null&&d.rows(aid,"notes").length()==2,"manual new note promotes same ID once");
+  d.stageNote(aid,noteId,"","body");d.stageNote(aid,newId,"Outro","body2");d.setNoteAutosave(aid,true);
+  ok(d.noteAutosave(aid)&&d.noteDraft(aid,noteId)==null&&d.noteDraft(aid,newId)==null&&d.item(aid,"notes",noteId).getString("title").equals("Sem título"),"enable autosave commits local pending drafts in selected project");
+  d.setNoteAutosave(aid,false);d.stageNote(aid,newId,"Exclusão","draft");d.removeNote(aid,newId);
+  ok(d.noteDisplay(aid,newId)==null&&d.rows(aid,"notes").length()==1,"delete removes both saved note and draft");
+  ok(!PersonalModel.shareProfile(d.profile()).toString().contains("draft"),"draft data is never in share profile");
   System.out.println(n+" personal model checks passed");
  }
 }

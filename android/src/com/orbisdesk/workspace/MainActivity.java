@@ -408,6 +408,10 @@ public final class MainActivity extends Activity {
   if(personalMode){super.onBackPressed();return;}
   if(web==null){super.onBackPressed();return;}
   if(overlayScroll.getVisibility()==View.VISIBLE){if(!connecting){showPersonal();return;}super.onBackPressed();return;}
+  web.evaluateJavascript("(function(){return typeof window.mirandeskCloseSelectPicker==='function'&&window.mirandeskCloseSelectPicker()===true;})()",answer->{if(!"true".equals(answer)&&!isFinishing())workspaceBackFallback();});
+ }
+ private void workspaceBackFallback(){
+  if(web==null||isFinishing())return;
   if(web.canGoBack()){web.goBack();return;}
   // The web app can also handle its own modal/back-stack. If unavailable, leave normally.
   web.evaluateJavascript("(function(){if(typeof window.mirandeskBack==='function'){return !!window.mirandeskBack();}return false;})()",answer->{if(!"true".equals(answer)&&!isFinishing())MainActivity.super.onBackPressed();});

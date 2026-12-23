@@ -1,5 +1,17 @@
 # Orbis — Changelog
 
+## 2.0.0-preview.10 — Windows e web
+- Notas: salvamento automático ligado por padrão, atualização de título e prévia ao digitar, rascunhos protegidos quando desligado e botão Salvar agora somente no modo manual.
+- Miniaturas de PDF/vídeo, expansão nos leitores de imagem/vídeo/PDF/áudio; áudio no chat sem nome do arquivo, nome do remetente prefixado no arquivo para novos envios.
+- Barra de módulos recolhível com preferência preservada; seletor visual próprio no Android vertical.
+- Kanban: editar título e cor pastel da coluna inteira; cores persistentes, independentes do tema.
+- Colunas personalizadas do Orbis podem ser excluídas somente após confirmar; cartões migrados com segurança.
+- Testes em API real isolada, Chromium e wxGTK; validação física Windows/Android pendente.
+
+## Android 1.1.9
+- Notas em retrato com editor ampliado, controles acessíveis em telas estreitas e seletor próprio.
+- Espaço pessoal independente: notas com autosave opcional, rascunho local seguro e seletores estilizados em retrato.
+
 ## 2.0.0-preview.9 — Windows
 - Quadro de referências: quatro alças, arraste de itens, Espaço + arraste para navegação, Ctrl +/− zoom.
 - Encaixe na borda externa divide o workspace inteiro e preserva divisões internas, até quatro painéis; proporções salvas e destacáveis.
