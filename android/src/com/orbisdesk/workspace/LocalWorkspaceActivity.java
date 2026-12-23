@@ -93,7 +93,7 @@ public final class LocalWorkspaceActivity extends Activity {
  }
  private boolean selectedDocument(Uri uri){return uri!=null&&"content".equals(uri.getScheme())&&uri.getAuthority()!=null&&!uri.getAuthority().startsWith(getPackageName())&&DocumentsContract.isDocumentUri(this,uri)&&checkUriPermission(uri,android.os.Process.myPid(),android.os.Process.myUid(),Intent.FLAG_GRANT_READ_URI_PERMISSION)==PackageManager.PERMISSION_GRANTED;}
  private class Bridge {
-  @JavascriptInterface public String getAppLocale(){return access()?AppLocale.get(LocalWorkspaceActivity.this):"";}
+  @JavascriptInterface public String getAppLocale(){return access()?AppLocale.saved(LocalWorkspaceActivity.this):"";}
   @JavascriptInterface public boolean setAppLocale(String locale){if(!access()||!visible||!AppLocale.set(LocalWorkspaceActivity.this,locale))return false;runOnUiThread(()->AppLocale.refreshWidgets(LocalWorkspaceActivity.this));return true;}
 
   @JavascriptInterface public String readCatalog(){if(!access())return "!";try{return store.readCatalog();}catch(Exception e){return "!";}}

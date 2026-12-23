@@ -48,9 +48,11 @@ Caption "Instalação de ${PRODUCT}"
 OutFile "${OUTPUT}"
 InstallDir "$LOCALAPPDATA\Programs\${PRODUCT}Ruby"
 
+; MUI2 applies its own defaults when the first page macro expands.
+; Set its icon definitions explicitly so the original artwork survives.
 !ifdef APP_ICON
- Icon "${APP_ICON}"
- UninstallIcon "${APP_ICON}"
+ !define MUI_ICON "${APP_ICON}"
+ !define MUI_UNICON "${APP_ICON}"
 !endif
 
 !if "${PRODUCT}" == "Mirandesk"
@@ -58,16 +60,20 @@ InstallDir "$LOCALAPPDATA\Programs\${PRODUCT}Ruby"
  !define BRAND_TEXT "F5F5F5"
  !define BRAND_MUTED "969696"
  !define BRAND_ACCENT "FFFFFF"
+ !define BRAND_ACCENT_TEXT "FFFFFF"
  !define BRAND_PANEL "141414"
  !define BRAND_WIZARD "brand/mirandesk-wizard.bmp"
  !define BRAND_HEADER "brand/mirandesk-header.bmp"
  !define BRAND_LINE "Um espaço para criar, organizar e trabalhar."
 !else
- !define BRAND_BG "192126"
- !define BRAND_TEXT "E9F5F3"
- !define BRAND_MUTED "B5C3C8"
- !define BRAND_ACCENT "8BD8C8"
- !define BRAND_PANEL "233139"
+ ; Match Orbis Light / Amber; use darker amber only for text contrast.
+ !define BRAND_BG "F2F4F7"
+ !define BRAND_TEXT "282F35"
+ !define BRAND_MUTED "59636B"
+ !define BRAND_ACCENT "AD864C"
+ !define BRAND_ACCENT_TEXT "765727"
+ !define BRAND_PANEL "EDEFF2"
+ SetFont "Segoe UI" 9
  !define BRAND_WIZARD "brand/orbis-wizard.bmp"
  !define BRAND_HEADER "brand/orbis-header.bmp"
  !define BRAND_LINE "Seu workspace. Seu espaço. Seus dados."
@@ -301,6 +307,13 @@ activate_stage:
   SetOutPath "$INSTDIR\app"
   CreateShortCut "$SMPROGRAMS\${PRODUCT} Ruby.lnk" "$INSTDIR\app\${PRODUCT}.exe" "" "$INSTDIR\app\${PRODUCT}.exe" 0
   IfErrors registration_failed
+  ; Match Windows taskbar grouping for the branded main shortcut only.
+  StrCpy $0 2
+  ExecWait '"$INSTDIR\app\${PRODUCT}.exe" --stamp-shortcut "$SMPROGRAMS\${PRODUCT} Ruby.lnk"' $0
+  ${If} $0 != 0
+    DetailPrint "A identidade de barra de tarefas do atalho não pôde ser gravada. O atalho continua utilizável."
+  ${EndIf}
+  ClearErrors
   CreateShortCut "$SMPROGRAMS\${PRODUCT} Ruby - IA local.lnk" "$INSTDIR\app\${PRODUCT}-AI-Bridge.exe" "" "$INSTDIR\app\${PRODUCT}.exe" 0
   IfErrors registration_failed
   SetOutPath "$INSTDIR"
@@ -364,8 +377,16 @@ Section /o "Atalho na Área de Trabalho" DesktopShortcut
   SetOutPath "$INSTDIR\app"
   ClearErrors
   CreateShortCut "$DESKTOP\${PRODUCT} Ruby.lnk" "$INSTDIR\app\${PRODUCT}.exe" "" "$INSTDIR\app\${PRODUCT}.exe" 0
-  IfErrors 0 +2
-  DetailPrint "Não foi possível criar o atalho opcional."
+  ${If} ${Errors}
+    DetailPrint "Não foi possível criar o atalho opcional."
+  ${Else}
+    StrCpy $0 2
+    ExecWait '"$INSTDIR\app\${PRODUCT}.exe" --stamp-shortcut "$DESKTOP\${PRODUCT} Ruby.lnk"' $0
+    ${If} $0 != 0
+      DetailPrint "A identidade de barra de tarefas do atalho não pôde ser gravada. O atalho continua utilizável."
+    ${EndIf}
+  ${EndIf}
+  ClearErrors
 SectionEnd
 
 Function BrandOptions
@@ -377,7 +398,7 @@ Function BrandOptions
   SetCtlColors $BrandDialog "" "${BRAND_BG}"
   ${NSD_CreateLabel} 4u 5u 290u 16u "INSTALAÇÃO LOCAL  •  WINDOWS 64 BITS"
   Pop $0
-  SetCtlColors $0 "${BRAND_ACCENT}" "${BRAND_BG}"
+  SetCtlColors $0 "${BRAND_ACCENT_TEXT}" "${BRAND_BG}"
   ${NSD_CreateLabel} 4u 29u 290u 30u "O aplicativo e seus componentes serão instalados para o seu usuário atual. O atalho no menu Iniciar é incluído automaticamente."
   Pop $0
   SetCtlColors $0 "${BRAND_TEXT}" "${BRAND_BG}"
@@ -388,7 +409,7 @@ Function BrandOptions
   ${NSD_SetState} $BrandShortcut $BrandShortcutChoice
   ${NSD_CreateLabel} 4u 102u 290u 14u "PRIVACIDADE E SEGURANÇA"
   Pop $0
-  SetCtlColors $0 "${BRAND_ACCENT}" "${BRAND_BG}"
+  SetCtlColors $0 "${BRAND_ACCENT_TEXT}" "${BRAND_BG}"
   ${NSD_CreateLabel} 4u 120u 290u 36u "Seus arquivos pessoais, credenciais e configurações não serão substituídos. A instalação não abre o aplicativo nem interrompe outros processos."
   Pop $0
   SetCtlColors $0 "${BRAND_MUTED}" "${BRAND_BG}"

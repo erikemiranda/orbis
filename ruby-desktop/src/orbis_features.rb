@@ -176,7 +176,7 @@ module WorkspaceNative
           if (pastel=node.instance_variable_get(:@kanban_pastel));set_kanban_pastel_widget(node,*pastel);end
           Array(node.get_children).each{|c|recolour.call(c)} if node.respond_to?(:get_children)
         end
-        recolour.call(@outer);recolour.call(@sidebar_overlay_frame) if native_window_alive?(@sidebar_overlay_frame);@nav.values.each(&:refresh);style_topbar_labels(!!@last_narrow) if respond_to?(:style_topbar_labels);style_storage_warning
+        recolour.call(@outer);recolour.call(@sidebar_overlay_frame) if native_window_alive?(@sidebar_overlay_frame);refresh_module_navigation;style_topbar_labels(!!@last_narrow) if respond_to?(:style_topbar_labels);style_storage_warning
         get_status_bar.set_background_colour(@surface);get_status_bar.set_foreground_colour(@fg)
         refresh_tools unless @notes_dirty
         refresh_branding if @brand_panel;refresh_sidebar_summary;refresh_pane_chrome;@outer.layout;refresh
@@ -265,10 +265,10 @@ module WorkspaceNative
         s.add(colored_label(sc,label),0,Wx::TOP|Wx::LEFT,10);c=choice_control(sc,Wx::ID_ANY,choices:values);c.set_selection(values.index(before[key])||0);choices[key]=[c,values];s.add(c,0,Wx::EXPAND|Wx::ALL,8)
         next unless key=='theme'
         s.add(small_label(sc,WorkspaceNative::I18n.mark('30 TEMAS · SELECIONE A MINIATURA',"30 TEMAS · SELECIONE A MINIATURA"),@accent,points:8),0,Wx::LEFT|Wx::TOP,10)
-        gallery=Wx::ScrolledWindow.new(sc,Wx::ID_ANY,style:Wx::VSCROLL|Wx::BORDER_NONE);gallery.set_background_colour(@bg);gallery.set_scroll_rate(0,12);gallery.set_min_size([-1,278]);grid=wrap_sizer;gallery.set_sizer(grid)
+        gallery=Wx::ScrolledWindow.new(sc,Wx::ID_ANY,style:Wx::VSCROLL|Wx::BORDER_NONE);gallery.set_background_colour(@bg);gallery.set_scroll_rate(0,12);gallery.set_min_size([-1,@compact_layout ? 240 : 410]);grid=wrap_sizer;gallery.set_sizer(grid)
         THEMES.each_with_index do |(name,colors),i|
           tile=Wx::Panel.new(gallery,Wx::ID_ANY,style:Wx::BORDER_NONE|Wx::FULL_REPAINT_ON_RESIZE)
-          tile.set_background_colour(@bg);tile.set_min_size([172,112]);tile.set_cursor(Wx::Cursor.new(Wx::CURSOR_HAND));tile.set_can_focus(true);tile.set_name(WorkspaceNative::I18n.mark("Tema #{name}","Tema {0}"));tile.set_tool_tip(name)
+          tile.set_background_colour(@bg);tile.set_min_size([123,100]);tile.set_cursor(Wx::Cursor.new(Wx::CURSOR_HAND));tile.set_can_focus(true);tile.set_name(WorkspaceNative::I18n.mark("Tema #{name}","Tema {0}"));tile.set_tool_tip(name)
           tile.evt_paint do
             tile.paint do |dc|
               dc.set_background(Wx::Brush.new(@bg));dc.clear
@@ -284,7 +284,7 @@ module WorkspaceNative
               dc.set_brush(Wx::Brush.new(fg));dc.draw_rounded_rectangle(55,15,43,3,1)
               dc.set_brush(Wx::Brush.new(surface));dc.draw_rounded_rectangle(49,31,(w-58)/2-3,h-69,3);dc.draw_rounded_rectangle(51+(w-58)/2,31,(w-58)/2-3,h-69,3)
               dc.set_brush(Wx::Brush.new(line));dc.draw_rounded_rectangle(56,38,(w-78)/2,3,1);dc.draw_rounded_rectangle(57+(w-58)/2,38,(w-78)/2,3,1)
-              dc.set_font(Wx::Font.new(9,Wx::FONTFAMILY_MODERN,Wx::FONTSTYLE_NORMAL,selected ? Wx::FONTWEIGHT_BOLD : Wx::FONTWEIGHT_NORMAL,false,@font_face));dc.set_text_foreground(selected ? @accent : @fg);label=(selected ? '> ' : '')+I18n.render(name).to_s;tw,th=dc.get_text_extent(label);dc.draw_text(label,[(w-tw)/2,4].max,h-21)
+              dc.set_font(Wx::Font.new(9,Wx::FONTFAMILY_MODERN,Wx::FONTSTYLE_NORMAL,selected ? Wx::FONTWEIGHT_BOLD : Wx::FONTWEIGHT_NORMAL,false,@font_face));dc.set_text_foreground(selected ? @accent : @fg);label=(selected ? '> ' : '')+I18n.render(name).to_s;original=label.dup;label=label[0...-1] while label.size>2&&dc.get_text_extent(label+'…')[0]>w-8;label+='…' if label!=original;tw,th=dc.get_text_extent(label);dc.draw_text(label,[(w-tw)/2,4].max,h-21)
             end
           end
           choose=-> {choices['theme'][0].set_selection(i);choices['accent'][0].set_selection(0);tiles.each(&:refresh);apply_now&.call}
@@ -339,7 +339,10 @@ module WorkspaceNative
     end
     def style_storage_warning
       return unless native_window_alive?(@storage_warning_label)
-      @storage_warning_label.set_foreground_colour(Wx::Colour.new(WorkspaceNative::I18n.mark('#f1cd95',"#f1cd95")))
+      light=(@bg.red*0.299+@bg.green*0.587+@bg.blue*0.114)>145
+      fill=Wx::Colour.new(light ? '#fff3d6' : '#3a3227');ink=Wx::Colour.new(light ? '#714717' : '#f2d59d')
+      @storage_warning.set_background_colour(fill);@storage_warning_label.set_background_colour(fill);@storage_warning_label.set_foreground_colour(ink)
+      @storage_warning.refresh
       points=9.0*(@orbis_font_size||10)/10.0;f=Wx::Font.new(points.round,Wx::FONTFAMILY_MODERN,Wx::FONTSTYLE_NORMAL,Wx::FONTWEIGHT_NORMAL,false,@font_face)
       f.set_fractional_point_size(points) if f.respond_to?(:set_fractional_point_size);@storage_warning_label.set_font(f)
     end
@@ -374,10 +377,12 @@ module WorkspaceNative
         @state=data;@revision=data['revision'];update_storage_warning;set_status_text(WorkspaceNative::I18n.mark('● Sincronizado',"● Sincronizado"));refresh_sidebar_summary
         if changed
           @orbis_report=nil;@orbis_report_error=nil
-          if lost||(!@canvas_drag&&!@drag&&!@voice&&@modal_depth.to_i==0)
+          if !lost&&resize_in_progress?
+            @deferred_resize_refresh=true
+          elsif lost||(!@canvas_drag&&!@drag&&!@voice&&@modal_depth.to_i==0)
             preserve=preserve_note_editor?
             @note_list_refresh&.call if preserve
-            refresh_tools(except:preserve ? ['notes'] : [])
+            refresh_tools(except:preserve ? ['notes'] : [],all:lost)
           end
           refresh_branding
         end
@@ -386,7 +391,7 @@ module WorkspaceNative
           async(WorkspaceNative::I18n.mark('Consultando equipe…',"Consultando equipe…"),-> {@api.request('team_members',space:sp)},on_error:->(e){if e.is_a?(WorkspaceApi::Error)&&e.status==401;handle_poll_error(e);else;set_status_text(WorkspaceNative::I18n.mark('● Sincronizado',"● Sincronizado"));end}) do |r|
             next unless sp==@space
             @orbis_members=Array(r['members'])
-            @tool_refreshers&.fetch('team',nil)&.call;set_status_text(WorkspaceNative::I18n.mark('● Sincronizado',"● Sincronizado"))
+            refresh_one_tool('team');set_status_text(WorkspaceNative::I18n.mark('● Sincronizado',"● Sincronizado"))
           end
         end
       end
@@ -414,7 +419,7 @@ module WorkspaceNative
       @brand_panel.hide
       if native_window_alive?(@sidebar_wordmark)
         title=name.empty? ? WorkspaceNative::I18n.mark('Orbis',"Orbis") : name
-        font=@sidebar_wordmark.get_font;points=title.length>10 ? 13.0 : 17.25;font.set_fractional_point_size(points) if font.respond_to?(:set_fractional_point_size);@sidebar_wordmark.set_font(font)
+        font=@sidebar_wordmark.get_font;points=@compact_layout ? 11.25 : (title.length>10 ? 13.0 : 17.25);font.set_fractional_point_size(points) if font.respond_to?(:set_fractional_point_size);@sidebar_wordmark.set_font(font)
         while !name.empty?&&@sidebar_wordmark.get_text_extent(title).width>155&&points>10.0;points-=0.75;font.set_fractional_point_size(points) if font.respond_to?(:set_fractional_point_size);@sidebar_wordmark.set_font(font);end
         label=title
         while label.length>2&&@sidebar_wordmark.get_text_extent(label).width>155;label=label.delete_suffix('…')[0...-1]+'…';end
@@ -422,7 +427,7 @@ module WorkspaceNative
       end
       @sidebar_subtitle.set_label(name.empty? ? WorkspaceNative::I18n.mark('WORKSPACE / LOCAL',"WORKSPACE / LOCAL") : WorkspaceNative::I18n.mark('WORKSPACE / EQUIPE',"WORKSPACE / EQUIPE")) if native_window_alive?(@sidebar_subtitle)
       if native_window_alive?(@sidebar_brand_bitmap)
-        @sidebar_brand_bitmap.set_bitmap(@sidebar_default_bitmap) if @sidebar_default_bitmap
+        @sidebar_brand_source_bitmap=@sidebar_default_bitmap;@sidebar_brand_bitmap.set_bitmap(@sidebar_default_bitmap) if @sidebar_default_bitmap
         if f&&f['deletedAt'].to_s.empty?&&%w[image/png image/jpeg image/webp].include?(f['mime'])
           img=@images.lookup(@space,f){refresh_branding if @space==key[0]&&(@state['branding']||{})['logoFileId']==f['id']}
           if img
@@ -430,11 +435,11 @@ module WorkspaceNative
             sw=(img.get_width*ratio).round.clamp(1,42);sh=(img.get_height*ratio).round.clamp(1,42)
             bm=Wx::Bitmap.new(45,45)
             Wx::MemoryDC.draw_on(bm){|dc|dc.set_background(Wx::Brush.new(@sidebar_bg));dc.clear;dc.draw_bitmap(Wx::Bitmap.new(img.scale(sw,sh)),(45-sw)/2,(45-sh)/2,true)}
-            @sidebar_brand_bitmap.set_bitmap(bm)
+            @sidebar_brand_source_bitmap=bm;@sidebar_brand_bitmap.set_bitmap(bm)
           end
         end
       end
-      @sidebar.layout;update_crumb
+      apply_sidebar_logo_size;@sidebar.layout;@rail_logo_source=nil;@rail_logo_bitmap_cache=nil;@rail_logo.refresh if native_window_alive?(@rail_logo);update_crumb
       write_debug if @debug_file
     end
     def update_crumb
@@ -1023,6 +1028,22 @@ module WorkspaceNative
         [WorkspaceNative::I18n.mark('Idioma',"Idioma"),WorkspaceNative::I18n.mark('Selecione o idioma da interface.',"Selecione o idioma da interface."),[[WorkspaceNative::I18n.mark('Escolher idioma',"Escolher idioma"),-> {language_dialog}]]],
         [WorkspaceNative::I18n.mark('Sessão',"Sessão"),"Acesso: #{@is_owner ? WorkspaceNative::I18n.mark('Proprietário',"Proprietário") : (@write ? WorkspaceNative::I18n.mark('Leitura e edição',"Leitura e edição") : WorkspaceNative::I18n.mark('Somente leitura',"Somente leitura"))}",[[WorkspaceNative::I18n.mark('Atualizar sessão',"Atualizar sessão"),-> {refresh_session}]]]
       ]
+      if CanvasRenderer.windows_available?
+        d=CanvasRenderer.diagnostics
+        status=d[:session_fallback] ? I18n.mark('Fallback nativo ativo nesta sessão.') : (d[:active] ? I18n.mark("Renderizador ativo: #{d[:active]}",'Renderizador ativo: {0}') : I18n.mark('Renderizador será detectado ao abrir o canvas.'))
+        description=I18n.mark('Direct2D experimental aplica-se apenas à Rede de notas e ao Quadro de referências. Não altera drivers e não garante aceleração de hardware ou maior velocidade.')+"\n\n"+I18n.render(status)
+        actions=[[I18n.mark(CanvasRenderer.requested? ? 'Desativar Direct2D experimental' : 'Ativar Direct2D experimental'),-> {
+          enabled=!CanvasRenderer.requested?
+          CanvasRenderer.save_preference(File.dirname(@pref_file),enabled)
+          DockFrame.instances.each do |frame|
+            %w[graph boards].each do |view|
+              canvas=frame.panels[view];canvas.refresh(true) if frame.native_window_alive?(canvas)&&canvas.is_shown_on_screen
+            end
+          end
+          set_status_text(I18n.mark(enabled ? 'Direct2D experimental solicitado.' : 'Renderização nativa padrão restaurada.'))
+        }]]
+        sections.insert(4,[I18n.mark('Desempenho'),description,actions])
+      end
       if @is_owner
         sections<<[WorkspaceNative::I18n.mark('Permissões de espaço',"Permissões de espaço"),WorkspaceNative::I18n.mark('Códigos separados limitados ao espaço escolhido.',"Códigos separados limitados ao espaço escolhido."),[[WorkspaceNative::I18n.mark('Gerenciar acessos',"Gerenciar acessos"),-> {manage_space_access}]]]
         sections<<[WorkspaceNative::I18n.mark('Espaços de trabalho',"Espaços de trabalho"),WorkspaceNative::I18n.mark('Só é possível remover um espaço não padrão e vazio.',"Só é possível remover um espaço não padrão e vazio."),[[WorkspaceNative::I18n.mark('Remover espaço vazio',"Remover espaço vazio"),-> {remove_empty_space}]]]

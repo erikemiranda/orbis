@@ -430,7 +430,7 @@ public final class MainActivity extends Activity {
   web.evaluateJavascript("(function(){if(typeof window.mirandeskBack==='function'){return !!window.mirandeskBack();}return false;})()",answer->{if(!"true".equals(answer)&&!isFinishing())MainActivity.super.onBackPressed();});
  }
  private final class Bridge {
-  @JavascriptInterface public String getAppLocale(){Pairing p=verifiedPair;return trusted&&!destroyed&&p!=null&&p==OriginPolicy.pairing()?AppLocale.get(MainActivity.this):"";}
+  @JavascriptInterface public String getAppLocale(){Pairing p=verifiedPair;return trusted&&!destroyed&&p!=null&&p==OriginPolicy.pairing()?AppLocale.saved(MainActivity.this):"";}
   @JavascriptInterface public boolean setAppLocale(String locale){Pairing p=verifiedPair;if(!trusted||!visible||destroyed||p==null||p!=OriginPolicy.pairing()||!AppLocale.set(MainActivity.this,locale))return false;ui.post(()->{refreshLanguageLabels();AppLocale.refreshWidgets(MainActivity.this);});return true;}
 
   @JavascriptInterface public boolean openInternalBrowser(String url){

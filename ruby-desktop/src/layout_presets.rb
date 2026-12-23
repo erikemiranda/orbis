@@ -110,11 +110,17 @@ module WorkspaceNative
     def add_sidebar_controls(s)
       super
       return if @detached
-      b=nil;b=button(@sidebar,I18n.mark('Perfis de tela'),{primary:false,points:9}){layout_presets_dropdown(b)}
+      location=@api.orbis? ? @topbar : @sidebar
+      b=nil;b=button(location,I18n.mark('Perfis de tela'),{primary:false,points:9}){layout_presets_dropdown(b)}
       # Draw the native layout icon instead of unsupported Unicode blocks.
       b.set_settings_icon(->(dc,x,y,size,col){draw_tool_icon(dc,'kanban',x,y,size,col)}) if b.respond_to?(:set_settings_icon)
       b.set_min_size([-1,32]);b.set_tool_tip(I18n.mark('Salve e recupere a disposição dos painéis e janelas.'))
-      s.add(b,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::TOP,18)
+      if @api.orbis?
+        b.set_min_size([160,37]);@topbar.get_sizer.insert(3,b,0,Wx::ALIGN_CENTER_VERTICAL|Wx::RIGHT,14)
+        @layout_profiles_top_button=b
+      else
+        s.add(b,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::TOP,18)
+      end
     end
 
     def layout_presets_dropdown(anchor)

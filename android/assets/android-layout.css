@@ -202,3 +202,9 @@ html, body { overflow-x: hidden; }
 .sidebar .wordmark>div { min-width:0; flex:1 1 auto; }
 .sidebar .wordmark>div strong,.sidebar .wordmark>div span { overflow:hidden; text-overflow:ellipsis; }
 .sidebar .android-drawer-close { flex:0 0 42px; min-width:42px; width:42px; min-height:42px; height:42px; padding:0; margin-left:auto; font-size:24px; line-height:1; display:grid; place-items:center; }
+
+
+/* Match the Android drawer breakpoint without making the compact rail's
+   position itself the media-query signal. */
+@media (max-width:999px),(max-height:520px){#app{--orbis-sidebar-overlay:1}}
+@media (min-width:840px) and (max-width:999px) and (min-height:450px) and (orientation:landscape){#app{--orbis-sidebar-overlay:0}}

@@ -460,3 +460,43 @@ dialog{background:var(--tone-26343b);border-color:var(--tone-617d83);border-radi
 .dock-panel-label{display:inline-block;padding:6px 9px;border-radius:4px;background:#10233ce8;color:#f0f7ff;border:1px solid #83beff;font:calc(11px * var(--font-scale)) var(--mono);overflow-wrap:anywhere}
 @media(max-width:620px){.dock-motion-overlay[data-scope=workspace] .dock-motion-surface{border-width:2px}}
 @media(prefers-reduced-motion:reduce){.dock-motion-overlay,.dock-motion-label,.dock-motion-surface{animation:none!important;transition:none!important}}
+
+
+/* Compact navigation rail: same canonical geometry on Windows/web and Android.
+   Module rows keep their original listeners and drag affordance; only presentation changes. */
+#app{--orbis-sidebar-overlay:0;--rail-width:60px}
+@media(max-width:760px){#app{--orbis-sidebar-overlay:1}}
+.nav-icon{flex:0 0 20px;width:20px!important;height:20px;display:block!important;pointer-events:none}
+.nav-item .nav-label{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.rail-footer-icon,.rail-toggle-icon{width:20px;height:20px;flex:0 0 20px;pointer-events:none}
+#menu{display:inline-grid;place-items:center}
+.sidebar-footer button,#sidebar-update{display:flex;align-items:center;gap:6px}
+#storage-mini>.rail-footer-icon{display:none}
+#app.sidebar-collapsed{grid-template-columns:var(--rail-width) minmax(0,1fr)}
+#app.sidebar-collapsed>.sidebar{display:flex;position:relative;inset:auto;transform:none;width:var(--rail-width);max-width:var(--rail-width);height:100%;min-height:0;padding:10px 5px 8px;box-shadow:none;overflow-y:auto;overflow-x:hidden;z-index:2;scrollbar-width:thin}
+#app.sidebar-collapsed>.sidebar>*{flex-shrink:0}
+#app.sidebar-collapsed .wordmark{display:flex;justify-content:center;align-items:center;width:48px;height:48px;padding:0;margin:0 auto 8px;gap:0;overflow:hidden}
+#app.sidebar-collapsed .wordmark img{width:42px;height:42px;max-width:42px;max-height:42px;object-fit:contain;flex:none}
+#app.sidebar-collapsed .wordmark>div,#app.sidebar-collapsed .android-drawer-close,#app.sidebar-collapsed .section-label,#app.sidebar-collapsed .space-row{display:none!important}
+#app.sidebar-collapsed #nav{display:flex;flex-direction:column;gap:2px;flex:0 0 auto;overflow:visible;min-height:0}
+#app.sidebar-collapsed .nav-item{width:48px;height:48px;min-width:48px;min-height:48px;flex:0 0 48px;display:grid;place-items:center;padding:0;gap:0;position:relative;margin:0 auto;border-radius:8px;border-inline-start:0}
+#app.sidebar-collapsed .nav-icon,#app.sidebar-collapsed .rail-footer-icon{width:24px!important;height:24px!important;flex-basis:24px}
+#app.sidebar-collapsed .nav-label,#app.sidebar-collapsed .nav-grip,#app.sidebar-collapsed .nav-item small,#app.sidebar-collapsed .rail-label{display:none!important}
+#app.sidebar-collapsed .nav-item.active{background:var(--accent-surface);color:var(--accent-fg)}
+#app.sidebar-collapsed .nav-item.active::before,#app.sidebar-collapsed .nav-item.dock-open::before{content:"";position:absolute;left:0;top:6px;bottom:6px;width:2px;border-radius:2px;background:var(--accent);pointer-events:none}
+#app.sidebar-collapsed .nav-item:focus-visible,#app.sidebar-collapsed .sidebar-bottom button:focus-visible{outline:2px solid var(--accent);outline-offset:-3px}
+#app.sidebar-collapsed .sidebar-bottom{display:flex;flex-direction:column;align-items:center;gap:2px;padding:0;margin-top:auto;width:48px}
+#app.sidebar-collapsed .sidebar-bottom button{display:grid;place-items:center;width:48px;min-width:48px;height:48px;min-height:48px;padding:0;margin:0;border-radius:8px}
+#app.sidebar-collapsed #my-profile .profile-chip-label,#app.sidebar-collapsed #my-profile>.dim{display:none!important}
+#app.sidebar-collapsed #my-profile .team-avatar{width:33px;height:33px;flex:none}
+#app.sidebar-collapsed #storage-mini>*:not(.rail-footer-icon){display:none!important}
+#app.sidebar-collapsed #storage-mini>.rail-footer-icon{display:block!important}
+#app.sidebar-collapsed .sidebar-footer{display:flex;flex-direction:column;gap:2px;margin:0;width:48px}
+#app.sidebar-collapsed .sidebar-footer button{justify-content:center}
+#app.sidebar-collapsed #orbis-personal-home{font-size:0}
+#app.sidebar-collapsed #orbis-personal-home .rail-label{display:none!important}
+#app.sidebar-collapsed #orbis-personal-home .rail-footer-icon{display:block!important}
+@media(max-width:760px){#app.sidebar-collapsed>.sidebar{z-index:2}#app.sidebar-collapsed main{min-width:0;grid-column:2}}
+@media(prefers-reduced-motion:reduce){#app.sidebar-collapsed>.sidebar{transition:none!important}}
+
+#workspace-brand-sidebar .android-drawer-close{flex:0 0 48px;width:48px;min-width:48px;height:48px;min-height:48px;padding:0;margin-left:auto;display:grid;place-items:center}

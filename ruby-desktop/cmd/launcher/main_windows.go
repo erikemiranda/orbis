@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"time"
@@ -288,7 +289,186 @@ func run() error {
 	}
 	return nil
 }
+
+// The shell sees the branded launcher and the wx Ruby process as one app.
+// Keep these IDs stable across upgrades and distinct across flavors.
+func appIdentity() (string, string) {
+	if flavor == "orbis" {
+		return "Orbis", "ErikeMiranda.Orbis.Ruby"
+	}
+	if flavor == "mirandesk" {
+		return "Mirandesk", "ErikeMiranda.Mirandesk.Ruby"
+	}
+	return "", ""
+}
+
+var shell32 = syscall.NewLazyDLL("shell32.dll")
+var ole32 = syscall.NewLazyDLL("ole32.dll")
+
+type winGUID struct {
+	D1     uint32
+	D2, D3 uint16
+	D4     [8]byte
+}
+type winPropertyKey struct {
+	Fmt winGUID
+	PID uint32
+}
+
+// Native x64 PROPVARIANT has a 16-byte union following its 8-byte header.
+type winStringVariant struct {
+	VT, Reserved1, Reserved2, Reserved3 uint16
+	String                              *uint16
+	Padding                             uintptr
+}
+
+var pkeyAppID = winPropertyKey{winGUID{0x9f4c2855, 0x9f79, 0x4b39, [8]byte{0xa8, 0xd0, 0xe1, 0xd4, 0x2d, 0xe1, 0xd5, 0xf3}}, 5}
+var clsidShellLink = winGUID{0x00021401, 0, 0, [8]byte{0xc0, 0, 0, 0, 0, 0, 0, 0x46}}
+var iidShellLinkW = winGUID{0x000214f9, 0, 0, [8]byte{0xc0, 0, 0, 0, 0, 0, 0, 0x46}}
+var iidPersistFile = winGUID{0x0000010b, 0, 0, [8]byte{0xc0, 0, 0, 0, 0, 0, 0, 0x46}}
+var iidPropertyStore = winGUID{0x886d8eeb, 0x8cf2, 0x4446, [8]byte{0x8d, 0x02, 0xcd, 0xba, 0x1d, 0xbd, 0xcf, 0x99}}
+var folderPrograms = winGUID{0xa77f5d77, 0x2e2b, 0x44c3, [8]byte{0xa6, 0xa2, 0xab, 0xa6, 0x01, 0x05, 0x4a, 0x51}}
+var folderDesktop = winGUID{0xb4bfcc3a, 0xdb2c, 0x424c, [8]byte{0xb0, 0x29, 0x7f, 0xe9, 0x9a, 0x87, 0xc6, 0x41}}
+
+func failedHRESULT(r uintptr) bool { return int32(r) < 0 }
+func comCall(object uintptr, slot uintptr, args ...uintptr) uintptr {
+	table := *(*uintptr)(unsafe.Pointer(object))
+	method := *(*uintptr)(unsafe.Pointer(table + slot*unsafe.Sizeof(uintptr(0))))
+	result, _, _ := syscall.SyscallN(method, append([]uintptr{object}, args...)...)
+	return result
+}
+func comQuery(object uintptr, id *winGUID) (uintptr, error) {
+	var out uintptr
+	r := comCall(object, 0, uintptr(unsafe.Pointer(id)), uintptr(unsafe.Pointer(&out)))
+	runtime.KeepAlive(id)
+	if failedHRESULT(r) || out == 0 {
+		return 0, fmt.Errorf("COM interface unavailable: 0x%08x", uint32(r))
+	}
+	return out, nil
+}
+func knownFolder(id *winGUID) (string, error) {
+	var out *uint16
+	r, _, _ := shell32.NewProc("SHGetKnownFolderPath").Call(uintptr(unsafe.Pointer(id)), 0, 0, uintptr(unsafe.Pointer(&out)))
+	runtime.KeepAlive(id)
+	if failedHRESULT(r) || out == nil {
+		return "", fmt.Errorf("known folder unavailable: 0x%08x", uint32(r))
+	}
+	defer ole32.NewProc("CoTaskMemFree").Call(uintptr(unsafe.Pointer(out)))
+	var buf []uint16
+	for i := 0; i < 32768; i++ {
+		v := *(*uint16)(unsafe.Add(unsafe.Pointer(out), i*2))
+		if v == 0 {
+			return syscall.UTF16ToString(buf), nil
+		}
+		buf = append(buf, v)
+	}
+	return "", errors.New("known folder path invalid")
+}
+func samePath(a, b string) bool { return strings.EqualFold(filepath.Clean(a), filepath.Clean(b)) }
+
+// Called only by setup immediately after creating its own main shortcut. The
+// fixed install path, recognized shell folder, name and target are checked;
+// never scan/alter the taskbar pin directory or arbitrary user links.
+func stampShortcut(path string) error {
+	brand, id := appIdentity()
+	if brand == "" || !filepath.IsAbs(path) {
+		return errors.New("shortcut identity invalid")
+	}
+	exe, e := os.Executable()
+	if e != nil {
+		return e
+	}
+	local := os.Getenv("LOCALAPPDATA")
+	if !filepath.IsAbs(local) || !samePath(exe, filepath.Join(local, "Programs", brand+"Ruby", "app", brand+".exe")) {
+		return errors.New("shortcut tagging requires installed launcher")
+	}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	r, _, _ := ole32.NewProc("CoInitializeEx").Call(0, 2)
+	if failedHRESULT(r) {
+		return fmt.Errorf("COM initialization failed: 0x%08x", uint32(r))
+	}
+	defer ole32.NewProc("CoUninitialize").Call()
+	allowed := false
+	for _, folder := range []*winGUID{&folderPrograms, &folderDesktop} {
+		if dir, x := knownFolder(folder); x == nil && samePath(path, filepath.Join(dir, brand+" Ruby.lnk")) {
+			allowed = true
+		}
+	}
+	if !allowed {
+		return errors.New("shortcut path is not an installer-owned main shortcut")
+	}
+	return stampMatchingLink(path, exe, id)
+}
+
+// COM apartment must already be initialized by the strictly guarded caller.
+func stampMatchingLink(path, exe, id string) error {
+	st, e := os.Lstat(path)
+	if e != nil || !st.Mode().IsRegular() {
+		return errors.New("shortcut absent or invalid")
+	}
+	w, e := syscall.UTF16PtrFromString(path)
+	if e != nil {
+		return e
+	}
+	var link uintptr
+	r, _, _ := ole32.NewProc("CoCreateInstance").Call(uintptr(unsafe.Pointer(&clsidShellLink)), 0, 1, uintptr(unsafe.Pointer(&iidShellLinkW)), uintptr(unsafe.Pointer(&link)))
+	if failedHRESULT(r) || link == 0 {
+		return fmt.Errorf("ShellLink unavailable: 0x%08x", uint32(r))
+	}
+	defer comCall(link, 2)
+	persist, e := comQuery(link, &iidPersistFile)
+	if e != nil {
+		return e
+	}
+	defer comCall(persist, 2)
+	if r = comCall(persist, 5, uintptr(unsafe.Pointer(w)), 2); failedHRESULT(r) {
+		return fmt.Errorf("shortcut load failed: 0x%08x", uint32(r))
+	}
+	target := make([]uint16, 32768)
+	r = comCall(link, 3, uintptr(unsafe.Pointer(&target[0])), uintptr(len(target)), 0, 4)
+	if failedHRESULT(r) || !samePath(syscall.UTF16ToString(target), exe) {
+		return errors.New("shortcut does not point to its branded launcher")
+	}
+	store, e := comQuery(link, &iidPropertyStore)
+	if e != nil {
+		return e
+	}
+	defer comCall(store, 2)
+	text, e := syscall.UTF16PtrFromString(id)
+	if e != nil {
+		return e
+	}
+	variant := winStringVariant{VT: 31, String: text}
+	r = comCall(store, 6, uintptr(unsafe.Pointer(&pkeyAppID)), uintptr(unsafe.Pointer(&variant)))
+	runtime.KeepAlive(text)
+	runtime.KeepAlive(variant)
+	if failedHRESULT(r) {
+		return fmt.Errorf("shortcut AppUserModelID failed: 0x%08x", uint32(r))
+	}
+	if r = comCall(store, 7); failedHRESULT(r) {
+		return fmt.Errorf("shortcut property commit failed: 0x%08x", uint32(r))
+	}
+	if r = comCall(persist, 6, uintptr(unsafe.Pointer(w)), 1); failedHRESULT(r) {
+		return fmt.Errorf("shortcut save failed: 0x%08x", uint32(r))
+	}
+	runtime.KeepAlive(w)
+	return nil
+}
 func main() {
+	// This special mode never starts the host or UI and returns status to NSIS.
+	if len(os.Args) == 3 && os.Args[1] == "--stamp-shortcut" {
+		if stampShortcut(os.Args[2]) != nil {
+			os.Exit(2)
+		}
+		return
+	}
+	if _, id := appIdentity(); id != "" {
+		if w, e := syscall.UTF16PtrFromString(id); e == nil {
+			shell32.NewProc("SetCurrentProcessExplicitAppUserModelID").Call(uintptr(unsafe.Pointer(w)))
+			runtime.KeepAlive(w)
+		}
+	}
 	if e := run(); e != nil {
 		showError(e.Error())
 		os.Exit(2)

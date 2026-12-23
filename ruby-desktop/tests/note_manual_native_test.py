@@ -1,7 +1,7 @@
 """Real native pointer test: detach into another top-level window, dock inside, transfer back."""
 import os,tempfile,subprocess,time,pathlib,hashlib,secrets,socket,json,urllib.request
 here=pathlib.Path(__file__).resolve().parent;root=pathlib.Path(os.environ.get('ORBIS_TEST_ROOT',str(here.parents[1])));ruby=os.environ['RUBY_BIN'];xdotool=os.environ['XDOTOOL'];prev=root/'mandelbind-player/web/testing/php-local/local';php=prev/'usr/bin/php8.4';lib=prev/'usr/lib/x86_64-linux-gnu'
-flavor=os.environ.get('MULTIWINDOW_FLAVOR','mirandesk'); brand='Orbis' if flavor=='orbis' else 'Mirandesk'; repo='orbis-public' if flavor=='orbis' else 'mirandesk'; title=f'^{brand} · 2[.]0[.]0-preview[.][0-9]+$';display=os.environ.get('MULTIWINDOW_DISPLAY','205')
+flavor=os.environ.get('MULTIWINDOW_FLAVOR','mirandesk'); brand='Orbis' if flavor=='orbis' else 'Mirandesk'; repo='orbis-public' if flavor=='orbis' else 'mirandesk'; title=(f'^{brand} · 2[.]0[.]5$' if flavor=='orbis' else f'^{brand} · 2[.]0[.]0-preview[.][0-9]+$');display=os.environ.get('MULTIWINDOW_DISPLAY','205')
 with tempfile.TemporaryDirectory() as tmp:
  d=pathlib.Path(tmp);public=d/'public';public.mkdir();(public/'api.php').write_bytes((pathlib.Path(os.environ.get('NOTE_SERVER_ROOT',str(root/'note-absent-cas-work/patched')))/repo/'server/public/api.php').read_bytes());data=d/'data';data.mkdir();token=secrets.token_urlsafe(32);cfg=d/'config.php';cfg.write_text("<?php return ['token_sha256'=>'"+hashlib.sha256(token.encode()).hexdigest()+"','data_dir'=>__DIR__.'/data'];")
  with socket.socket() as sock:sock.bind(('127.0.0.1',0));port=sock.getsockname()[1]
@@ -11,7 +11,7 @@ with tempfile.TemporaryDirectory() as tmp:
    try:urllib.request.urlopen(urllib.request.Request(url+'api.php?action=session',headers={'Authorization':'Bearer '+token}),timeout=1).close();break
    except OSError:time.sleep(.1)
   subprocess.run([ruby,str(here/'api_test.rb'),url,token,flavor],check=True)
-  geo=d/'geometry.json';env={**os.environ,'DISPLAY':'127.0.0.1:'+display,'GDK_BACKEND':'x11','GTK_THEME':'Adwaita:dark','TEST_API':url,'TEST_TOKEN':token,'TEST_FLAVOR':flavor,'DOCK_PREF':str(d/'dock.json'),'DOCK_DEBUG':str(geo),'DOCK_LIFECYCLE':str(d/'close-request'),'XDG_CACHE_HOME':'/tmp/ruby-fontcache','FONTCONFIG_FILE':'/tmp/ruby-font.conf','WORKSPACE_LOGO':str(root/f'ruby-desktop/assets/{flavor}-logo.png')}
+  (d/'language.json').write_text('{"locale":"pt"}');geo=d/'geometry.json';env={**os.environ,'DISPLAY':'127.0.0.1:'+display,'GDK_BACKEND':'x11','GTK_THEME':'Adwaita:dark','TEST_API':url,'TEST_TOKEN':token,'TEST_FLAVOR':flavor,'DOCK_PREF':str(d/'dock.json'),'DOCK_DEBUG':str(geo),'DOCK_LIFECYCLE':str(d/'close-request'),'XDG_CACHE_HOME':'/tmp/ruby-fontcache','FONTCONFIG_FILE':'/tmp/ruby-font.conf','WORKSPACE_LOGO':str(root/f'ruby-desktop/assets/{flavor}-logo.png')}
   xvfb=subprocess.Popen([os.environ['RUBY_NATIVE']+'/debian/usr/bin/Xvfb',':'+display,'-screen','0','1920x1440x24','-listen','tcp','-nolisten','unix','-nolisten','local','-ac','-noreset'],env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
   try:
    time.sleep(.5)

@@ -27,7 +27,7 @@ with tempfile.TemporaryDirectory() as tmp:
     subprocess.run([ruby,str(here/'api_test.rb'),url,token,'orbis'],check=True)
     sp=request('session')['spaces'][0]['id'];room_a=secrets.token_hex(16);room_b=secrets.token_hex(16)
     request('chat_channels',sp,{'channels':[{'id':'general','title':'Geral','restricted':False,'memberIds':[]},{'id':room_a,'title':'Diretoria','restricted':True,'memberIds':[]},{'id':room_b,'title':'Produção','restricted':True,'memberIds':[]}]})
-    geo=d/'geometry.json';env={**os.environ,'DISPLAY':'127.0.0.1:'+display,'GDK_BACKEND':'x11','GTK_THEME':'Adwaita:dark','TEST_API':url,'TEST_TOKEN':token,'TEST_FLAVOR':'orbis','DOCK_PREF':str(d/'dock.json'),'DOCK_DEBUG':str(geo),'DOCK_LIFECYCLE':str(d/'close-request'),'DOCK_TRACE':'1','XDG_CACHE_HOME':'/tmp/ruby-fontcache','FONTCONFIG_FILE':'/tmp/ruby-font.conf','WORKSPACE_LOGO':str(root/'ruby-desktop/assets/orbis-logo.png')}
+    (d/'language.json').write_text('{"locale":"pt"}');geo=d/'geometry.json';env={**os.environ,'DISPLAY':'127.0.0.1:'+display,'GDK_BACKEND':'x11','GTK_THEME':'Adwaita:dark','TEST_API':url,'TEST_TOKEN':token,'TEST_FLAVOR':'orbis','DOCK_PREF':str(d/'dock.json'),'DOCK_DEBUG':str(geo),'DOCK_LIFECYCLE':str(d/'close-request'),'DOCK_TRACE':'1','XDG_CACHE_HOME':'/tmp/ruby-fontcache','FONTCONFIG_FILE':'/tmp/ruby-font.conf','WORKSPACE_LOGO':str(root/'ruby-desktop/assets/orbis-logo.png')}
     xvfb=subprocess.Popen([os.environ['RUBY_NATIVE']+'/debian/usr/bin/Xvfb',':'+display,'-screen','0','2600x1440x24','-listen','tcp','-nolisten','unix','-nolisten','local','-ac','-noreset'],env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
     try:
       time.sleep(.6)
@@ -35,7 +35,7 @@ with tempfile.TemporaryDirectory() as tmp:
         app=subprocess.Popen([ruby,str(here/'real_workspace_fixture.rb')],env=env,stdout=log,stderr=log)
         try:
           def x(*args):subprocess.run([xdotool,*map(str,args)],env=env,check=True)
-          def ids():return set(subprocess.check_output([xdotool,'search','--onlyvisible','--name','^Orbis · 2[.]0[.]0-preview[.][0-9]+$'],env=env,text=True).splitlines())
+          def ids():return set(subprocess.check_output([xdotool,'search','--onlyvisible','--name','^Orbis · 2[.]0[.]5$'],env=env,text=True).splitlines())
           def read(path=geo):return json.loads(path.read_text())
           def center(r):return (r[0]+r[2]//2,r[1]+r[3]//2)
           def click(rect):x('mousemove',*center(rect),'click',1);time.sleep(.3)
@@ -57,7 +57,7 @@ with tempfile.TemporaryDirectory() as tmp:
             if room!='general':click(read(p)['chatRooms'][room]);wait(lambda:read(p).get('chatRoom')==room,'room selection')
           assert [read(p)['chatRoom'] for p in paths]==['general',room_a,room_b]
           # Actual button with the root, two child windows, and all three authorized rooms.
-          x('windowfocus',win);click(button(geo,'▣ Perfis de tela ▾'))
+          x('windowfocus',win);click(button(geo,'Perfis de tela'))
           x('key','Home','Return');wait(lambda:modal('Novo Perfil'),'naming modal')
           x('windowfocus',modal('Novo Perfil')[0]);x('type','--clearmodifiers','Gestao exemplo');x('key','Return')
           wait(lambda:len(list(d.glob('layout-presets-v1/*/*/*.preset')))==1,'persisted encrypted named layout')
@@ -65,7 +65,7 @@ with tempfile.TemporaryDirectory() as tmp:
           # Reconfigure root, close one detached, then recall via the same button.
           x('windowfocus',win);click(read()['nav']['tasks']);wait(lambda:read()['panels'].keys()=={'tasks'},'root changed')
           (d/'close-request').write_text('detached');wait(lambda:len(ids())==2,'closed detached Chat')
-          x('windowfocus',win);click(button(geo,'▣ Perfis de tela ▾'));x('key','Home','Down','Return')
+          x('windowfocus',win);click(button(geo,'Perfis de tela'));x('key','Home','Down','Return')
           wait(lambda:len(ids())==3 and read().get('chatRoom')=='general','restored main Chat and all 3 windows')
           def active_chat_rooms():
             paths=[geo]+list(d.glob('geometry.json.detached-*.json'))

@@ -3,16 +3,8 @@ require_relative 'native_i18n'
 require 'rbconfig'
 require 'fileutils'
 require 'fiddle'
-# Stable, distinct Windows taskbar identities, independent of rubyw.exe.
-# The actual windows also set the complete original icon bundle.
-if RbConfig::CONFIG['host_os'] =~ /mingw|mswin/
-  begin
-    shell32=Fiddle.dlopen('shell32.dll')
-    app_id=(ENV.fetch('ORBIS_FLAVOR','mirandesk')=='orbis' ? WorkspaceNative::I18n.mark('ErikeMiranda.Orbis.Ruby',"ErikeMiranda.Orbis.Ruby") : WorkspaceNative::I18n.mark('ErikeMiranda.Mirandesk.Ruby',"ErikeMiranda.Mirandesk.Ruby")).encode(WorkspaceNative::I18n.mark('UTF-16LE',"UTF-16LE")).b+"\0\0"
-    Fiddle::Function.new(shell32['SetCurrentProcessExplicitAppUserModelID'],[Fiddle::TYPE_VOIDP],Fiddle::TYPE_INT).call(Fiddle::Pointer[app_id])
-  rescue StandardError
-  end
-end
+require_relative 'windows_taskbar'
+WorkspaceNative::WindowsTaskbar.process_identity(ENV.fetch('ORBIS_FLAVOR','mirandesk')=='orbis' ? 'Orbis' : 'Mirandesk')
 # Set DPI awareness before wx initializes any native HWND. The thread fallback
 # covers hosts with an existing process-awareness manifest. No-op on Linux.
 if RbConfig::CONFIG['host_os'] =~ /mingw|mswin/
@@ -52,6 +44,19 @@ profile=File.join(ENV['LOCALAPPDATA'] || File.join(Dir.home,'.local','share'),br
 pref=File.join(profile,'RubyUI','layout.json')
 WorkspaceNative::I18n.setup(flavor=='orbis',pref)
 Wx::App.run do
+  # Our workspace controls are explicitly refreshed by input, state, and
+  # bounded timers; no app control subscribes to idle/UpdateUI events.
+  # Avoid wx's per-window idle fan-out on large native multi-pane layouts.
+  # Keep normal native input, paint, menu, focus, and internal-idle processing.
+  begin
+    unless ENV['ORBIS_LEGACY_IDLE']=='1'
+      Wx::IdleEvent.set_mode(Wx::IdleMode::IDLE_PROCESS_SPECIFIED)
+      Wx::UpdateUIEvent.set_mode(Wx::UpdateUIMode::UPDATE_UI_PROCESS_SPECIFIED)
+      Wx::UpdateUIEvent.set_update_interval(250)
+    end
+  rescue StandardError=>e
+    warn "Native idle optimization unavailable: #{e.class}"
+  end
   if flavor=='orbis'
     palette=WorkspaceNative::NativeAppearance.effective_palette(pref,WorkspaceNative::OrbisFeatures::THEMES)
     WorkspaceNative::NativeAppearance.apply(WorkspaceNative::NativeAppearance.light_colour?(palette))

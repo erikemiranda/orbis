@@ -1,9 +1,11 @@
 # frozen_string_literal: true
 require_relative 'native_i18n'
+require_relative 'module_icons'
 require_relative 'ui_motion'
 require 'wx/core'
 require 'wx/aui'
 require_relative 'layout'
+require_relative 'windows_taskbar'
 require 'json'
 require 'fileutils'
 module WorkspaceNative
@@ -34,11 +36,18 @@ module WorkspaceNative
       end
       def apply_mirandesk_icon(window);apply_window_icon(window,WorkspaceNative::I18n.mark('Mirandesk',"Mirandesk"));end
     end
+    # Native wx destruction can bypass EVT_CLOSE when opening a detached
+    # frame fails. Release window-local taskbar properties before HWND destruction.
+    def destroy(*args)
+      WindowsTaskbar.clear(self)
+      super
+    end
     attr_reader :layout_model,:panels
     def initialize(brand:'Mirandesk',pref_file:nil,allowed:WorkspaceLayout::VIEWS,debug_file:nil)
       super(nil,Wx::ID_ANY,brand+WorkspaceNative::I18n.mark(' • Ruby desktop'," • Ruby desktop"),size:[1440,900])
       @brand=brand; @pref_file=pref_file;@debug_file=debug_file;@layout_allowed=allowed
       DockFrame.apply_window_icon(self,brand)
+      WindowsTaskbar.apply(self,brand)
       @bg=Wx::Colour.new(brand==WorkspaceNative::I18n.mark('Mirandesk',"Mirandesk") ? '#000000' : '#1b2227')
       @surface=Wx::Colour.new(brand==WorkspaceNative::I18n.mark('Mirandesk',"Mirandesk") ? '#101010' : '#202930')
       @sidebar_bg=Wx::Colour.new(brand==WorkspaceNative::I18n.mark('Mirandesk',"Mirandesk") ? '#060606' : '#222d34')
@@ -55,9 +64,9 @@ module WorkspaceNative
       @main=Wx::Panel.new(@outer);@main.set_background_colour(@bg)
       @topbar=Wx::Panel.new(@main);@topbar.set_background_colour(brand==WorkspaceNative::I18n.mark('Orbis',"Orbis") ? Wx::Colour.new('#222d34') : @bg);@topbar.set_min_size([-1,brand==WorkspaceNative::I18n.mark('Orbis',"Orbis") ? 62 : 59])
       top=Wx::BoxSizer.new(Wx::HORIZONTAL)
-      @sidebar_toggle=drag_handle(@topbar,'☰');@sidebar_toggle.set_min_size([36,37]);@sidebar_toggle.set_tool_tip(WorkspaceNative::I18n.mark('Abrir menu de ferramentas',"Abrir menu de ferramentas"));top.add(@sidebar_toggle,0,Wx::ALIGN_CENTER_VERTICAL|Wx::LEFT,7)
+      @sidebar_toggle=drag_handle(@topbar,'☰');@sidebar_toggle.set_min_size(brand==I18n.mark('Orbis') ? [34,34] : [36,37]);@sidebar_toggle.set_tool_tip(WorkspaceNative::I18n.mark('Abrir menu de ferramentas',"Abrir menu de ferramentas"));top.add(@sidebar_toggle,0,Wx::ALIGN_CENTER_VERTICAL|Wx::LEFT,brand==I18n.mark('Orbis') ? 24 : 7)
       @sidebar_toggle.evt_left_up{|_|toggle_module_sidebar}
-      @crumb=colored_label(@topbar,WorkspaceNative::I18n.mark('Pessoal / Visão geral',"Pessoal / Visão geral"));top.add(@crumb,1,Wx::ALIGN_CENTER_VERTICAL|Wx::LEFT,24);@sync_label=colored_label(@topbar,WorkspaceNative::I18n.mark('● Conectando',"● Conectando"));top.add(@sync_label,0,Wx::ALIGN_CENTER_VERTICAL|Wx::ALL,10);@dock_reset=drag_handle(@topbar,'▣');@dock_reset.set_min_size([34,32]);@dock_reset.set_tool_tip(WorkspaceNative::I18n.mark('Voltar para um painel',"Voltar para um painel"));@dock_reset.evt_left_up{|_|warn('RESET_NATIVE_CLICK') if ENV['DOCK_TRACE'];call_after{reset_dock_view}};top.add(@dock_reset,0,Wx::ALIGN_CENTER_VERTICAL|Wx::RIGHT,6);@dock_reset.hide;@topbar.set_sizer(top)
+      @crumb=colored_label(@topbar,WorkspaceNative::I18n.mark('Pessoal / Visão geral',"Pessoal / Visão geral"));top.add(@crumb,1,Wx::ALIGN_CENTER_VERTICAL|Wx::LEFT,brand==I18n.mark('Orbis') ? 14 : 24);@sync_label=colored_label(@topbar,WorkspaceNative::I18n.mark('● Conectando',"● Conectando"));top.add(@sync_label,0,Wx::ALIGN_CENTER_VERTICAL|Wx::ALL,10);@dock_reset=drag_handle(@topbar,'▣');@dock_reset.set_min_size([34,32]);@dock_reset.set_tool_tip(WorkspaceNative::I18n.mark('Voltar para um painel',"Voltar para um painel"));@dock_reset.evt_left_up{|_|warn('RESET_NATIVE_CLICK') if ENV['DOCK_TRACE'];call_after{reset_dock_view}};top.add(@dock_reset,0,Wx::ALIGN_CENTER_VERTICAL|Wx::RIGHT,6);@dock_reset.hide;@topbar.set_sizer(top)
       @workspace=Wx::Panel.new(@main);@workspace.set_background_colour(@bg)
       main_sizer=Wx::BoxSizer.new(Wx::VERTICAL);main_sizer.add(@topbar,0,Wx::EXPAND)
       if brand==WorkspaceNative::I18n.mark('Orbis',"Orbis")
@@ -65,24 +74,34 @@ module WorkspaceNative
       end
       main_sizer.add(@workspace,1,Wx::EXPAND);@main.set_sizer(main_sizer)
       @parking=Wx::Panel.new(@outer);@parking.hide
-      s=Wx::BoxSizer.new(Wx::HORIZONTAL);s.add(@sidebar,0,Wx::EXPAND);s.add(@main,1,Wx::EXPAND);@outer.set_sizer(s)
+      s=Wx::BoxSizer.new(Wx::HORIZONTAL);s.add(@sidebar,0,Wx::EXPAND)
+      if brand==I18n.mark('Orbis')
+        @rail=Wx::Panel.new(@outer);@rail.set_background_colour(@sidebar_bg);@rail.set_min_size([60,100]);s.add(@rail,0,Wx::EXPAND);@rail.hide
+      end
+      s.add(@main,1,Wx::EXPAND);@outer.set_sizer(s)
       v=Wx::BoxSizer.new(Wx::VERTICAL);v.add(@outer,1,Wx::EXPAND);set_sizer(v)
       create_status_bar(1);get_status_bar.set_background_colour(@surface);get_status_bar.set_foreground_colour(@fg);get_status_bar.hide;set_status_text(WorkspaceNative::I18n.mark('Arraste as ferramentas para as bordas • até quatro painéis',"Arraste as ferramentas para as bordas • até quatro painéis"))
-      build_sidebar(allowed);build_menu(allowed)
+      build_sidebar(allowed);build_module_rail(allowed) if @rail;build_menu(allowed)
       evt_close do |e|
         if can_close?
           end_pointer_drag(false) if @drag
+          snapshot_ratios if resize_in_progress?
+          @resize_timer&.stop
           save_layout
           after_close_accepted if respond_to?(:after_close_accepted)
+          WindowsTaskbar.clear(self)
           e.skip
         else
           e.veto
         end
       end
+      @resize_timer=Wx::Timer.new(self)
+      evt_timer(@resize_timer.get_id){settle_resize_motion}
       render_layout
       DockFrame.instances<<self
       evt_window_destroy do |e|
         if e.get_event_object.equal?(self)
+          @resize_timer&.stop
           DockFrame.instances.delete(self)
           destroy_dock_preview
         end
@@ -90,7 +109,15 @@ module WorkspaceNative
       end
       evt_move{|e|call_after{apply_responsive_sidebar if @last_narrow&&@sidebar_open_narrow;refresh_active_drag_geometry};e.skip}
       evt_size do |e|
-        e.skip;call_after{apply_responsive_sidebar;refresh_active_drag_geometry;write_debug if @debug_file};responsive_layout_changed if respond_to?(:responsive_layout_changed)
+        e.skip;mark_resize_motion(save:true)
+        unless @resize_geometry_queued
+          @resize_geometry_queued=true
+          call_after do
+            @resize_geometry_queued=false
+            apply_responsive_sidebar if @last_narrow!=(get_client_size.width<760)||@compact_layout!=compact_tablet_layout?||(@last_narrow&&@sidebar_open_narrow)
+            refresh_active_drag_geometry if DockFrame.instances.any?{|f|f.instance_variable_get(:@drag)}
+          end
+        end
       end
       if Wx::PLATFORM=='WXMSW'&&respond_to?(:evt_dpi_changed)
         evt_dpi_changed do |e|
@@ -108,9 +135,130 @@ module WorkspaceNative
       end
 
     end
+    def resize_in_progress?;!!@resize_in_progress;end
+    # Keep native splitter motion immediate. Heavy reflow and disk persistence
+    # run once after the last pointer movement, not on every sash event.
+    def mark_resize_motion(save:false)
+      return if @rendering||!@resize_timer
+      unless resize_in_progress?
+        @resize_suspended_layouts={}
+        (@resize_layout_targets||{}).each_value do |window,heavy|
+          next unless native_window_alive?(window)&&window.is_shown_on_screen&&heavy.call
+          @resize_suspended_layouts[window]=window.get_auto_layout
+          window.set_auto_layout(false)
+        end
+      end
+      @resize_in_progress=true
+      @resize_save_pending||=save
+      @resize_timer.start_once(180)
+    end
+    def settle_resize_motion
+      return unless resize_in_progress?
+      if @rendering||@drag||@canvas_drag||@voice||Wx.get_mouse_state.left_is_down
+        @resize_timer.start_once(180);return
+      end
+      @resize_in_progress=false
+      restore_resize_layouts
+      if @resize_save_pending
+        @resize_save_pending=false;snapshot_ratios;save_layout
+      end
+      responsive_layout_changed if respond_to?(:responsive_layout_changed)
+      flush_deferred_resize_refresh if respond_to?(:flush_deferred_resize_refresh)
+      write_debug if @debug_file
+    end
+    # wx's native tracking sash is a low-cost interactive preview for dense
+    # workspaces. Small layouts continue resizing actual content live; large
+    # lists would otherwise re-layout hundreds of native controls per pixel.
+    def update_splitter_motion_mode
+      return unless @brand==I18n.mark('Orbis')&&respond_to?(:rows)&&@state.is_a?(Hash)
+      return if @rendering||resize_in_progress?||@drag
+      views=@layout_model.leaves
+      units=views.sum do |view|
+        case view
+        when 'tasks','kanban';rows('tasks').size
+        when 'notes';rows('notes').size/2
+        when 'chat';rows('messages').size/2
+        when 'files';rows('files').size/2
+        when 'boards';rows('boardItems').size/4
+        else;0
+        end
+      end
+      preview=views.size>=3||units>=24||(views.size>=2&&(views&%w[notes tasks kanban chat files]).any?)
+      preview=false if ENV['ORBIS_LIVE_CONTENT_RESIZE']=='1'
+      @resize_motion_mode=preview ? 'native-sash-preview' : 'live-content'
+      @splitters.each_value do |sw|
+        next unless native_window_alive?(sw)
+        old=sw.get_window_style_flag
+        desired=preview ? (old & ~Wx::SP_LIVE_UPDATE) : (old | Wx::SP_LIVE_UPDATE)
+        sw.set_window_style_flag(desired) if desired!=old
+      end
+    end
+    def restore_resize_layouts
+      layouts=@resize_suspended_layouts||{}
+      @resize_suspended_layouts={}
+      layouts.each do |window,automatic|
+        next unless native_window_alive?(window)
+        window.set_auto_layout(automatic)
+        window.layout if window.is_shown_on_screen
+      end
+    end
+    def compact_tablet_layout?
+      z=get_client_size
+      @brand==I18n.mark('Orbis')&&z.width.between?(840,1150)&&z.height.between?(450,700)&&z.width>z.height
+    end
+    def update_compact_chrome
+      compact=@compact_layout
+      return unless @brand==I18n.mark('Orbis')
+      if @last_narrow
+        @sidebar.set_max_size([-1,-1])
+      else
+        @sidebar.set_min_size([compact ? 190 : 254,100])
+        @sidebar.set_max_size([compact ? 190 : -1,-1])
+      end
+      @topbar.set_min_size([-1,compact ? 42 : (@last_narrow ? 56 : 62)])
+      @sidebar_toggle.set_min_size(compact ? [28,28] : [34,34])
+      @layout_profiles_top_button.set_min_size(compact ? [144,30] : [160,37]) if native_window_alive?(@layout_profiles_top_button)
+      @nav.each_value do |n|
+        n.set_min_size(compact ? [150,29] : [190,@last_narrow ? 52 : 43]);n.refresh
+        item=@nav_list.get_sizer.get_item(n);item.set_border(compact ? 7 : 13) if item
+      end
+      @nav_list.layout;@nav_list.fit_inside
+      @pane_titles.each_value{|t|t.set_min_size([compact ? 72 : 120,compact ? 29 : (@last_narrow ? 41 : 38)]) if native_window_alive?(t)}
+      (@pane_header_buttons||{}).each_value{|arr|arr.each{|b|b.set_min_size(compact ? [25,25] : [28,28]) if native_window_alive?(b)}}
+      @pane_headers.each_value{|h|h.layout if native_window_alive?(h)}
+      @brand_row_item.set_border(compact ? 11 : 23) if @brand_row_item
+      @brand_spacer_item.set_min_size(0,compact ? 8 : 37) if @brand_spacer_item
+      @nav_section_spacer.set_min_size(0,compact ? 8 : 25) if @nav_section_spacer
+      if native_window_alive?(@sidebar_wordmark)
+        f=@sidebar_wordmark.get_font;f.set_fractional_point_size(compact ? 11.25 : 17.25);@sidebar_wordmark.set_font(f)
+      end
+      if native_window_alive?(@sidebar_subtitle)
+        f=@sidebar_subtitle.get_font;f.set_fractional_point_size(compact ? 5.25 : 7);@sidebar_subtitle.set_font(f)
+      end
+      if native_window_alive?(@spaces)
+        @spaces.set_min_size([-1,compact ? 31 : 36]);f=get_font;f.set_fractional_point_size(compact ? 8.25 : 11.25);@spaces.set_font(f)
+      end
+      @sidebar_space_add.set_min_size(compact ? [28,31] : [33,36]) if native_window_alive?(@sidebar_space_add)
+      apply_sidebar_logo_size
+      [@sidebar_profile_item,@sidebar_storage_item,@sidebar_update_item,@sidebar_footer_item].compact.each{|item|item.set_border(compact ? 11 : 20)}
+      @sidebar_profile_spacer.set_min_size(0,compact ? 5 : 8) if @sidebar_profile_spacer
+      @sidebar_storage_spacer.set_min_size(0,compact ? 14 : 24) if @sidebar_storage_spacer
+      @sidebar_update_button.set_min_size([-1,compact ? 20 : 30]) if native_window_alive?(@sidebar_update_button)
+      @sidebar_summary_signature=nil;refresh_sidebar_summary if respond_to?(:refresh_sidebar_summary)
+      style_topbar_labels(@last_narrow)
+      @sidebar.layout
+    end
+    def apply_sidebar_logo_size
+      return unless native_window_alive?(@sidebar_brand_bitmap)
+      full=@sidebar_brand_source_bitmap||@sidebar_default_bitmap
+      return unless full&&full.is_ok
+      size=@compact_layout ? 30 : 45
+      bmp=if size==full.get_width&&size==full.get_height;full;else;Wx::Bitmap.new(full.convert_to_image.scale(size,size,Wx::IMAGE_QUALITY_HIGH));end
+      @sidebar_brand_bitmap.set_bitmap(bmp);@sidebar_brand_bitmap.set_min_size([size,size])
+    end
     def style_topbar_labels(narrow)
       return unless @sync_label&&@crumb
-      [[@crumb,narrow ? 9.0 : (@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis") ? 11.25 : 10.5)],[@sync_label,narrow ? 6.75 : (@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis") ? 8.25 : 7.5)]].each do |label,points|
+      [[@crumb,@compact_layout ? 8.25 : (narrow ? 9.0 : (@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis") ? 11.25 : 10.5))],[@sync_label,@compact_layout ? 7.5 : (narrow ? 6.75 : (@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis") ? 8.25 : 7.5))]].each do |label,points|
         f=Wx::Font.new(points.round,Wx::FONTFAMILY_MODERN,Wx::FONTSTYLE_NORMAL,Wx::FONTWEIGHT_NORMAL,false,@font_face);f.set_fractional_point_size(points) if f.respond_to?(:set_fractional_point_size);label.set_font(f)
       end
     end
@@ -130,11 +278,12 @@ module WorkspaceNative
     def apply_responsive_sidebar
       return if @drag||!native_window_alive?(@sidebar)||!native_window_alive?(@sidebar_toggle)
       narrow=get_client_size.width<760
+      compact=compact_tablet_layout?;compact_transition=@compact_layout!=compact;@compact_layout=compact
       transition=@last_narrow!=narrow
       @sidebar_open_narrow=false if transition
       @last_narrow=narrow
       visible=narrow ? @sidebar_open_narrow : !@sidebar_collapsed
-      changed=transition||(@sidebar.is_shown!=visible)
+      changed=transition||compact_transition||(@sidebar.is_shown!=visible)||(@rail&&@rail.is_shown==visible)
       if transition
         sizer=@outer.get_sizer
         if narrow
@@ -157,15 +306,18 @@ module WorkspaceNative
           @sidebar.set_min_size([@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis") ? 254 : 236,100]);sizer.insert(0,@sidebar,0,Wx::EXPAND)
         end
         @topbar.set_min_size([-1,narrow ? (@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis") ? 56 : 54) : (@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis") ? 62 : 59)])
-        @nav.each_value{|n|n.set_min_size([190,narrow ? 52 : (@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis") ? 41 : 42)]);n.refresh}
+        @nav.each_value{|n|n.set_min_size([190,narrow ? 52 : (@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis") ? 43 : 42)]);n.refresh}
         @nav_list&.layout;@nav_list&.fit_inside
         @pane_titles.each_value{|t|t.set_min_size([120,narrow ? (@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis") ? 41 : 38) : (@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis") ? 38 : 33)]) if native_window_alive?(t)}
         @pane_headers.each_value{|h|h.layout if native_window_alive?(h)}
         style_topbar_labels(narrow)
 
       end
+      update_compact_chrome if compact_transition||transition
       @sidebar_toggle.set_tool_tip(visible ? WorkspaceNative::I18n.mark('Recolher menu de ferramentas',"Recolher menu de ferramentas") : WorkspaceNative::I18n.mark('Mostrar menu de ferramentas',"Mostrar menu de ferramentas"))
       @sidebar.show(visible)
+      @rail.show(!visible) if native_window_alive?(@rail)
+      @layout_profiles_top_button.show(!narrow) if native_window_alive?(@layout_profiles_top_button)
       if changed
         was_rendering=@rendering
         @rendering=true
@@ -173,7 +325,7 @@ module WorkspaceNative
           @topbar.layout;@outer.layout;layout;@workspace.layout
           @splitters.to_a.reverse_each do |node,sw|
             next unless native_window_alive?(sw)
-            extent=node['axis']=='x' ? sw.get_client_size.width : sw.get_client_size.height
+            extent=(node['axis']=='x' ? sw.get_client_size.width : sw.get_client_size.height)-sw.get_sash_size
             sw.set_sash_position((extent*node['ratio']).round) if extent>40
             sw.layout
           end
@@ -213,22 +365,22 @@ module WorkspaceNative
           end
           dc.set_background(Wx::Brush.new(nav_parent ? @sidebar_bg : parent.get_background_colour));dc.clear
           dc.set_pen(Wx::TRANSPARENT_PEN);dc.set_brush(Wx::Brush.new(base));dc.draw_rounded_rectangle(0,0,obj.get_client_size.width,obj.get_client_size.height,@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis") ? 8 : 3)
-          if text.include?(WorkspaceNative::I18n.mark('Segure',"Segure"));dc.set_pen(Wx::Pen.new(@line));dc.set_brush(Wx::TRANSPARENT_BRUSH);dc.draw_rounded_rectangle(0,0,obj.get_client_size.width-1,obj.get_client_size.height-1,3);end
+          if text.include?(WorkspaceNative::I18n.mark('Segure',"Segure"))||text==I18n.mark('● Gravar');dc.set_pen(Wx::Pen.new(@line));dc.set_brush(Wx::TRANSPARENT_BRUSH);dc.draw_rounded_rectangle(0,0,obj.get_client_size.width-1,obj.get_client_size.height-1,3);end
           if active&&@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis");dc.set_brush(Wx::Brush.new(@accent));dc.draw_rounded_rectangle(1,1,3,[obj.get_client_size.height-2,1].max,2);end
           if open&&!active
             dc.set_brush(Wx::Brush.new(@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis") ? (@accent_base||@accent) : @line));dc.draw_rectangle(0,3,2,[obj.get_client_size.height-6,1].max)
           end
           dc.set_text_foreground(active ? (@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis") ? (@accent_fg||@accent) : @bg) : (nav_parent ? (@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis")&&respond_to?(:orbis_tone) ? orbis_tone('#c6d1d5') : Wx::Colour.new(WorkspaceNative::I18n.mark('#bbbbbb',"#bbbbbb"))) : @fg))
           scale=@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis") ? (@orbis_font_size||10)/10.0 : 1.0
-          points=(nav_parent ? (@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis") ? 10.5 : 9.0) : (view ? (@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis") ? 9.0 : 7.5) : (text.include?(WorkspaceNative::I18n.mark('Segure',"Segure")) ? 9.75 : 13.0)))*scale
-          font=Wx::Font.new(points.round,Wx::FONTFAMILY_MODERN,Wx::FONTSTYLE_NORMAL,active ? Wx::FONTWEIGHT_BOLD : Wx::FONTWEIGHT_NORMAL,false,@font_face)
+          points=(nav_parent ? (@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis") ? (@compact_layout ? 8.25 : 10.5) : 9.0) : (view ? (@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis") ? 9.0 : 7.5) : ((text.include?(WorkspaceNative::I18n.mark('Segure',"Segure"))||text==I18n.mark('● Gravar')) ? 9.75 : 13.0)))*scale
+          font=Wx::Font.new(points.round,Wx::FONTFAMILY_MODERN,Wx::FONTSTYLE_NORMAL,active ? (Wx.const_defined?(:FONTWEIGHT_SEMIBOLD) ? Wx::FONTWEIGHT_SEMIBOLD : Wx::FONTWEIGHT_BOLD) : Wx::FONTWEIGHT_NORMAL,false,@font_face)
           font.set_fractional_point_size(points) if font.respond_to?(:set_fractional_point_size)
           dc.set_font(font)
           icon_color=@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis") ? @accent : (active ? @bg : @fg)
           if view&&nav_parent
-            icon_size=@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis") ? 13 : 12
-            draw_tool_icon(dc,view,14,(obj.get_client_size.height-icon_size)/2,icon_size,icon_color)
-            label=LABELS[view];tw,th=dc.get_text_extent(label);dc.draw_text(label,@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis") ? 41 : 39,[(obj.get_client_size.height-th)/2,2].max)
+            icon_size=@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis") ? (@compact_layout ? 15 : 20) : 12
+            draw_tool_icon(dc,view,@compact_layout ? 8 : 14,(obj.get_client_size.height-icon_size)/2,icon_size,icon_color)
+            label=LABELS[view];tw,th=dc.get_text_extent(label);dc.draw_text(label,@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis") ? (@compact_layout ? 29 : 41) : 39,[(obj.get_client_size.height-th)/2,2].max)
             if view=='ai'
               indicator=%w[local online].include?(@ai_mode) ? 'ON' : 'OFF'
               f=Wx::Font.new(8,Wx::FONTFAMILY_MODERN,Wx::FONTSTYLE_NORMAL,Wx::FONTWEIGHT_NORMAL,false,@font_face);f.set_fractional_point_size(7.5) if f.respond_to?(:set_fractional_point_size);dc.set_font(f)
@@ -264,11 +416,99 @@ module WorkspaceNative
       obj
     end
     # Resolution-independent glyphs: not Unicode emoji, no font fallback on Windows.
+    def refresh_module_navigation
+      (@nav.values+(@rail_nav||{}).values).each{|w|w.refresh if native_window_alive?(w)}
+    end
+    def rail_button(parent,key,label,view:nil,&action)
+      w=Wx::Panel.new(parent,Wx::ID_ANY,style:Wx::BORDER_NONE|Wx::TAB_TRAVERSAL)
+      w.set_min_size([48,48]);w.set_background_colour(@sidebar_bg);w.set_background_style(Wx::BG_STYLE_PAINT)
+      w.set_name(I18n.render(label));w.set_tool_tip(I18n.render(label));w.set_can_focus(true);w.set_cursor(Wx::Cursor.new(Wx::CURSOR_HAND))
+      hover=false
+      w.evt_paint do
+        w.paint_buffered do |dc|
+          cw,ch=w.get_client_size.width,w.get_client_size.height
+          active=view&&@layout_model.focused==view
+          opened=view&&@layout_model.leaves.include?(view)
+          dc.set_background(Wx::Brush.new(@sidebar_bg));dc.clear
+          if active||hover||opened||w.has_focus?
+            bg=active ? (@accent_surface||@surface) : @surface
+            dc.set_pen(Wx::TRANSPARENT_PEN);dc.set_brush(Wx::Brush.new(bg));dc.draw_rounded_rectangle(0,1,cw-1,ch-2,8)
+          end
+          if active
+            dc.set_brush(Wx::Brush.new(@accent));dc.draw_rounded_rectangle(1,6,2,ch-12,2)
+          end
+          if w.has_focus?
+            dc.set_pen(Wx::Pen.new(@accent,1,Wx::PENSTYLE_DOT));dc.set_brush(Wx::TRANSPARENT_BRUSH);dc.draw_rounded_rectangle(2,2,cw-5,ch-5,8)
+          end
+          draw_tool_icon(dc,key,(cw-24)/2,(ch-24)/2,24,active ? (@accent_fg||@accent) : @fg)
+        end
+      end
+      w.evt_enter_window{|e|hover=true;w.refresh;e.skip};w.evt_leave_window{|e|hover=false;w.refresh;e.skip}
+      w.evt_set_focus{|e|w.refresh;e.skip};w.evt_kill_focus{|e|w.refresh;e.skip}
+      w.evt_key_down{|e|if [Wx::K_SPACE,Wx::K_RETURN].include?(e.get_key_code);call_after{action.call};else;e.skip;end}
+      w.evt_left_up{|_|call_after{action.call}} unless view
+      w
+    end
+    def build_module_rail(allowed)
+      @rail_nav={}
+      rs=Wx::BoxSizer.new(Wx::VERTICAL)
+      logo=Wx::Panel.new(@rail);logo.set_min_size([48,56]);logo.set_background_style(Wx::BG_STYLE_PAINT)
+      logo.set_tool_tip(I18n.render(I18n.mark('Expandir módulos')));logo.set_can_focus(true);logo.set_cursor(Wx::Cursor.new(Wx::CURSOR_HAND))
+      logo.evt_paint do
+        logo.paint_buffered do |dc|
+          dc.set_background(Wx::Brush.new(@sidebar_bg));dc.clear
+          bitmap=@sidebar_brand_source_bitmap||@sidebar_default_bitmap
+          if bitmap&&bitmap.is_ok
+            bm=@rail_logo_bitmap_cache
+            unless bm&&@rail_logo_source.equal?(bitmap)
+              source=bitmap.convert_to_image;scale=[42.0/source.get_width,42.0/source.get_height].min
+              bm=Wx::Bitmap.new(source.scale((source.get_width*scale).round,(source.get_height*scale).round,Wx::IMAGE_QUALITY_HIGH));@rail_logo_source=bitmap;@rail_logo_bitmap_cache=bm
+            end
+            dc.draw_bitmap(bm,(logo.get_client_size.width-bm.get_width)/2,(logo.get_client_size.height-bm.get_height)/2,true)
+          end
+        end
+      end
+      logo.evt_left_up{|_|toggle_module_sidebar};logo.evt_key_down{|e|if [Wx::K_SPACE,Wx::K_RETURN].include?(e.get_key_code);toggle_module_sidebar;else;e.skip;end}
+      @rail_logo=logo;rs.add(logo,0,Wx::ALIGN_CENTER_HORIZONTAL|Wx::TOP,8)
+      expand=rail_button(@rail,'rail-expand',I18n.mark('Expandir módulos')){toggle_module_sidebar};rs.add(expand,0,Wx::ALIGN_CENTER_HORIZONTAL)
+      navigation=Wx::ScrolledWindow.new(@rail,Wx::ID_ANY,style:Wx::VSCROLL|Wx::BORDER_NONE)
+      navigation.set_background_colour(@sidebar_bg);navigation.set_scroll_rate(0,12);ns=Wx::BoxSizer.new(Wx::VERTICAL);navigation.set_sizer(ns)
+      allowed.each do |view|
+        w=rail_button(navigation,view,LABELS[view],view:view){navigate(view)}
+        @rail_nav[view]=w;bind_drag(w,view,true)
+        if respond_to?(:open_tool_instance)
+          w.evt_right_down do |_|
+            m=Wx::Menu.new;id=next_id;m.append(id,I18n.mark('Nova instância em nova janela'))
+            call_after{guarded{open_tool_instance(view)}} if w.get_popup_menu_selection_from_user(m)==id
+          end
+        end
+        ns.add(w,0,Wx::ALIGN_CENTER_HORIZONTAL|Wx::BOTTOM,1)
+      end
+      navigation.fit_inside;rs.add(navigation,1,Wx::EXPAND)
+      @rail_controls={}
+      [['settings-person',I18n.mark('Meu perfil'),-> {profile}],['rail-layout',I18n.mark('Perfis de tela'),-> {layout_presets_dropdown(@rail_controls['rail-layout'])}],['settings-update',I18n.mark('Checar atualizações'),-> {check_desktop_update(true)}],['rail-settings',I18n.mark('Configurações'),-> {settings}]].each do |key,label,cb|
+        next if key=='rail-layout'&&@detached
+        w=rail_button(@rail,key,label,&cb);@rail_controls[key]=w;rs.add(w,0,Wx::ALIGN_CENTER_HORIZONTAL)
+      end
+      rs.add_spacer(7);@rail.set_sizer(rs)
+    end
     def draw_grip(dc,x,y,col)
       dc.set_pen(Wx::TRANSPARENT_PEN);dc.set_brush(Wx::Brush.new(col))
       3.times{|r|2.times{|c|dc.draw_rectangle(x+c*4,y+r*4,2,2)}}
     end
     def draw_tool_icon(dc,key,x,y,size,col)
+      canonical={'rail-expand'=>'expand','rail-layout'=>'spaces','rail-settings'=>'settings','settings-person'=>'profile','settings-update'=>'update','settings-storage'=>'storage','settings-browser'=>'browser'}.fetch(key,key)
+      if @brand==I18n.mark('Orbis')&&(paths=MODULE_ICON_POINTS[canonical])
+        f=size.to_f/24
+        pen=Wx::Pen.new(col,[(2*f).round,1].max)
+        pen.set_cap(Wx::CAP_ROUND) if pen.respond_to?(:set_cap);pen.set_join(Wx::JOIN_ROUND) if pen.respond_to?(:set_join)
+        dc.set_pen(pen);dc.set_brush(Wx::TRANSPARENT_BRUSH)
+        paths.each do |path|
+          points=path.map{|a,b|Wx::Point.new(x+(a*f).round,y+(b*f).round)}
+          dc.draw_lines(points) if points.size>=2
+        end
+        return
+      end
       f=size.to_f/20
       pt=->(a,b){[x+(a*f).round,y+(b*f).round]}
       ln=->(a,b,c,d){dc.draw_line(*pt.call(a,b),*pt.call(c,d))}
@@ -290,6 +530,9 @@ module WorkspaceNative
       when 'team';ellipse.call(7,2,6,6);ellipse.call(1,5,5,5);ellipse.call(14,5,5,5);poly.call([[5,18],[5,13],[7,10],[13,10],[15,13],[15,18]]);poly.call([[1,16],[1,12],[4,10]]);poly.call([[19,16],[19,12],[16,10]])
       when 'manager';ln.call(2,18,18,18);rect.call(3,11,3,7);rect.call(9,7,3,11);rect.call(15,3,3,15)
       when 'ai';poly.call([[10,1],[12,7],[19,10],[12,12],[10,19],[8,12],[1,10],[8,7],[10,1]])
+      when 'rail-expand';poly.call([[4,3],[12,10],[4,17]]);poly.call([[10,3],[18,10],[10,17]])
+      when 'rail-layout';rect.call(2,3,16,14);ln.call(10,3,10,17);ln.call(10,10,18,10)
+      when 'rail-settings';ellipse.call(4,4,12,12);ellipse.call(8,8,4,4);[[10,0,10,4],[10,16,10,20],[0,10,4,10],[16,10,20,10],[3,3,6,6],[14,14,17,17],[3,17,6,14],[14,6,17,3]].each{|a|ln.call(*a)}
       when 'settings-update';poly.call([[17,8],[17,3],[13,6]]);poly.call([[17,8],[15,13],[10,17],[5,15],[2,10],[4,5],[9,3],[13,6]])
       when 'settings-person';ellipse.call(7,2,6,6);poly.call([[4,18],[4,13],[7,10],[13,10],[16,13],[16,18]])
       when 'settings-access';rect.call(4,9,12,9);poly.call([[6,9],[6,5],[8,3],[12,3],[14,5],[14,9]]);ln.call(10,12,10,15)
@@ -308,18 +551,18 @@ module WorkspaceNative
         end
       end
       words=Wx::BoxSizer.new(Wx::VERTICAL);wordmark=colored_label(@sidebar,@brand,large:true);if @brand==WorkspaceNative::I18n.mark('Orbis',"Orbis");f=wordmark.get_font;f.set_fractional_point_size(17.25) if f.respond_to?(:set_fractional_point_size);wordmark.set_font(f);end;@sidebar_wordmark=wordmark;words.add(wordmark,0,Wx::ALL,1);subtitle=colored_label(@sidebar,@brand==WorkspaceNative::I18n.mark('Mirandesk',"Mirandesk") ? WorkspaceNative::I18n.mark('ERIKE MIRANDA / STUDIO',"ERIKE MIRANDA / STUDIO") : WorkspaceNative::I18n.mark('WORKSPACE / LOCAL',"WORKSPACE / LOCAL"));subtitle.set_font(Wx::Font.new(@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis") ? 7 : 6,Wx::FONTFAMILY_MODERN,Wx::FONTSTYLE_NORMAL,Wx::FONTWEIGHT_NORMAL,false,@font_face));@sidebar_subtitle=subtitle;words.add(subtitle,0,Wx::ALL,1);brand_row.add(words,1,Wx::EXPAND)
-      s.add(brand_row,0,Wx::EXPAND|Wx::TOP|Wx::LEFT|Wx::RIGHT,@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis") ? 17 : 22)
-      s.add_spacer(@brand==WorkspaceNative::I18n.mark('Mirandesk',"Mirandesk") ? 34 : 29)
+      @brand_row_item=s.add(brand_row,0,Wx::EXPAND|Wx::TOP|Wx::LEFT|Wx::RIGHT,@brand==I18n.mark('Orbis') ? 23 : 22)
+      @brand_spacer_item=s.add_spacer(@brand==WorkspaceNative::I18n.mark('Mirandesk',"Mirandesk") ? 34 : 37)
       l=colored_label(@sidebar,WorkspaceNative::I18n.mark('ESPAÇOS DE TRABALHO',"ESPAÇOS DE TRABALHO"));l.set_font(Wx::Font.new(7,Wx::FONTFAMILY_MODERN,Wx::FONTSTYLE_NORMAL,Wx::FONTWEIGHT_NORMAL,false,@font_face));l.set_foreground_colour(Wx::Colour.new('#888888'));s.add(l,0,Wx::LEFT|Wx::BOTTOM,@brand==WorkspaceNative::I18n.mark('Mirandesk',"Mirandesk") ? 10 : 9)
       add_sidebar_controls(s)
-      s.add_spacer(@brand==WorkspaceNative::I18n.mark('Mirandesk',"Mirandesk") ? 24 : 25);l=colored_label(@sidebar,WorkspaceNative::I18n.mark('ORGANIZAÇÃO',"ORGANIZAÇÃO"));l.set_font(Wx::Font.new(7,Wx::FONTFAMILY_MODERN,Wx::FONTSTYLE_NORMAL,Wx::FONTWEIGHT_NORMAL,false,@font_face));l.set_foreground_colour(Wx::Colour.new('#888888'));s.add(l,0,Wx::LEFT|Wx::BOTTOM,@brand==WorkspaceNative::I18n.mark('Mirandesk',"Mirandesk") ? 16 : 13)
+      @nav_section_spacer=s.add_spacer(@brand==WorkspaceNative::I18n.mark('Mirandesk',"Mirandesk") ? 24 : 25);l=colored_label(@sidebar,WorkspaceNative::I18n.mark('ORGANIZAÇÃO',"ORGANIZAÇÃO"));l.set_font(Wx::Font.new(7,Wx::FONTFAMILY_MODERN,Wx::FONTSTYLE_NORMAL,Wx::FONTWEIGHT_NORMAL,false,@font_face));l.set_foreground_colour(Wx::Colour.new('#888888'));s.add(l,0,Wx::LEFT|Wx::BOTTOM,@brand==WorkspaceNative::I18n.mark('Mirandesk',"Mirandesk") ? 16 : 13)
       @nav_list=Wx::ScrolledWindow.new(@sidebar,Wx::ID_ANY,style:Wx::VSCROLL|Wx::BORDER_NONE)
       @nav_list.set_background_colour(@sidebar_bg);@nav_list.set_scroll_rate(0,12)
       nav_sizer=Wx::BoxSizer.new(Wx::VERTICAL);@nav_list.set_sizer(nav_sizer)
       allowed.each do |view|
         label=drag_handle(@nav_list,LABELS[view],view:view)
-        label.set_min_size([190,@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis") ? 41 : 42]);label.set_cursor(Wx::Cursor.new(Wx::CURSOR_HAND));label.set_tool_tip(WorkspaceNative::I18n.mark('Clique para abrir · arraste qualquer área do botão',"Clique para abrir · arraste qualquer área do botão"))
-        @nav[view]=label;nav_sizer.add(label,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT,@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis") ? 14 : 12)
+        label.set_min_size([190,@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis") ? 43 : 42]);label.set_cursor(Wx::Cursor.new(Wx::CURSOR_HAND));label.set_tool_tip(WorkspaceNative::I18n.mark('Clique para abrir · arraste qualquer área do botão',"Clique para abrir · arraste qualquer área do botão"))
+        @nav[view]=label;nav_sizer.add(label,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT,@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis") ? 13 : 12)
         bind_drag(label,view,true)
         if respond_to?(:open_tool_instance)
           label.evt_right_down do |_|
@@ -353,6 +596,7 @@ module WorkspaceNative
       end
     end
     def reset_dock_view
+      if @rendering;@pending_dock_action=[:reset];return;end
       return if @layout_model.leaves.size<=1
       return if @layout_model.focused!='notes'&&!allowed_to_change?
       @layout_model.reset;render_layout
@@ -360,6 +604,7 @@ module WorkspaceNative
     def can_close?;allowed_to_change?;end
     def allowed_to_change?;true;end
     def navigate(view)
+      if @rendering;@pending_dock_action=[:navigate,view];return;end
       return unless @layout_model.leaves.include?(view)||@layout_model.focused!='notes'||allowed_to_change?
       old=@layout_model.tree.to_json
       if @layout_model.select(view)
@@ -368,6 +613,7 @@ module WorkspaceNative
       end
     end
     def split(view,target,side)
+      if @rendering;@pending_dock_action=[:split,view,target,side];return;end
       # Reparent the actual native pane; its editor and unsaved text survive docking.
       return if side=='center'&&target=='notes'&&!@layout_model.leaves.include?(view)&&!allowed_to_change?
       if side=='center'&&@layout_model.leaves.include?(view);focus_view(view);return;end
@@ -386,10 +632,11 @@ module WorkspaceNative
       end
     end
     def close_view(view)
+      if @rendering;@pending_dock_action=[:close,view];return;end
       render_layout if (view!='notes'||allowed_to_change?) && @layout_model.close(view)
     end
     def focus_view(view)
-      @layout_model.focus(view); @leaf_windows[view]&.set_focus;refresh_pane_chrome;@nav.values.each(&:refresh);update_crumb;save_layout;write_debug
+      @layout_model.focus(view); @leaf_windows[view]&.set_focus;refresh_pane_chrome;refresh_module_navigation;update_crumb;save_layout;write_debug
     end
     def leaf(view,parent)
       pane=@panels[view]
@@ -400,11 +647,12 @@ module WorkspaceNative
         pane=Wx::Panel.new(parent);pane.set_background_colour(@bg)
         header=Wx::Panel.new(pane);@pane_headers[view]=header;header.set_background_colour(@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis") ? Wx::Colour.new('#293941') : @surface)
         hs=Wx::BoxSizer.new(Wx::HORIZONTAL)
-        title=drag_handle(header,LABELS[view],view:view);@pane_titles[view]=title;title.set_min_size([120,get_client_size.width<760 ? (@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis") ? 41 : 38) : (@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis") ? 38 : 33)]);title.set_cursor(Wx::Cursor.new(Wx::CURSOR_HAND));bind_drag(title,view,false)
+        title=drag_handle(header,LABELS[view],view:view);@pane_titles[view]=title;title.set_min_size(@compact_layout ? [72,29] : [120,get_client_size.width<760 ? (@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis") ? 41 : 38) : (@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis") ? 38 : 33)]);title.set_cursor(Wx::Cursor.new(Wx::CURSOR_HAND));bind_drag(title,view,false)
         hs.add(title,1,Wx::ALIGN_CENTER_VERTICAL|Wx::LEFT|Wx::RIGHT,3)
         plus=drag_handle(header,'+');close=drag_handle(header,'×')
         @pane_closers[view]=close
-        [plus,close].each{|b|b.set_min_size([28,28])}
+        (@pane_header_buttons||={})[view]=[plus,close]
+        [plus,close].each{|b|b.set_min_size(@compact_layout ? [25,25] : [28,28])}
         hs.add(plus,0,Wx::ALL,2);hs.add(close,0,Wx::ALL,2);header.set_sizer(hs)
         plus.evt_left_up{|_|dock_menu(view,plus)}
         close.evt_left_up{|_|close_view(view)}
@@ -413,7 +661,7 @@ module WorkspaceNative
         ps=Wx::BoxSizer.new(Wx::VERTICAL);ps.add(header,0,Wx::EXPAND|Wx::LEFT|Wx::TOP|Wx::RIGHT,1);ps.add(content,1,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::BOTTOM,1);pane.set_sizer(ps)
         pane.evt_child_focus do |e|
           if !@rendering&&!@drag&&@layout_model.leaves.include?(view)&&@layout_model.focused!=view
-            @layout_model.focus(view);refresh_pane_chrome;@nav.values.each(&:refresh);update_crumb;save_layout;write_debug
+            @layout_model.focus(view);refresh_pane_chrome;refresh_module_navigation;update_crumb;save_layout;write_debug
           end
           e.skip
         end
@@ -498,26 +746,50 @@ module WorkspaceNative
       @splitters.each do |node,sw|
         next unless sw && native_window_alive?(sw)
         rect=sw.get_client_size
-        extent=node['axis']=='x' ? rect.width : rect.height
+        extent=(node['axis']=='x' ? rect.width : rect.height)-sw.get_sash_size
         node['ratio']=(sw.get_sash_position.to_f/extent).clamp(0.1,0.9) if extent>50
       end
     end
     def render_layout
-      @rendering=true
-      @panels.values.each{|p| p.reparent(@parking);p.hide}
+      restore_resize_layouts
+      @rendering=true;@layout_generation=(@layout_generation||0)+1;generation=@layout_generation
+      # Native widgets must be unmapped before changing parent. In particular
+      # GTK can deliver a queued mapped-widget/tooltip event after an old
+      # splitter dies if it is destroyed inside its own native input callback.
+      @panels.values.each{|p|p.hide;p.reparent(@parking) unless p.get_parent.equal?(@parking)}
       if @root
         @workspace.get_sizer&.detach(@root)
-        @root.destroy unless @panels.value?(@root)
+        unless @panels.value?(@root)
+          retired=@root;retired.hide
+          (@retired_splitters||=[])<<retired
+          call_after do
+            next unless @retired_splitters.delete(retired)
+            retired.destroy if native_window_alive?(retired)
+          end
+        end
       end
       @leaf_windows={};@splitters={}
       @root=build_node(@layout_model.tree,@workspace)
       s=Wx::BoxSizer.new(Wx::VERTICAL);s.add(@root,1,Wx::EXPAND);@workspace.set_sizer(s);@workspace.layout;@outer.layout;layout;@workspace.refresh
       call_after do
+        next if generation!=@layout_generation||!native_window_alive?(@workspace)
         @splitters.each do |node,sw|
-          rect=sw.get_client_size;extent=node['axis']=='x' ? rect.width : rect.height
+          rect=sw.get_client_size;extent=(node['axis']=='x' ? rect.width : rect.height)-sw.get_sash_size
           sw.set_sash_position((extent*node['ratio']).round) if extent>40
         end
-        @rendering=false;refresh_pane_chrome;@nav.values.each(&:refresh);update_crumb;save_layout;write_debug;layout_changed if respond_to?(:layout_changed);responsive_layout_changed if respond_to?(:responsive_layout_changed);@workspace.layout;@workspace.refresh;call_after{write_debug} if @debug_file
+        @rendering=false;refresh_visible_dirty_tools if respond_to?(:refresh_visible_dirty_tools);resume_pending_task_rows if respond_to?(:resume_pending_task_rows);update_splitter_motion_mode;refresh_pane_chrome;refresh_module_navigation;update_crumb;save_layout;write_debug;layout_changed if respond_to?(:layout_changed);responsive_layout_changed if respond_to?(:responsive_layout_changed);@workspace.layout;@workspace.refresh;call_after{write_debug} if @debug_file
+        if @pending_dock_action
+          action=@pending_dock_action;@pending_dock_action=nil
+          call_after do
+            next if @session_revoked||!native_window_alive?(@workspace)
+            case action[0]
+            when :reset then reset_dock_view
+            when :navigate then navigate(action[1])
+            when :split then split(*action[1..])
+            when :close then close_view(action[1])
+            end
+          end
+        end
       end
     end
     def build_node(node,parent)
@@ -527,7 +799,8 @@ module WorkspaceNative
       first=build_node(node['first'],sw);second=build_node(node['second'],sw)
       node['axis']=='x' ? sw.split_vertically(first,second,0) : sw.split_horizontally(first,second,0)
       @splitters[node]=sw
-      sw.evt_splitter_sash_pos_changed(sw){|e| extent=node['axis']=='x' ? sw.get_client_size.width : sw.get_client_size.height;node['ratio']=(e.get_sash_position.to_f/extent).clamp(0.1,0.9) if extent>0&&!@rendering;save_layout;write_debug;responsive_layout_changed if respond_to?(:responsive_layout_changed);e.skip}
+      sw.evt_splitter_sash_pos_changing(sw){|e|mark_resize_motion(save:true);e.skip}
+      sw.evt_splitter_sash_pos_changed(sw){|e| extent=(node['axis']=='x' ? sw.get_client_size.width : sw.get_client_size.height)-sw.get_sash_size;node['ratio']=(e.get_sash_position.to_f/extent).clamp(0.1,0.9) if extent>0&&!@rendering;mark_resize_motion(save:true);e.skip}
       sw
     end
     def drag_target(point)
@@ -852,7 +1125,7 @@ module WorkspaceNative
     def write_debug
       return unless @debug_file
       geo=lambda{|w|r=w.get_screen_rect;[r.x,r.y,r.width,r.height]}
-      data=@layout_model.to_h.merge('nav'=>@nav.transform_values(&geo),'panels'=>@leaf_windows.transform_values(&geo),'splitters'=>@splitters.values.map(&geo),'workspaceRect'=>geo.call(@workspace))
+      data=@layout_model.to_h.merge('nav'=>(native_window_alive?(@rail)&&@rail.is_shown ? @rail_nav : @nav).transform_values(&geo),'panels'=>@leaf_windows.transform_values(&geo),'splitters'=>@splitters.values.map(&geo),'workspaceRect'=>geo.call(@workspace))
       if @drag||@hint_rect
         old=JSON.parse(File.read(@debug_file)) rescue {}
         old.merge!(data);if @hint_rect;old['hint']=@hint_rect;old['hintLabel']=@hint_label;old['hintVisual']=@hint_visual_rect;old['hintObject']=@hint&.object_id;else;old.delete('hint');old.delete('hintLabel');old.delete('hintVisual');old.delete('hintObject');end
@@ -867,7 +1140,7 @@ module WorkspaceNative
         if native_window_alive?(@kanban_debug_viewport);data['kanbanViewport']=geo.call(@kanban_debug_viewport);o=@kanban_debug_viewport.get_view_start;data['kanbanScroll']=o.respond_to?(:x) ? [o.x,o.y] : o;end
       end
       data['navViewport']=geo.call(@nav_list) if native_window_alive?(@nav_list)
-      data['sidebarVisible']=@sidebar.is_shown;data['sidebarToggle']=geo.call(@sidebar_toggle) if @sidebar_toggle.is_shown
+      data['resizeMotionMode']=@resize_motion_mode;data['sidebarVisible']=@sidebar.is_shown;data['railVisible']=@rail&&@rail.is_shown;data['railRect']=geo.call(@rail) if @rail&&@rail.is_shown;if @rail&&@rail.is_shown;data['railControls']=(@rail_controls||{}).filter_map{|key,w|[key,geo.call(w)] if native_window_alive?(w)}.to_h;data['railLogo']=geo.call(@rail_logo) if native_window_alive?(@rail_logo);end;data['sidebarToggle']=geo.call(@sidebar_toggle) if @sidebar_toggle.is_shown
       data['dockReset']=geo.call(@dock_reset) if @dock_reset&&@dock_reset.is_shown
       data['space']=@space if defined?(@space)
       data['revision']=@revision if defined?(@revision)
@@ -901,6 +1174,7 @@ module WorkspaceNative
         data['chatRoom']=@channel
         if native_window_alive?(@chat_history_view)&&@chat_history_view.is_shown_on_screen
           data['chatHistory']=geo.call(@chat_history_view);data['chatScroll']=chat_view_position(@chat_history_view)
+          data['chatSelector']=geo.call(@debug_chat_selector) if native_window_alive?(@debug_chat_selector)
         end
         data['chatRooms']=(@debug_chat_rooms||{}).reject{|_,w|!native_window_alive?(w)}.transform_values(&geo)
         data['chatFiles']=@chat_files

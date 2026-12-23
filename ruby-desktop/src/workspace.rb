@@ -31,6 +31,7 @@ module WorkspaceNative
       @space=saved_space if saved_space&&Array(session['spaces']).any?{|sp|sp['id']==saved_space}
       @detached=detached
       @is_owner=session['role']=='owner';@write=%w[owner write].include?(session['role'])
+      CanvasRenderer.load_preference(File.dirname(preferences)) if api.orbis?
       @selected_note=nil;@notes_dirty=false;@note_journal=NoteJournal.new(File.dirname(preferences),api.flavor,api.token);@folder='';@trash=false;@channel=saved_chat_room(preferences,@space);@chat_scroll_by_room={};@board=nil
       @dirty_forms={};@busy=false;@offline=false;@session_revoked=false;@pending_operations=[];@modal_depth=0;@queue=Queue.new;@images=ImageCache.new(api,@queue);@tasks_filter='all';@calendar=Date.today;@timeline_days=31
       allowed=WorkspaceLayout::VIEWS.reject{|v|v=='manager'&&!(@api.orbis?&&@is_owner)||v=='team'&&!@api.orbis?}
@@ -54,7 +55,7 @@ module WorkspaceNative
       @spaces.set_selection(Array(@session['spaces']).index{|x|x['id']==@space}||0) unless @space.empty?
       @spaces.evt_choice(@spaces.get_id){|_|index=@spaces.get_selection; switch_space(Array(@session['spaces'])[index]['id']) if index>=0}
       actions.add(@spaces,1,Wx::EXPAND|Wx::RIGHT,7)
-      b=button(@sidebar,'+',@api.orbis? ? {subtle:true,points:13.5} : {},enabled:@is_owner){new_space};b.set_min_size([33,36]);actions.add(b,0,Wx::EXPAND)
+      b=button(@sidebar,'+',@api.orbis? ? {subtle:true,points:13.5} : {},enabled:@is_owner){new_space};b.set_min_size([33,36]);@sidebar_space_add=b;actions.add(b,0,Wx::EXPAND)
       s.add(actions,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT,18)
     end
     def button(parent,label,opts={},enabled:true,&handler)
@@ -71,20 +72,21 @@ module WorkspaceNative
     def tick
       return if @session_revoked
       update_inline_audio
-      refresh_automatic_theme if respond_to?(:refresh_automatic_theme)&&@api.orbis?
+      refresh_automatic_theme if respond_to?(:refresh_automatic_theme)&&@api.orbis?&&!resize_in_progress?
       if @voice&&@voice.elapsed>=NativeVoice::LIMIT;@voice.cancel;@voice=nil;set_status_text(WorkspaceNative::I18n.mark('Gravação cancelada: limite de 5 minutos.',"Gravação cancelada: limite de 5 minutos."));end
       until @queue.empty?
         job=@queue.pop(true) rescue nil;guarded(&job) if job
       end
       return if @session_revoked
       guarded{flush_image_refreshes}
+      guarded{flush_deferred_resize_refresh} unless resize_in_progress?
       start_queued_operation
       guarded{process_pending_detach} if respond_to?(:process_pending_detach)
       flush_note_autosave if respond_to?(:flush_note_autosave)
       return if @busy||@space.empty?
       if Time.now-@last_poll>4
         @last_poll=Time.now
-        if @modal_depth.to_i>0||@drag||@voice||@canvas_drag||!is_shown_on_screen||is_iconized
+        if @modal_depth.to_i>0||@drag||@voice||@canvas_drag||resize_in_progress?||!is_shown_on_screen||is_iconized
           # Do not refresh/recreate controls during a native dialog or gesture.
           # Credential checks still run so revoked content cannot sit open
           # indefinitely in a modal or minimized independent window.
@@ -103,10 +105,10 @@ module WorkspaceNative
       (@image_refresh_pending||={})[view]=true
     end
     def flush_image_refreshes
-      return if @voice||@drag||@canvas_drag||@rendering
+      return if @voice||@drag||@canvas_drag||@rendering||resize_in_progress?
       pending=@image_refresh_pending||={}
       @image_refresh_pending={}
-      pending.each_key{|view|@tool_refreshers&.fetch(view,nil)&.call}
+      pending.each_key{|view|refresh_one_tool(view)}
     end
     def start_queued_operation
       return if @session_revoked||@busy||@pending_operations.empty?
@@ -221,7 +223,7 @@ module WorkspaceNative
       @orbis_members=[];@orbis_report=nil;@orbis_report_error=nil;@orbis_local_config=nil;@dirty_forms.clear;@image_refresh_pending={};@tool_refreshers.clear
       @spaces.clear if @spaces.respond_to?(:clear)
       @panels.each_value{|p|p.hide if native_window_alive?(p)}
-      @workspace.hide;@sidebar.hide;@topbar.hide
+      @workspace.hide;@sidebar.hide;@topbar.hide;@rail.hide if native_window_alive?(@rail)
       if native_window_alive?(@sidebar_overlay_frame);@sidebar_overlay_frame.hide;end
       refresh;update
       write_debug if @debug_file
@@ -233,7 +235,9 @@ module WorkspaceNative
         next unless @space==sp
         recovered=restore_online_access;changed=force||recovered||data['revision']!=@revision
         @state=data;@revision=data['revision'];set_status_text(WorkspaceNative::I18n.mark('● Sincronizado',"● Sincronizado"));refresh_sidebar_summary
-        if changed&&!@canvas_drag&&!@drag&&!@voice&&@modal_depth.to_i==0
+        if changed&&resize_in_progress?
+          @deferred_resize_refresh=true
+        elsif changed&&!@canvas_drag&&!@drag&&!@voice&&@modal_depth.to_i==0
           preserve=preserve_note_editor?
           @note_list_refresh&.call if preserve
           refresh_tools(except:preserve ? ['notes'] : [])
@@ -287,7 +291,7 @@ module WorkspaceNative
     # translucent owned top-level window can cover the dialog on Windows and
     # consume its pointer input, especially on mixed-DPI monitor arrangements.
     # Keep the dialog opaque and use wx's native modality, not a shade window.
-    def show_workspace_modal(dialog)
+    def center_workspace_modal(dialog)
       owner=dialog.get_parent
       owner=self unless native_window_alive?(owner)
       rect=owner.get_screen_rect
@@ -298,6 +302,9 @@ module WorkspaceNative
       x=(point.x-size.width/2).clamp(work.x,[work.x+work.width-size.width,work.x].max)
       y=(point.y-size.height/2).clamp(work.y,[work.y+work.height-size.height,work.y].max)
       dialog.move(x,y)
+    end
+    def show_workspace_modal(dialog)
+      center_workspace_modal(dialog)
       # ShowModal enters native modality and raises its owned dialog. A single
       # deferred raise after the OS maps it covers MSW/GTK z-order differences.
       dialog.call_after{dialog.raise_window if native_window_alive?(dialog)&&dialog.is_shown_on_screen&&dialog.is_modal}
@@ -331,11 +338,31 @@ module WorkspaceNative
     ensure
       d&.destroy;@modal_depth=[@modal_depth.to_i-1,0].max
     end
-    def text(parent,label,value='',multi:false)
+    def text(parent,label,value='',multi:false,borderless:false)
       style=multi ? Wx::TE_MULTILINE : 0
+      style|=Wx::BORDER_NONE if borderless
       t=Wx::TextCtrl.new(parent,Wx::ID_ANY,value.to_s,style:style)
       t.set_foreground_colour(@fg);t.set_background_colour(@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis") ? orbis_tone('#232d34') : Wx::Colour.new('#0a0a0a'));t.set_font(get_font);t.set_margins(12,multi ? 10 : -1) if t.respond_to?(:set_margins)
       t.set_min_size([-1,multi ? 125 : 30]);t
+    end
+    # Retain real native text controls, IME, selection, accessibility, and
+    # editing events. Paint only the outside border on a parent shell.
+    def native_text_shell(parent,control,radius:8,inset:3)
+      return control unless @api.orbis?
+      shell=Wx::Panel.new(parent,Wx::ID_ANY,style:Wx::BORDER_NONE)
+      shell.set_background_colour(parent.get_background_colour);shell.set_background_style(Wx::BG_STYLE_PAINT)
+      control.hide;control.reparent(shell)
+      box=Wx::BoxSizer.new(Wx::VERTICAL);shell.set_sizer(box);box.add(control,1,Wx::EXPAND|Wx::ALL,inset);control.show
+      shell.evt_paint do
+        shell.paint_buffered do |dc|
+          w,h=shell.get_client_size.width,shell.get_client_size.height
+          dc.set_background(Wx::Brush.new(parent.get_background_colour));dc.clear
+          dc.set_pen(Wx::Pen.new(control.has_focus? ? @accent : @line));dc.set_brush(Wx::Brush.new(control.get_background_colour));dc.draw_rounded_rectangle(0,0,[w-1,1].max,[h-1,1].max,radius)
+        end
+      end
+      shell.evt_left_down{|e|control.set_focus;e.skip}
+      control.evt_set_focus{|e|shell.refresh;e.skip};control.evt_kill_focus{|e|shell.refresh;e.skip}
+      shell
     end
     def native_date_format
       return I18n.locale=='en' ? '%m/%d/%Y' : '%d/%m/%Y' if @api.orbis?
@@ -506,10 +533,36 @@ module WorkspaceNative
       @ai_draft='';@ai_manual='';@ai_context={'notes'=>[],'tasks'=>[],'files'=>[]};@ai_job=nil;@ai_submit_pending=nil
       index=Array(@session['spaces']).index{|sp|sp['id']==id};@spaces.set_selection(index) if index
       restore_space_layout if respond_to?(:restore_space_layout)
-      update_crumb;refresh_tools;refresh_state(true)
+      update_crumb;refresh_tools(all:true);refresh_state(true)
     end
-    def refresh_tools(except:[])
-      (@tool_refreshers||{}).each{|view,pr|pr.call unless except.include?(view)}
+    def flush_deferred_resize_refresh
+      return unless @deferred_resize_refresh
+      return if @session_revoked||@modal_depth.to_i>0||@drag||@voice||@canvas_drag
+      @deferred_resize_refresh=false
+      preserve=preserve_note_editor?
+      @note_list_refresh&.call if preserve
+      refresh_tools(except:preserve ? ['notes'] : [])
+    end
+    def refresh_one_tool(view,force:false)
+      pr=@tool_refreshers&.fetch(view,nil);return unless pr
+      if force||@layout_model.leaves.include?(view)
+        pr.call;(@dirty_tool_views||={}).delete(view)
+      else
+        (@dirty_tool_views||={})[view]=true
+      end
+    end
+    def refresh_visible_dirty_tools
+      dirty=@dirty_tool_views||={}
+      @layout_model.leaves.each do |view|
+        next unless dirty[view]
+        if view=='notes'&&preserve_note_editor?;@note_list_refresh&.call;dirty.delete(view)
+        else;refresh_one_tool(view);end
+      end
+    end
+    def refresh_tools(except:[],all:false)
+      restore_resize_layouts if resize_in_progress?
+      (@tool_refreshers||{}).each_key{|view|refresh_one_tool(view,force:all) unless except.include?(view)}
+      update_splitter_motion_mode if respond_to?(:update_splitter_motion_mode)
     end
     def mount_tool(view,parent,&render)
       panel=Wx::Panel.new(parent);panel.set_background_colour(@bg)
@@ -517,7 +570,13 @@ module WorkspaceNative
       @tool_refreshers||={}
       @tool_refreshers[view]=proc do
         next unless native_window_alive?(panel)
-        s=panel.get_sizer;s.clear(true);render.call(panel,s);panel.layout
+        frozen=Wx::PLATFORM=='WXMSW'&&panel.is_shown_on_screen
+        panel.freeze if frozen
+        begin
+          s=panel.get_sizer;s.clear(true);render.call(panel,s);panel.layout;(@dirty_tool_views||={}).delete(view)
+        ensure
+          panel.thaw if frozen&&native_window_alive?(panel)
+        end
       end
       @tool_refreshers[view].call
       panel
@@ -812,7 +871,9 @@ module WorkspaceNative
       @chat_files||=[];@chat_draft||=''
       sp=@space;room=@channel
       compact=@layout_model.leaves.size>1||tool_width('chat')<760
-      margin=@layout_model.leaves.size==1 ? 26 : 12
+      dense=@api.orbis?&&@compact_layout&&compact
+      inline_composer=@api.orbis?&&tool_width('chat')>=700&&!dense
+      margin=@layout_model.leaves.size==1 ? 26 : (dense ? 8 : 12)
       add_paths=->(paths) do
         next unless @write&&sp==@space&&room==@channel
         upload_files(paths,channel:room) do |files|
@@ -823,23 +884,44 @@ module WorkspaceNative
       end
       actions=[[WorkspaceNative::I18n.mark('+ Anexos',"+ Anexos"),@write,-> {add_paths.call(pick_files)},{primary:false}]]
       actions<<[WorkspaceNative::I18n.mark('Gerenciar salas',"Gerenciar salas"),true,-> {edit_channels(channels)},{primary:false}] if @api.orbis?&&@is_owner
-      toolbar(p,s,actions) unless compact
+      toolbar(p,s,actions) if !compact||inline_composer 
       if @api.orbis?
         @debug_chat_rooms={} if @debug_file
-        rooms=wrap_sizer
-        channels.each do |c|
-          label=(c['restricted'] ? '↳ ' : '# ')+c['title']
-          room_btn=button(p,label,{primary:c['id']==room}) do
-            next if c['id']==@channel
-            if @busy||@voice;set_status_text(WorkspaceNative::I18n.mark('Conclua o envio ou gravação antes de trocar de sala.',"Conclua o envio ou gravação antes de trocar de sala."));next;end
-            if (!@chat_draft.to_s.empty?||!@chat_files.empty?)&&!confirm(WorkspaceNative::I18n.mark('Descartar o rascunho e a seleção de anexos desta sala? Os arquivos originais permanecem salvos.',"Descartar o rascunho e a seleção de anexos desta sala? Os arquivos originais permanecem salvos."));next;end
-            AudioEngine.stop(self)
-            @channel=c['id'];@chat_draft='';@chat_files=[];save_layout;@tool_refreshers['chat'].call
+        switch_room=->(c) do
+          next true if c['id']==@channel
+          if @busy||@voice;set_status_text(WorkspaceNative::I18n.mark('Conclua o envio ou gravação antes de trocar de sala.',"Conclua o envio ou gravação antes de trocar de sala."));next false;end
+          if (!@chat_draft.to_s.empty?||!@chat_files.empty?)&&!confirm(WorkspaceNative::I18n.mark('Descartar o rascunho e a seleção de anexos desta sala? Os arquivos originais permanecem salvos.',"Descartar o rascunho e a seleção de anexos desta sala? Os arquivos originais permanecem salvos."));next false;end
+          AudioEngine.stop(self)
+          @channel=c['id'];@chat_draft='';@chat_files=[];save_layout;@tool_refreshers['chat'].call;true
+        end
+        if dense
+          # One native choice row keeps history visible even with many rooms
+          # or a storage warning. Same permission and draft guard as chips.
+          rooms=Wx::BoxSizer.new(Wx::HORIZONTAL)
+          labels=channels.map{|c|(c['restricted'] ? '↳ ' : '# ')+c['title']}
+          selector=choice_control(p,Wx::ID_ANY,choices:labels);selector.set_min_size([86,28]);selector.set_selection(channels.index{|c|c['id']==room}||0)
+          selector.set_tool_tip((current['restricted'] ? I18n.mark('Sala privada · ') : I18n.mark('Conversa geral · '))+current['title'])
+          selector.evt_choice(selector.get_id) do
+            idx=selector.get_selection;c=idx&&idx>=0 ? channels[idx] : nil
+            unless c&&switch_room.call(c)
+              selector.set_selection(channels.index{|item|item['id']==@channel}||0) if native_window_alive?(selector)
+            end
           end
-          @debug_chat_rooms[c['id']]=room_btn if @debug_file;room_btn.set_min_size([label.size*8+24,30]);rooms.add(room_btn,0,Wx::RIGHT|Wx::BOTTOM,6)
+          @debug_chat_selector=selector if @debug_file;rooms.add(selector,1,Wx::EXPAND)
+          if @is_owner
+            manage=button(p,I18n.mark('Gerenciar salas'),{primary:false,points:8}){edit_channels(channels)}
+            manage.set_min_size([[I18n.render(I18n.mark('Gerenciar salas')).length*6+12,75].max.clamp(75,112),28]);rooms.add(manage,0,Wx::LEFT,4)
+          end
+        else
+          @debug_chat_selector=nil
+          rooms=wrap_sizer
+          channels.each do |c|
+            label=(c['restricted'] ? '↳ ' : '# ')+c['title'];room_btn=button(p,label,{primary:c['id']==room}){switch_room.call(c)}
+            @debug_chat_rooms[c['id']]=room_btn if @debug_file;room_btn.set_min_size([label.size*8+24,30]);rooms.add(room_btn,0,Wx::RIGHT|Wx::BOTTOM,6)
+          end
         end
         s.add(rooms,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT,margin)
-        s.add(small_label(p,(current['restricted'] ? WorkspaceNative::I18n.mark('Sala privada · ',"Sala privada · ") : WorkspaceNative::I18n.mark('Conversa geral · ',"Conversa geral · "))+current['title']),0,Wx::LEFT|Wx::RIGHT,margin);s.add_spacer(compact ? 8 : 14)
+        s.add(small_label(p,(current['restricted'] ? WorkspaceNative::I18n.mark('Sala privada · ',"Sala privada · ") : WorkspaceNative::I18n.mark('Conversa geral · ',"Conversa geral · "))+current['title']),0,Wx::LEFT|Wx::RIGHT,margin) unless dense;s.add_spacer(dense ? 4 : (compact ? 8 : 14))
       end
       messages=rows('messages').select{|m|(m['channelId']||'general')==room}.sort_by{|m|m['createdAt'].to_s};@chat_thumbnail_count=0
       chat_fill=@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis") ? orbis_tone('#202930') : Wx::Colour.new('#060606')
@@ -856,7 +938,8 @@ module WorkspaceNative
       sc.evt_scrollwin{|e|e.skip;call_after{remember_scroll.call}}
       sc.evt_mousewheel{|e|e.skip;call_after{remember_scroll.call}}
       messages_sizer=Wx::BoxSizer.new(Wx::VERTICAL);sc.set_sizer(messages_sizer)
-      messages_sizer.add_stretch_spacer
+      messages_sizer.add_stretch_spacer unless @api.orbis?
+      messages_sizer.add_spacer(dense ? 3 : 10) if @api.orbis?
       max_card_width=[tool_width('chat')-margin*2-(compact ? 18 : 30)-12,100].max
       messages.each do |m|
         own=!@api.orbis?||m['authorId']==@session.dig('profile','id')
@@ -922,15 +1005,15 @@ module WorkspaceNative
         if @write&&(own||@is_owner)
           rm=button(card,'×',{primary:false}){mutate('message',{'id'=>m['id']},'delete') if sp==@space&&room==@channel&&confirm(WorkspaceNative::I18n.mark('Mover mensagem à lixeira? Os arquivos permanecem salvos.',"Mover mensagem à lixeira? Os arquivos permanecem salvos."))};rm.set_min_size([28,26]);cs.add(rm,0,Wx::ALL,5)
         end
-        row=Wx::BoxSizer.new(Wx::HORIZONTAL);row.add_stretch_spacer if own;row.add(card,0,Wx::LEFT|Wx::RIGHT,compact ? 9 : 15);row.add_stretch_spacer unless own;messages_sizer.add(row,0,Wx::EXPAND);messages_sizer.add_spacer(10)
+        row=Wx::BoxSizer.new(Wx::HORIZONTAL);row.add_stretch_spacer if own;row.add(card,0,Wx::LEFT|Wx::RIGHT,compact ? 9 : 15);row.add_stretch_spacer unless own;messages_sizer.add(row,0,Wx::EXPAND);messages_sizer.add_spacer(dense ? 4 : 10)
       end
       unless messages.any?
         empty=small_label(sc,@api.orbis? ? WorkspaceNative::I18n.mark('Conversa deste espaço.',"Conversa deste espaço.") : WorkspaceNative::I18n.mark('Sua caixa de entrada privada.',"Sua caixa de entrada privada."),@fg,points:10);messages_sizer.add(empty,0,Wx::ALL,18)
         messages_sizer.add(small_label(sc,@api.orbis? ? WorkspaceNative::I18n.mark('Envie uma mensagem ou arquivo para os membros autorizados.',"Envie uma mensagem ou arquivo para os membros autorizados.") : WorkspaceNative::I18n.mark('Envie uma mensagem ou arquivo para acessar em outro dispositivo.',"Envie uma mensagem ou arquivo para acessar em outro dispositivo.")),0,Wx::LEFT|Wx::RIGHT|Wx::BOTTOM,18)
       end
-      messages_sizer.add_spacer(5)
+      messages_sizer.add_spacer(dense ? 1 : 5)
       sc.fit_inside
-      frame.set_min_size([-1,78]);@debug_chat_frame=frame if @debug_file;s.add(frame,1,Wx::EXPAND|Wx::LEFT|Wx::RIGHT,margin)
+      frame.set_min_size([-1,dense ? 50 : 78]);@debug_chat_frame=frame if @debug_file;s.add(frame,1,Wx::EXPAND|Wx::LEFT|Wx::RIGHT,margin)
       call_after do
         if native_window_alive?(sc)
           sc.fit_inside
@@ -942,7 +1025,7 @@ module WorkspaceNative
           write_debug if @debug_file
         end
       end
-      s.add_spacer(14)
+      s.add_spacer(dense ? 6 : 14)
       @chat_files||=[]
       unless @chat_files.empty?
         files=wrap_sizer
@@ -953,17 +1036,19 @@ module WorkspaceNative
         end
         s.add(files,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT,margin);s.add_spacer(8)
       end
-      input=text(p,'',@chat_draft.to_s,multi:true);input.set_hint(WorkspaceNative::I18n.mark('Escreva uma mensagem…',"Escreva uma mensagem…"));@debug_chat_input=input if @debug_file;input.set_min_size([-1,68]);input.set_background_colour(orbis_tone('#1e292f')) if @api.orbis?;input.set_editable(@write)
+      input=text(p,'',@chat_draft.to_s,multi:true,borderless:@api.orbis?);input.set_hint(WorkspaceNative::I18n.mark('Escreva uma mensagem…',"Escreva uma mensagem…"));@debug_chat_input=input if @debug_file;input.set_min_size([-1,@api.orbis? ? (dense ? 38 : 62) : (dense ? 54 : 68)]);input.set_background_colour(orbis_tone('#1e292f')) if @api.orbis?;input.set_editable(@write)
       input.evt_text(input.get_id){|_|@chat_draft=input.get_value if sp==@space&&room==@channel}
-      compose=Wx::BoxSizer.new(compact ? Wx::VERTICAL : Wx::HORIZONTAL)
+      stacked=compact&&!inline_composer
+      compose=Wx::BoxSizer.new(stacked ? Wx::VERTICAL : Wx::HORIZONTAL)
       # MSW WrapSizer can allocate zero height to the composer controls when
       # the history uses a proportional row. Reserve their actual BoxSizer size.
-      controls=Wx::BoxSizer.new(compact&&tool_width('chat')<(@api.orbis?&&@is_owner ? 665 : 465) ? Wx::VERTICAL : Wx::HORIZONTAL)
-      compose.add(input,compact ? 0 : 1,compact ? Wx::EXPAND|Wx::BOTTOM : Wx::ALIGN_BOTTOM|Wx::RIGHT,8)
+      controls=Wx::BoxSizer.new(!dense&&compact&&tool_width('chat')<(@api.orbis?&&@is_owner ? 665 : 465) ? Wx::VERTICAL : Wx::HORIZONTAL)
+      input_shell=native_text_shell(p,input);compose.add(input_shell,stacked ? 0 : 1,stacked ? Wx::EXPAND|Wx::BOTTOM : Wx::ALIGN_BOTTOM|Wx::RIGHT,dense ? 4 : 8)
       add_file=button(p,WorkspaceNative::I18n.mark('+ Arquivo',"+ Arquivo"),{primary:false},enabled:@write){add_paths.call(pick_files)}
-      controls.add(add_file,0,Wx::RIGHT,8)
-      voice=drag_handle(p,WorkspaceNative::I18n.mark('● Segure para gravar',"● Segure para gravar"));voice.set_min_size([205,42]);voice.enable(@write)
-      controls.add(voice,0,Wx::RIGHT,8)
+      controls.add(add_file,0,Wx::RIGHT,dense ? 4 : 8)
+      add_file.set_min_size([76,26]) if dense
+      voice=drag_handle(p,dense ? I18n.mark('● Gravar') : WorkspaceNative::I18n.mark('● Segure para gravar',"● Segure para gravar"));voice.set_min_size(dense ? [92,26] : [205,42]);voice.set_tool_tip(I18n.mark('● Segure para gravar'));voice.enable(@write)
+      controls.add(voice,0,Wx::RIGHT,dense ? 4 : 8)
       @chat_send_pending||={};key=[sp,room];send=nil
       send=button(p,WorkspaceNative::I18n.mark('Enviar ↗',"Enviar ↗"),enabled:@write&&!@chat_send_pending[key]) do
         next unless @write&&sp==@space&&room==@channel&&!@chat_send_pending[key]
@@ -990,12 +1075,12 @@ module WorkspaceNative
           refresh_state(true)
         end
       end
-      controls.add(send,0)
+      send.set_min_size([72,26]) if dense;controls.add(send,0)
       input.evt_key_down{|e|if e.control_down&&e.get_key_code==Wx::K_RETURN&&@write;send.instance_variable_get(:@handler).call;else;e.skip;end}
-      if compact&&@api.orbis?&&@is_owner
+      if compact&&!dense&&!inline_composer&&@api.orbis?&&@is_owner
         controls.add(button(p,WorkspaceNative::I18n.mark('Gerenciar salas',"Gerenciar salas")){edit_channels(channels)},0,Wx::LEFT,6)
       end
-      compose.add(controls,0,compact ? Wx::EXPAND : Wx::ALIGN_BOTTOM)
+      compose.add(controls,0,stacked ? Wx::EXPAND : Wx::ALIGN_BOTTOM)
       s.add(compose,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::BOTTOM,margin)
       if @write
         voice.evt_left_down do |_|
@@ -1264,7 +1349,7 @@ module WorkspaceNative
       sections=sections+[[WorkspaceNative::I18n.mark('Sobre',"Sobre"),WorkspaceNative::I18n.mark("Criado por Erike Miranda.\n#{@brand} · Interface #{ruby_version_name}","Criado por Erike Miranda.\n{0} · Interface {1}"),[]]]
       rect=get_screen_rect;monitor=Wx::Display.get_from_point(Wx::Point.new(rect.x+rect.width/2,rect.y+rect.height/2));monitor=0 if monitor<0
       area=Wx::Display.new(monitor).get_client_area
-      width=[900,[area.width-36,520].max].min;height=[700,[area.height-40,430].max].min
+      width=[900,[area.width-36,520].max].min;height=[700,[area.height-(@api.orbis? ? 64 : 40),390].max].min
       d=Wx::Dialog.new(self,Wx::ID_ANY,WorkspaceNative::I18n.mark('Configurações',"Configurações"),size:[width,height],style:Wx::DEFAULT_DIALOG_STYLE|Wx::RESIZE_BORDER);d.set_background_colour(@bg);d.set_min_size([500,390])
       outer=Wx::BoxSizer.new(Wx::VERTICAL);header=Wx::BoxSizer.new(Wx::VERTICAL)
       header.add(small_label(d,@brand.upcase+I18n.render(I18n.mark(' / SISTEMA')),@accent,points:8),0,Wx::BOTTOM,5)
@@ -1290,16 +1375,18 @@ module WorkspaceNative
             label=i==0 ? WorkspaceNative::I18n.mark('Geral',"Geral") : aliases.fetch(title,title)
             parent=title==WorkspaceNative::I18n.mark('Sobre',"Sobre") ? side : menu
             target=title==WorkspaceNative::I18n.mark('Sobre',"Sobre") ? side_sizer : nav
-            b=button(parent,label,{primary:i==idx,points:9}){call_after{render.call(i) if native_window_alive?(d)}}
+            b=button(parent,label,{primary:i==idx,points:9,subtle:@api.orbis?}){call_after{render.call(i) if native_window_alive?(d)}}
+            if @api.orbis?;b.instance_variable_set(:@primary_bg,@accent_surface||@surface);b.instance_variable_set(:@primary_ink,@accent_fg||@fg);end
             key=i==0 ? 'home' : icon_keys.fetch(title,'notes')
             b.set_settings_icon(->(dc,x,y,size,col){draw_tool_icon(dc,key,x,y,size,col)})
             measured=(b.get_text_extent(label)[0] rescue label.length*8);b.set_min_size([[measured+50,126].max,42]);target.add(b,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::BOTTOM,6);categories[label]=b
           end
         end
-        nav_width=[categories.values.map{|b|b.get_min_size.width}.max.to_i+22,140].max;side.set_min_size([[nav_width,[width-270,300].min].min,-1])
+        nav_width=[categories.values.map{|b|b.get_min_size.width}.max.to_i+22,@api.orbis? ? (width*0.288).round : 140].max;side.set_min_size([[nav_width,[width-270,300].min].min,-1])
         categories.each_with_index{|(label,b),i|b.set_label(label);b.set_primary(i==idx)}
         menu.layout;menu.fit_inside;side.layout
         v.clear(true);body_label=nil;@debug_theme_tiles=nil;title,description,entries=sections[idx]
+
         if title==WorkspaceNative::I18n.mark('Aparência',"Aparência")&&@api.orbis?&&respond_to?(:render_appearance_settings)
           v.add(small_label(sc,format(I18n.render(I18n.mark('SEÇÃO %02d / %02d')),idx+1,sections.size),@accent,points:8),0,Wx::ALL,10)
           v.add(tracked_label(sc,WorkspaceNative::I18n.mark('Aparência',"Aparência"),24,tracking:-0.035,height:38),0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT,10)

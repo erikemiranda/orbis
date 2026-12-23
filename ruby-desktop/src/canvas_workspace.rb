@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 require_relative 'native_i18n'
+require_relative 'canvas_renderer'
 require_relative 'scaled_bitmap_cache'
 module WorkspaceNative
   module BoardGeometry
@@ -67,7 +68,7 @@ module WorkspaceNative
       s.add(bar,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT,26)
       screen=->(xy){xy.each_with_index.map{|v,i|(@graph_pan[i]+v*@graph_zoom).round}}
       panel.evt_paint do
-        panel.paint_buffered do |dc|
+        CanvasRenderer.paint(panel) do |dc|
           w=panel.get_client_size.width;h=panel.get_client_size.height
           dc.set_background(Wx::Brush.new(graph_bg));dc.clear
           dc.set_pen(Wx::Pen.new((@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis") ? orbis_tone('#3d4d56') : Wx::Colour.new('#303030')),1))
@@ -108,6 +109,13 @@ module WorkspaceNative
       search.evt_text(search.get_id){|_|@graph_search=search.get_value;redraw.call}
       panel.set_min_size([-1,100]);panel.set_background_style(Wx::BG_STYLE_PAINT);panel.evt_size{|e|panel.refresh(true);e.skip};s.add(panel,1,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::BOTTOM,26);redraw.call
     end
+    def board_sidebar_collapsed?
+      @board_sidebar_collapsed_by_space||=begin
+        value=JSON.parse(File.read(@pref_file))['board_sidebar_collapsed'] rescue {}
+        value.is_a?(Hash) ? value.select{|_,v|v==true||v==false} : {}
+      end
+      @board_sidebar_collapsed_by_space[@space]==true
+    end
     def boards(p,s)
       bs=rows('boards');@board=bs.first&.fetch('id',nil) unless bs.any?{|b|b['id']==@board}
       @board_pan||=[40,40];@board_zoom||=1.0
@@ -126,8 +134,19 @@ module WorkspaceNative
         ls.add(choice,0,Wx::EXPAND|Wx::BOTTOM,4)
       end
       side.set_sizer(ls);side.set_min_size(tool_width('boards')<600 ? [-1,44] : [190,-1]);layout.add(side,0,Wx::EXPAND|Wx::RIGHT,12)
+      collapsed=board_sidebar_collapsed?
+      side.show(!collapsed||!board)
+      toggle_label=-> {board_sidebar_collapsed? ? I18n.mark('Mostrar quadros') : I18n.mark('Ocultar quadros')}
       unless board
-        layout.add(colored_label(p,WorkspaceNative::I18n.mark('Crie um quadro. Monte o design de cidades, mapas e moodboards num canvas livre.',"Crie um quadro. Monte o design de cidades, mapas e moodboards num canvas livre.")),1,Wx::EXPAND|Wx::ALL,12)
+        if @api.orbis?
+          empty=bordered_card(p,orbis_tone('#20282f'));es=Wx::BoxSizer.new(Wx::VERTICAL);empty.set_sizer(es);es.add_spacer(20)
+          title=colored_label(empty,I18n.mark('Crie um quadro.'));font=title.get_font;font.set_weight(Wx::FONTWEIGHT_SEMIBOLD);title.set_font(font);es.add(title,0,Wx::ALIGN_CENTER_HORIZONTAL|Wx::ALL,4)
+          hint=small_label(empty,I18n.mark('Monte o design de cidades, mapas e moodboards num canvas livre.'));hint.wrap([tool_width('boards')-260,160].max);es.add(hint,0,Wx::ALIGN_CENTER_HORIZONTAL|Wx::ALL,4)
+          es.add(button(empty,I18n.mark('＋ Novo quadro'),{primary:true},enabled:@write,&new_board),0,Wx::ALIGN_CENTER_HORIZONTAL|Wx::ALL,8)
+          es.add_stretch_spacer;layout.add(empty,1,Wx::EXPAND|Wx::ALL,8)
+        else
+          layout.add(colored_label(p,I18n.mark('Crie um quadro. Monte o design de cidades, mapas e moodboards num canvas livre.')),1,Wx::EXPAND|Wx::ALL,12)
+        end
         s.add(layout,1,Wx::EXPAND|Wx::ALL,26);return
       end
       items=rows('boardItems').select{|i|i['boardId']==@board}.sort_by{|i|i['z'].to_i}.map(&:dup)
@@ -171,6 +190,15 @@ module WorkspaceNative
       remove=button(p,WorkspaceNative::I18n.mark('Remover item',"Remover item"),{},enabled:@write&&!!selected.call,&delete_selected)
       update_selection=-> {i=selected.call;front.enable(@write&&!!i);remove.enable(@write&&!!i);edit.enable(@write&&i&.fetch('kind','')=='text');canvas.refresh}
       bar=wrap_sizer
+      sidebar_button=button(p,toggle_label.call,{subtle:true}) do
+        next if @canvas_drag
+        @board_sidebar_collapsed_by_space||={}
+        @board_sidebar_collapsed_by_space[@space]=!board_sidebar_collapsed?
+        side.show(!board_sidebar_collapsed?)
+        sidebar_button.set_label(toggle_label.call);sidebar_button.set_name(toggle_label.call);sidebar_button.set_tool_tip(toggle_label.call)
+        p.layout;canvas.refresh;save_layout;write_debug if @debug_file
+      end
+      bar.add(sidebar_button,0,Wx::RIGHT|Wx::BOTTOM,6)
       [['✎ '+board['title'],@write,edit_board],[WorkspaceNative::I18n.mark('＋ Imagens',"＋ Imagens"),@write,-> {board_upload(pick_files,position:pointer)}],[WorkspaceNative::I18n.mark('＋ Texto',"＋ Texto"),@write,-> {text_dialog.call}],[WorkspaceNative::I18n.mark('Do acervo',"Do acervo"),@write,acervo],['−',true,-> {zoom.call(0.8)}]].each{|label,en,cb|bar.add(button(p,label,{primary:label==WorkspaceNative::I18n.mark('＋ Imagens',"＋ Imagens")},enabled:en,&cb),0,Wx::RIGHT|Wx::BOTTOM,6)}
       bar.add(zoom_text,0,Wx::ALIGN_CENTER_VERTICAL|Wx::RIGHT,6)
       [['＋',true,-> {zoom.call(1.25)}],[WorkspaceNative::I18n.mark('Reset',"Reset"),true,-> {@board_zoom=1.0;@board_pan=[40,40];zoom_text.set_label('100%');canvas.refresh}]].each{|label,en,cb|bar.add(button(p,label,{},enabled:en,&cb),0,Wx::RIGHT|Wx::BOTTOM,6)}
@@ -215,7 +243,7 @@ module WorkspaceNative
         if current_cursor!=c;current_cursor=c;canvas.set_cursor(Wx::Cursor.new(c));end
       end
       canvas.evt_paint do
-        canvas.paint_buffered do |dc|
+        CanvasRenderer.paint(canvas) do |dc|
           dc.set_background(Wx::Brush.new(canvas_bg));dc.clear;dc.set_text_foreground(@fg);dc.set_font(get_font)
           step=22;dc.set_pen(Wx::Pen.new((@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis") ? orbis_tone('#3d4d56') : Wx::Colour.new('#303030')),1));w=canvas.get_client_size.width;h=canvas.get_client_size.height
           dc.set_brush(Wx::Brush.new((@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis") ? orbis_tone('#3d4d56') : Wx::Colour.new('#303030'))));dc.set_pen(Wx::TRANSPARENT_PEN)

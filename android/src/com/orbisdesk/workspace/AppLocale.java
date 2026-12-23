@@ -12,8 +12,19 @@ import java.util.Locale;
 final class AppLocale {
  static final String EXTRA="orbis_ui_locale";
  private static SharedPreferences prefs(Context c){return c.getApplicationContext().getSharedPreferences("orbis_app_locale_v1",Context.MODE_PRIVATE);}
- static String get(Context c){String value=prefs(c).getString("locale","en");return NativeStrings.valid(value)?value:"en";}
- static boolean set(Context c,String value){if(!NativeStrings.valid(value))return false;SharedPreferences p=prefs(c);return value.equals(p.getString("locale",""))||p.edit().putString("locale",value).commit();}
+ /** Empty means the user has not explicitly chosen a language on this device. */
+ static String saved(Context c){try{String value=prefs(c).getString("locale","");return NativeStrings.valid(value)?value:"";}catch(ClassCastException invalid){return "";}}
+ static String get(Context c){String explicit=saved(c);return explicit.isEmpty()?"en":explicit;}
+ static synchronized boolean set(Context c,String value){
+  if(!NativeStrings.valid(value))return false;SharedPreferences p=prefs(c);String previous=saved(c);
+  if(value.equals(previous))return true;
+  try{if(p.edit().putString("locale",value).commit())return true;}catch(RuntimeException ignored){}
+  // SharedPreferences commits can update the process-memory map before disk
+  // write fails. Restore the prior choice so an unsuccessful save cannot
+  // silently take effect after a reload in the same process.
+  try{SharedPreferences.Editor restore=p.edit();if(previous.isEmpty())restore.remove("locale");else restore.putString("locale",previous);restore.commit();}catch(RuntimeException ignored){}
+  return false;
+ }
  static String text(Context c,String value){return NativeStrings.text(get(c),value);}
  static Locale locale(Context c){switch(get(c)){case "pt":return new Locale("pt","BR");case "fr":return Locale.FRANCE;case "es":return new Locale("es","ES");default:return Locale.US;}}
  static String[] weekdays(Context c,boolean narrow){

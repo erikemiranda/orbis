@@ -30,7 +30,7 @@ VENDOR_LOCK = WORKSPACE / "ruby-desktop" / "vendor" / "VENDOR-MANIFEST.json"
 ROOT_SOURCE = {
  "app.rb", "api.rb", "dock_frame.rb", "layout.rb", "workspace.rb",
  "orbis_features.rb", "image_cache.rb", "pairing_qr.rb", "canvas_workspace.rb",
- "voice.rb", "secret_store.rb", "visual_workspace.rb", "ai_workspace.rb", "organization_workspace.rb", "updater_workspace.rb", "multiwindow.rb", "orbis_palette.rb", "session_preference.rb", "window_geometry.rb", "note_journal.rb", "layout_presets.rb", "quick_browser.rb", "pdf_reader_native.rb", "ui_motion.rb", "avatar_photo.rb", "native_i18n.rb", "native_i18n_catalog.rb", "auto_theme.rb", "update_download_state.rb", "update_installer.rb", "native_appearance.rb", "scaled_bitmap_cache.rb", "inline_audio.rb", "media_viewer_native.rb", "viewer_zoom.rb",
+ "voice.rb", "secret_store.rb", "visual_workspace.rb", "ai_workspace.rb", "organization_workspace.rb", "updater_workspace.rb", "multiwindow.rb", "orbis_palette.rb", "session_preference.rb", "window_geometry.rb", "note_journal.rb", "layout_presets.rb", "quick_browser.rb", "pdf_reader_native.rb", "ui_motion.rb", "avatar_photo.rb", "native_i18n.rb", "native_i18n_catalog.rb", "auto_theme.rb", "update_download_state.rb", "update_installer.rb", "native_appearance.rb", "scaled_bitmap_cache.rb", "canvas_renderer.rb", "module_icons.rb", "windows_taskbar.rb", "inline_audio.rb", "media_viewer_native.rb", "viewer_zoom.rb",
 }
 BRIDGE_PINS={"Orbis":"44679e9c408978551cee7f578b5bf1aff64d13c4f6162379b8de92c78c65eb5f","Mirandesk":"9b10e4561577a903c85bfb77306f0ba5322ebaa57204f7b6ef2d30099709608a"}
 BROWSER_LOCK = RUBY_ROOT / "quick-browser" / "LOCK.json"
@@ -80,8 +80,9 @@ def validate_tree(path: Path, flavor: str) -> list[tuple[str,int,str]]:
         expected_vendor["vendor/VENDOR-MANIFEST.json"]={"bytes":VENDOR_LOCK.stat().st_size,"sha256":sha256(VENDOR_LOCK)}
     root_allowed=allowlisted_root(flavor)
     required={flavor+".exe",flavor+"-AI-Bridge.exe","app.rb","api.rb","dock_frame.rb","layout.rb","workspace.rb","QRCode-LICENSE.txt","README.txt","package-manifest.json","runtime-audit.json","assets/JetBrainsMono-Regular.ttf","assets/JetBrainsMono-LICENSE.txt",f"assets/{flavor.lower()}-logo.png"}
-    if flavor=="Orbis":required.update({"OrbisHost.exe","assets/Orbis.ico","native_appearance.rb","scaled_bitmap_cache.rb","update_installer.rb","update_download_state.rb"});required.update(font_files())
+    if flavor=="Orbis":required.update({"OrbisHost.exe","assets/Orbis.ico","native_appearance.rb","scaled_bitmap_cache.rb","update_installer.rb","update_download_state.rb","canvas_renderer.rb","module_icons.rb"});required.update(font_files())
     else:required.update({"private_flavor.rb","assets/Mirandesk.ico"})
+    required.add("windows_taskbar.rb")
     required.update(browser_files())
     for name in [flavor+".exe",flavor+"-AI-Bridge.exe"]+(["OrbisHost.exe"] if flavor=="Orbis" else []):
         p=path/name
@@ -128,7 +129,7 @@ def validate_tree(path: Path, flavor: str) -> list[tuple[str,int,str]]:
     if not expected_runtime.keys()<=files.keys():raise ValueError("verified runtime incomplete")
     if not expected_vendor.keys()<=files.keys():raise ValueError("verified vendor incomplete")
     if files[flavor+"-AI-Bridge.exe"][1]!=BRIDGE_PINS[flavor]:raise ValueError("AI bridge hash mismatch")
-    if flavor=="Orbis" and files["OrbisHost.exe"][1]!="697a223aca82dfb3a11da5acf067e36388338f0b4ea8733174b9617cb3be1d6a":raise ValueError("OrbisHost does not match verified headless 1.1.2 artifact")
+    if flavor=="Orbis" and files["OrbisHost.exe"][1]!="79a7ed68a90f01a30619aa071da68ae7e47485ed4543699d60574fa7cbcb1e29":raise ValueError("OrbisHost does not match verified headless 1.1.15 artifact")
     audit=json.loads((path/"runtime-audit.json").read_text())
     if audit!={"peFiles":143,"missing":{},"browserModules":False,"verifiedBundledImportSymbols":25103,"missingBundledImportSymbols":[]}:raise ValueError("runtime audit does not match validated distribution")
     pkg=path/"package-manifest.json"

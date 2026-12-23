@@ -1,5 +1,14 @@
 # Orbis — Changelog
 
+## 2.0.6 e Android 1.1.15 — Interface modular, idioma e desempenho
+- Android: a escolha do idioma persiste no armazenamento nativo mesmo quando o WebView bloqueia o armazenamento do navegador. Barra compacta de ícones, acesso aos módulos, expansão e encaixe por toque; interface conectada e local compartilham os ícones.
+- Windows nativo: navegação por ícones, proporções refinadas, controles arredondados e redimensionamento dos painéis com prévia nativa em espaços densos. A lista de tarefas mantém todos os registros, carregados em lotes visíveis; rascunhos e permissões são preservados. Colunas Kanban se reorganizam em linhas verticais e o arraste entre linhas continua funcional. O chat compacto mantém histórico e compositor acessíveis com um seletor de salas em linha, inclusive com aviso de armazenamento. O processamento de eventos ociosos do wx é limitado aos controles que o solicitam, reduzindo sobrecarga medida em ambiente sintético.
+- Renderização Direct2D experimental é opcional e limitada à rede de notas e ao quadro de referências; permanece desativada por padrão, sem promessa de desempenho ou aceleração comprovada.
+- Host local inclui exatamente o APK assinado 1.1.15 e as novas ferramentas conectadas. Versões antigas continuam disponíveis; os dados não são redefinidos.
+- Antes de instalar no Windows, use Configurações → Rede e armazenamento → Encerrar servidor, confirmando a desconexão dos dispositivos, e feche a ponte de IA se estiver em execução. Se o instalador pedir, aguarde o encerramento e escolha Repetir. O atualizador não força a parada do servidor ou da ponte; o instalador verificado preservado pode ser aberto manualmente.
+- Instalador Windows com aparência Claro / Âmbar baseada no tema atual do Orbis, arte em IBM Plex Sans e controles nativos acessíveis; ícone original preservado no executável e no instalador. A identidade da barra de tarefas usa o executável com a marca Orbis, inclusive para fixação e reabertura. Atalhos novos correspondem à identidade do aplicativo. Atalhos antigos fixados com o ícone do Ruby podem precisar ser desafixados e fixados novamente pelo usuário; a instalação não altera pins existentes.
+- Testes sintéticos de interface, permissões e instalação. Aceitação visual e desempenho físico Windows/Android ainda sujeitos a validação.
+
 ## 2.0.5 estável — Refinamento da interface nativa Windows
 - A aparência nativa solicita o modo claro ou escuro da interface conforme o tema efetivo do Orbis, evitando forçar barras escuras no tema claro. Mantém controles de rolagem nativos; a disponibilidade é determinada pelo sistema e pelo wxWidgets.
 - O tema automático dia/noite passa a integrar Aparência. Horários locais, temas diurno/noturno e preferência manual permanecem separados e persistentes.

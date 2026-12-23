@@ -18,7 +18,7 @@ module WorkspaceNative
           w,h=get_client_size.width,get_client_size.height
           if @tab_style
             dc.set_pen(Wx::Pen.new(@tab_style==:selected ? @primary_bg : @line,@tab_style==:selected ? 2 : 1));dc.draw_line(0,h-1,w,h-1)
-          elsif @subtle
+          elsif @subtle&&!@primary
             dc.set_pen(Wx::TRANSPARENT_PEN);dc.draw_rounded_rectangle(0,0,w-1,h-1,@corner_radius||3) if @hover&&@active
           else
             dc.draw_rounded_rectangle(0,0,w-1,h-1,@corner_radius||3)
@@ -26,7 +26,7 @@ module WorkspaceNative
           if has_focus?&&@active
             dc.set_pen(Wx::Pen.new(@primary ? @primary_ink : @fg,1,Wx::PENSTYLE_DOT));dc.set_brush(Wx::TRANSPARENT_BRUSH);dc.draw_rounded_rectangle(2,2,[w-5,1].max,[h-5,1].max,3)
           end
-          dc.set_font(@font);dc.set_text_foreground(@primary&&@active ? @primary_ink : (@active ? @fg : Wx::Colour.new('#777777')))
+          dc.set_font(@primary && @strong_primary ? @strong_primary : @font);dc.set_text_foreground(@primary&&@active ? @primary_ink : (@active ? @fg : Wx::Colour.new('#777777')))
           if @settings_icon
             ink=@primary&&@active ? @primary_ink : (@active ? @fg : Wx::Colour.new('#777777'))
             @settings_icon.call(dc,12,(h-17)/2,17,ink);label=I18n.render(@label).dup
@@ -164,10 +164,12 @@ module WorkspaceNative
       enabled=opts[:enabled] if opts.key?(:enabled)
       # Native button semantics retained where dialogs expect Wx button events.
       compact=@layout_model&&@layout_model.leaves.size>1&&@modal_depth.to_i==0&&parent!=@sidebar&&parent!=@topbar
-      font=compact ? Wx::Font.new(9,Wx::FONTFAMILY_MODERN,Wx::FONTSTYLE_NORMAL,Wx::FONTWEIGHT_NORMAL,false,@font_face) : get_font
+      dense=compact&&@compact_layout
+      font=compact ? Wx::Font.new(dense ? 8 : 9,Wx::FONTFAMILY_MODERN,Wx::FONTSTYLE_NORMAL,Wx::FONTWEIGHT_NORMAL,false,@font_face) : get_font
       if opts[:points];points=opts[:points]*(@api.orbis? ? (@orbis_font_size||10)/10.0 : 1.0);font=Wx::Font.new(points.round,Wx::FONTFAMILY_MODERN,Wx::FONTSTYLE_NORMAL,Wx::FONTWEIGHT_NORMAL,false,@font_face);font.set_fractional_point_size(points) if font.respond_to?(:set_fractional_point_size);end
       b=FlatButton.new(parent,label,@fg,parent.get_background_colour,@line,font,primary:opts.key?(:primary) ? opts[:primary] : label.start_with?('+ ','＋ ',WorkspaceNative::I18n.mark('Salvar',"Salvar"),WorkspaceNative::I18n.mark('Enviar',"Enviar")),primary_bg:@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis") ? (@accent_base||@accent) : @fg,primary_ink:@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis") ? (@accent_ink||@bg) : @bg,subtle:opts[:subtle]||false,enabled:enabled,handler:-> {guarded(&handler)})
-      b.set_min_size([[I18n.render(label).length*7+24,32].max,32]) if compact
+      b.set_min_size(dense ? [[I18n.render(label).length*5+16,25].max,25] : [[I18n.render(label).length*7+24,32].max,32]) if compact
+      if @api.orbis?&&label.start_with?('+ ','＋ ',I18n.mark('Salvar'),I18n.mark('Enviar'));strong=font.dup;strong.set_weight(Wx::FONTWEIGHT_BOLD);b.instance_variable_set(:@strong_primary,strong);end
       b.instance_variable_set(:@tab_style,opts[:tab_style]) if opts.key?(:tab_style);b.instance_variable_set(:@corner_radius,opts[:radius]||(@api.orbis? ? 7 : 3))
       if @debug_file
         @debug_buttons||=[]
@@ -196,7 +198,7 @@ module WorkspaceNative
             dc.set_pen(Wx::Pen.new(@accent));dc.set_brush(Wx::TRANSPARENT_BRUSH);dc.draw_circle(19,19,17);dc.set_font(get_font);dc.set_text_foreground(@accent);current=@session['profile']||{};n=current['name'].to_s;initials=n.split.first(2).map{|word|word[0]}.join.upcase;initials='?' if initials.empty?;symbol=WorkspaceNative::OrbisFeatures::AVATARS.fetch(current['avatar'],'') rescue '';initials=symbol unless symbol.empty?||current['avatar']=='initials';w,h=dc.get_text_extent(initials);dc.draw_text(initials,19-w/2,19-h/2)
           end
         end
-        pr.add(avatar,0,Wx::ALIGN_CENTER_VERTICAL|Wx::ALL,6);stack=Wx::BoxSizer.new(Wx::VERTICAL);l=colored_label(profile_panel,name.empty? ? WorkspaceNative::I18n.mark('Meu perfil',"Meu perfil") : name);role=small_label(profile_panel,@is_owner ? WorkspaceNative::I18n.mark('Proprietário',"Proprietário") : WorkspaceNative::I18n.mark('Membro',"Membro"),points:8);@sidebar_profile_name=l;@sidebar_profile_role=role;stack.add(l,0,Wx::BOTTOM,3);stack.add(role,0);pr.add(stack,1,Wx::ALIGN_CENTER_VERTICAL|Wx::RIGHT,7);edit=small_label(profile_panel,'✎',@accent,points:10);pr.add(edit,0,Wx::ALIGN_CENTER_VERTICAL|Wx::ALL,7);[profile_panel,avatar,l,role,edit].each{|w|w.evt_left_up{|_|profile}};s.add(profile_panel,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT,20);s.add_spacer(8)
+        pr.add(avatar,0,Wx::ALIGN_CENTER_VERTICAL|Wx::ALL,6);stack=Wx::BoxSizer.new(Wx::VERTICAL);l=colored_label(profile_panel,name.empty? ? WorkspaceNative::I18n.mark('Meu perfil',"Meu perfil") : name);role=small_label(profile_panel,@is_owner ? WorkspaceNative::I18n.mark('Proprietário',"Proprietário") : WorkspaceNative::I18n.mark('Membro',"Membro"),points:8);@sidebar_profile_name=l;@sidebar_profile_role=role;stack.add(l,0,Wx::BOTTOM,3);stack.add(role,0);pr.add(stack,1,Wx::ALIGN_CENTER_VERTICAL|Wx::RIGHT,7);edit=small_label(profile_panel,'✎',@accent,points:10);pr.add(edit,0,Wx::ALIGN_CENTER_VERTICAL|Wx::ALL,7);[profile_panel,avatar,l,role,edit].each{|w|w.evt_left_up{|_|profile}};@sidebar_profile_item=s.add(profile_panel,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT,20);@sidebar_profile_spacer=s.add_spacer(8)
       end
       card=Wx::Panel.new(@sidebar);card.set_background_colour(@sidebar_bg);cs=Wx::BoxSizer.new(Wx::VERTICAL);card.set_sizer(cs)
       @sidebar_storage_card=card
@@ -210,16 +212,16 @@ module WorkspaceNative
         end
       end
       cs.add(small_label(card,WorkspaceNative::I18n.mark('Armazenamento',"Armazenamento"),@fg,points:9),0,Wx::LEFT|Wx::TOP,11)
-      cs.add_spacer(24)
+      @sidebar_storage_spacer=cs.add_spacer(24)
       @sidebar_storage_label=small_label(card,'',points:8);cs.add(@sidebar_storage_label,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::BOTTOM,10)
       if @api.orbis?;@sidebar_disk_label=small_label(card,'',points:8);cs.add(@sidebar_disk_label,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::BOTTOM,10);end
       refresh_sidebar_summary
-      s.add(card,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::BOTTOM,20)
-      check=button(@sidebar,WorkspaceNative::I18n.mark('↻ Checar atualizações',"↻ Checar atualizações"),{primary:false,points:8}){check_desktop_update(true)};check.set_min_size([-1,30]);check.set_tool_tip(WorkspaceNative::I18n.mark('Checar atualizações disponíveis',"Checar atualizações disponíveis"));s.add(check,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::BOTTOM,20)
+      @sidebar_storage_item=s.add(card,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::BOTTOM,20)
+      check=button(@sidebar,WorkspaceNative::I18n.mark('↻ Checar atualizações',"↻ Checar atualizações"),{primary:false,points:8}){check_desktop_update(true)};check.set_min_size([-1,30]);check.set_tool_tip(WorkspaceNative::I18n.mark('Checar atualizações disponíveis',"Checar atualizações disponíveis"));@sidebar_update_button=check;@sidebar_update_item=s.add(check,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::BOTTOM,20)
       actions=Wx::BoxSizer.new(Wx::HORIZONTAL)
       config=small_label(@sidebar,WorkspaceNative::I18n.mark('Configurações ⚙',"Configurações ⚙"),points:8);@debug_settings_button=config if @debug_file;config.set_cursor(Wx::Cursor.new(Wx::CURSOR_HAND));config.evt_left_up{|_|settings};actions.add(config,1,Wx::ALIGN_CENTER_VERTICAL)
       exit_label=small_label(@sidebar,WorkspaceNative::I18n.mark('Sair ↗',"Sair ↗"),points:8);@debug_exit_button=exit_label if @debug_file;exit_label.set_cursor(Wx::Cursor.new(Wx::CURSOR_HAND));exit_label.evt_left_up{|_|@api.orbis? ? close : sign_out};actions.add(exit_label,0,Wx::ALIGN_CENTER_VERTICAL)
-      s.add(actions,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::BOTTOM,20)
+      @sidebar_footer_item=s.add(actions,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::BOTTOM,20)
     end
     def refresh_sidebar_summary
       storage=@state['storage']||@session['storage']||{}
@@ -231,10 +233,12 @@ module WorkspaceNative
         @sidebar_storage_label.set_label(@api.orbis? ? label.tr('.',',') : label);@sidebar_storage_label.wrap(@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis") ? 184 : 168)
       end
       if native_window_alive?(@sidebar_disk_label)
-        disk=storage['physicalFreeBytes'];@sidebar_disk_label.set_label(disk.is_a?(Numeric) ? WorkspaceNative::I18n.mark("#{fmt_bytes(disk).tr('.',',')} livres no disco","{0} livres no disco") : '');@sidebar_disk_label.show(disk.is_a?(Numeric))
+        disk=storage['physicalFreeBytes'];@sidebar_disk_label.set_label(disk.is_a?(Numeric) ? WorkspaceNative::I18n.mark("#{fmt_bytes(disk).tr('.',',')} livres no disco","{0} livres no disco") : '');@sidebar_disk_label.show(disk.is_a?(Numeric)&&!@compact_layout)
       end
       if native_window_alive?(@sidebar_profile_name)
-        profile=@session['profile']||{};@sidebar_profile_name.set_label(profile['name'].to_s.empty? ? WorkspaceNative::I18n.mark('Meu perfil',"Meu perfil") : profile['name'].to_s)
+        profile=@session['profile']||{};name=profile['name'].to_s.empty? ? I18n.mark('Meu perfil') : profile['name'].to_s;@sidebar_profile_name.set_tool_tip(name);label=name.to_s.dup
+        if @compact_layout;label=label[0...-1] while label.size>2&&@sidebar_profile_name.get_text_extent(label+'…').width>85;label+='…' if label!=name.to_s;end
+        @sidebar_profile_name.set_label(label)
         @sidebar_profile_role.set_label(@is_owner ? WorkspaceNative::I18n.mark('Proprietário',"Proprietário") : WorkspaceNative::I18n.mark('Membro',"Membro"))
         @sidebar_profile_avatar.refresh if native_window_alive?(@sidebar_profile_avatar)
       end
@@ -249,15 +253,19 @@ module WorkspaceNative
       @last_visual_count=count
     end
     def responsive_layout_changed
-      return if @reflow_queued
+      return if @reflow_queued||resize_in_progress?
       @reflow_queued=true
       call_after do
         @reflow_queued=false
-        next if @rendering||@drag||@voice||@canvas_drag
+        next if @rendering||@drag||@voice||@canvas_drag||resize_in_progress?
         @responsive_buckets||={}
         @layout_model.leaves.each do |view|
+          @task_reflow&.call if view=='tasks'
           bucket=tool_render_signature(view)
-          next if @responsive_buckets[view]==bucket||(@notes_dirty&&view=='notes')
+          if view=='notes'&&@note_resize_reflow&.call
+            @responsive_buckets[view]=bucket;next
+          end
+          next if @responsive_buckets[view]==bucket||(view=='notes'&&preserve_note_editor?)
           @tool_refreshers&.fetch(view,nil)&.call if %w[home notes tasks calendar kanban files chat graph boards timeline ai manager team].include?(view)
         end
       end
@@ -290,20 +298,29 @@ module WorkspaceNative
         if target;target.add(bar,0,Wx::ALIGN_BOTTOM|Wx::RIGHT,0)
         else
           if @layout_model.leaves.size>1
-            s.add(bar,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::TOP,@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis") ? 17 : 16);s.add_spacer(4)
+            s.add(bar,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::TOP,@compact_layout ? 8 : (@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis") ? 17 : 16));s.add_spacer(4)
           else;s.add(bar,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::TOP,12);end
         end
       end
     end
     def tracked_label(p,value,css_px,tracking:,height:,color:@fg)
       scale=@api.orbis? ? (@orbis_font_size||10)/10.0 : 1.0
-      f=Wx::Font.new((css_px*0.75*scale).round,Wx::FONTFAMILY_MODERN,Wx::FONTSTYLE_NORMAL,Wx::FONTWEIGHT_NORMAL,false,@font_face)
+      weight=@api.orbis?&&height>=30 ? (Wx.const_defined?(:FONTWEIGHT_SEMIBOLD) ? Wx::FONTWEIGHT_SEMIBOLD : Wx::FONTWEIGHT_BOLD) : Wx::FONTWEIGHT_NORMAL
+      f=Wx::Font.new((css_px*0.75*scale).round,Wx::FONTFAMILY_MODERN,Wx::FONTSTYLE_NORMAL,weight,false,@font_face)
       f.set_fractional_point_size(css_px*0.75*scale) if f.respond_to?(:set_fractional_point_size)
       TrackedLabel.new(p,value,f,color,tracking:tracking*css_px*scale,height:(height*scale).round)
     end
     def tool_render_signature(view)
       width=tool_width(view)
-      [@layout_model.leaves.size==1,width<400,width<500,width<650,width<760,width<850,width<1100]
+      single=@layout_model.leaves.size==1
+      # Only a real structural breakpoint requires rebuilding native controls.
+      thresholds=case view
+      when 'kanban','graph','calendar','timeline' then single ? [760,850] : []
+      when 'notes' then @api.orbis? ? ([660]+(single ? [760,850] : [])) : (single ? [760,850] : [])
+      when 'tasks' then single ? [760,850] : []
+      else [400,500,650,760,850,1100]
+      end
+      [single,!!@compact_layout,*thresholds.map{|n|width<n}]
     end
     def build_tool(view,parent)
       mount_tool(view,parent) do |p,s|
@@ -335,7 +352,7 @@ module WorkspaceNative
     end
     def scroll_rows(p,s)
       sc=Wx::ScrolledWindow.new(p,Wx::ID_ANY,style:Wx::VSCROLL|Wx::BORDER_NONE);sc.set_background_colour(@bg);sc.set_scroll_rate(0,12)
-      v=Wx::BoxSizer.new(Wx::VERTICAL);sc.set_sizer(v);margin=@layout_model.leaves.size==1 ? (@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis") ? 30 : 26) : 16;s.add(sc,1,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::BOTTOM,margin);[sc,v]
+      v=Wx::BoxSizer.new(Wx::VERTICAL);sc.set_sizer(v);margin=@layout_model.leaves.size==1 ? (@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis") ? (@compact_layout ? 14 : 30) : 26) : (@compact_layout ? 8 : 16);s.add(sc,1,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::BOTTOM,margin);[sc,v]
     end
     def separator(p,s)
       line=Wx::Panel.new(p);line.set_background_colour(@line);line.set_min_size([-1,1]);s.add(line,0,Wx::EXPAND)
@@ -383,28 +400,30 @@ module WorkspaceNative
       separator(parent,v) if separator_first
       row=Wx::Panel.new(parent);row.set_background_colour(parent.get_background_colour)
       width=parent.get_client_size.width; width=tool_width if width<80
-      narrow=width<500
+      dense=@api.orbis?&&@compact_layout&&@layout_model.leaves.size>1
+      row_break=dense ? 330 : 500
+      narrow=width<row_break
       outer=Wx::BoxSizer.new(Wx::VERTICAL);row.set_sizer(outer)
       hs=Wx::BoxSizer.new(Wx::HORIZONTAL);outer.add(hs,0,Wx::EXPAND)
       check=Wx::Panel.new(row,Wx::ID_ANY);check.set_min_size([22,25]);check.set_name(r['status']=='done' ? WorkspaceNative::I18n.mark('Reabrir tarefa',"Reabrir tarefa") : WorkspaceNative::I18n.mark('Concluir tarefa',"Concluir tarefa"));check.set_cursor(Wx::Cursor.new(Wx::CURSOR_HAND));check.set_can_focus(true);check.enable(@write)
       @debug_task_rows[r['id']]={'check'=>check} if @debug_file&&@debug_task_parent.equal?(parent)
       check.evt_paint do
         check.paint do |dc|
-          dc.set_background(Wx::Brush.new(row.get_background_colour));dc.clear;dc.set_pen(Wx::Pen.new(Wx::Colour.new('#777777')));dc.set_brush(Wx::Brush.new(r['status']=='done' ? (@api.orbis? ? @accent : @fg) : Wx::Colour.new('#383838')));dc.draw_rounded_rectangle(4,6,13,13,2)
+          dc.set_background(Wx::Brush.new(row.get_background_colour));dc.clear;dc.set_pen(Wx::Pen.new(Wx::Colour.new('#777777')));dc.set_brush(r['status']=='done' ? Wx::Brush.new(@api.orbis? ? @accent : @fg) : (@api.orbis? ? Wx::TRANSPARENT_BRUSH : Wx::Brush.new(Wx::Colour.new('#383838'))));dc.draw_rounded_rectangle(4,6,13,13,2)
           if r['status']=='done';dc.set_pen(Wx::Pen.new(@bg,2));dc.draw_line(6,12,9,15);dc.draw_line(9,15,15,8);end
         end
       end
       toggle=-> {if @write;r['status']=='done' ? mutate('task',r.merge('status'=>'todo')) : action('task_complete',{'id'=>r['id']});end}
       check.evt_left_up{|_|toggle.call};check.evt_key_down{|e|if [Wx::K_RETURN,Wx::K_SPACE].include?(e.get_key_code);toggle.call;else;e.skip;end}
       hs.add(check,0,Wx::ALIGN_CENTER_VERTICAL|Wx::ALL,8)
-      center=Wx::BoxSizer.new(Wx::VERTICAL);title=colored_label(row,r['title'].to_s);f=title.get_font;f.set_fractional_point_size(@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis") ? 11.25*(@orbis_font_size||10)/10.0 : 10.5) if f.respond_to?(:set_fractional_point_size);title.set_font(f);title.set_foreground_colour(@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis") ? orbis_tone(WorkspaceNative::I18n.mark('#92a3aa',"#92a3aa")) : Wx::Colour.new('#777777')) if r['status']=='done';center.add(title,0,Wx::EXPAND|Wx::BOTTOM,4)
+      center=Wx::BoxSizer.new(Wx::VERTICAL);title=colored_label(row,r['title'].to_s);f=title.get_font;f.set_fractional_point_size(@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis") ? (dense ? 8.25 : 11.25)*(@orbis_font_size||10)/10.0 : 10.5) if f.respond_to?(:set_fractional_point_size);f.set_weight(Wx::FONTWEIGHT_BOLD) if @api.orbis?;title.set_font(f);title.set_foreground_colour(@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis") ? orbis_tone(WorkspaceNative::I18n.mark('#92a3aa',"#92a3aa")) : Wx::Colour.new('#777777')) if r['status']=='done';center.add(title,0,Wx::EXPAND|Wx::BOTTOM,4)
       note=item('notes',r['noteId']);parent_task=item('tasks',r['parentId'])
       meta=[r['project'],parent_task ? WorkspaceNative::I18n.mark("Subtarefa de #{parent_task['title']}","Subtarefa de {0}") : nil,(!r['startDate'].to_s.empty?&&!r['startTime'].to_s.empty?) ? WorkspaceNative::I18n.mark("Início #{format_pt_date(r['startDate'])} #{r['startTime']}","Início {0} {1}") : nil,r['dueDate'].to_s.empty? ? nil : WorkspaceNative::I18n.mark("Prazo #{format_pt_date(r['dueDate'])} #{r['dueTime']}","Prazo {0} {1}"),(!r['recurrence'].to_s.empty?&&r['recurrence']!='none') ? WorkspaceNative::I18n.mark('Recorrente',"Recorrente") : nil,note ? "Nota: #{note['title']}" : nil].compact.reject(&:empty?).join(' · ')
       meta=WorkspaceNative::I18n.mark('Sem prazo',"Sem prazo") if meta.empty?
       # The original web task row wraps the growing text column, not the
       # entire pane. Reserve the real action/badge width before wrapping so
       # long metadata does not intrude into buttons in a split pane.
-      reserved=narrow ? 65 : (42+(get_client_size.width>=760 ? 135 : 0)+72+(note ? 66 : 0))
+      reserved=narrow ? 65 : (dense ? 190+(note ? 45 : 0) : (42+(get_client_size.width>=760 ? 135 : 0)+72+(note ? 66 : 0)))
       text_width=[width-reserved,100].max
       # Keep metadata and title in explicit text rows; Gtk native Wrap
       # can change the label without updating its previous best height.
@@ -445,8 +464,8 @@ module WorkspaceNative
         end
         center.add(people,0,Wx::EXPAND|Wx::TOP,5)
       end
-      hs.add(center,1,Wx::ALIGN_CENTER_VERTICAL|Wx::TOP|Wx::BOTTOM,10)
-      controls=narrow ? Wx::BoxSizer.new(Wx::HORIZONTAL) : hs
+      hs.add(center,1,Wx::ALIGN_CENTER_VERTICAL|Wx::TOP|Wx::BOTTOM,dense ? 5 : 10)
+      controls=Wx::BoxSizer.new(Wx::HORIZONTAL)
       if get_client_size.width>=760
         badges=Wx::BoxSizer.new(Wx::HORIZONTAL)
         badges.add(task_tag(row,WorkspaceFrame::PRIORITIES[r['priority']]||WorkspaceNative::I18n.mark('Normal',"Normal")),0,Wx::ALIGN_CENTER_VERTICAL|Wx::RIGHT,5)
@@ -458,24 +477,101 @@ module WorkspaceNative
       end
       edit=button(row,WorkspaceNative::I18n.mark('Editar',"Editar")){@write ? edit_task(r) : task_readonly(r)};controls.add(edit,0,Wx::ALIGN_CENTER_VERTICAL|Wx::ALL,6)
       if @debug_file&&@debug_task_parent.equal?(parent);@debug_task_rows[r['id']].merge!('title'=>title,'edit'=>edit);end
-      outer.add(controls,0,Wx::EXPAND|Wx::LEFT,30) if narrow
+      if narrow;outer.add(controls,0,Wx::EXPAND|Wx::LEFT,30);else;hs.add(controls,0,Wx::ALIGN_CENTER_VERTICAL);end
+      if @task_reflow_parent.equal?(parent)
+        last_width=width
+        wrap_labels=->(new_width) do
+          next unless native_window_alive?(row)
+          next if (new_width-last_width).abs<8&&(new_width<row_break)==narrow
+          last_width=new_width;next_narrow=new_width<row_break
+          if next_narrow!=narrow
+            if narrow;outer.detach(controls);hs.add(controls,0,Wx::ALIGN_CENTER_VERTICAL)
+            else;hs.detach(controls);outer.add(controls,0,Wx::EXPAND|Wx::LEFT,30);end
+            narrow=next_narrow
+          end
+          reserved=narrow ? 65 : (dense ? 190+(note ? 45 : 0) : (42+(get_client_size.width>=760 ? 135 : 0)+72+(note ? 66 : 0)))
+          [[title,r['title'].to_s],[meta_label,meta]].each do |label,value|
+            label.set_min_size([-1,-1]);label.set_label(I18n.render(value));label.wrap([new_width-reserved,100].max);label.invalidate_best_size
+            best=label.get_best_size;lh=label.get_char_height rescue 14
+            label.set_min_size([-1,[best.height,(label.get_label.count("\n")+1)*[lh+2,13].max].max])
+          end
+          row.layout
+        end
+        @task_row_reflows<<wrap_labels
+      end
       [row,title].each{|w|w.evt_right_down{|_|show_context(row,task_commands(r))};w.evt_left_dclick{|_|@write ? edit_task(r) : task_readonly(r)}}
       v.add(row,0,Wx::EXPAND);animate_new_item(row,r['id']);row
     end
+    # Render first visible task rows immediately; construct remaining rows in
+    # bounded native timer batches. Filtering replaces pending generation.
+    def queue_task_rows(sc,v,records,&finished)
+      @task_render_batches||={};key=sc.object_id
+      entry=@task_render_batches[key]
+      unless entry
+        entry={remaining:[],timer:Wx::Timer.new(sc),finished:nil,window:sc};@task_render_batches[key]=entry
+        paint_rows=->(limit){
+          next unless native_window_alive?(sc)&&@task_render_batches[key].equal?(entry)
+          if limit<12&&!sc.is_shown_on_screen;entry[:timer].stop;next;end
+          if resize_in_progress?;entry[:timer].start_once(100);next;end
+          started=Process.clock_gettime(Process::CLOCK_MONOTONIC);made=0
+          while made<limit&&!entry[:remaining].empty?
+            task_row(sc,v,entry[:remaining].shift);made+=1
+            break if made>=3&&Process.clock_gettime(Process::CLOCK_MONOTONIC)-started>=0.015&&limit<12
+          end
+          sc.layout;sc.fit_inside
+          if entry[:remaining].empty?
+            entry[:timer].stop;callback=entry.delete(:finished);callback&.call
+          else
+            entry[:timer].start_once(16)
+          end
+        }
+        entry[:paint]=paint_rows
+        sc.evt_timer(entry[:timer].get_id){paint_rows.call(4)}
+        sc.evt_window_destroy{|e|if e.get_event_object==sc;entry[:timer].stop;@task_render_batches.delete(key);end;e.skip}
+      end
+      entry[:timer].stop;entry[:remaining]=records.dup;entry[:finished]=finished
+      entry[:paint].call(12)
+    end
+    def resume_pending_task_rows
+      (@task_render_batches||{}).each_value do |entry|
+        sc=entry[:window]
+        if !entry[:remaining].empty?&&native_window_alive?(sc)&&sc.is_shown_on_screen
+          entry[:timer].start_once(16)
+        end
+      end
+    end
     def tasks(p,s)
       toolbar(p,s,[[WorkspaceNative::I18n.mark('+ Nova tarefa',"+ Nova tarefa"),@write,-> {edit_task}]])
-      filters=Wx::BoxSizer.new(Wx::HORIZONTAL);search=text(p,WorkspaceNative::I18n.mark('Buscar tarefas',"Buscar tarefas"),@task_query.to_s)
+      filters=Wx::BoxSizer.new(Wx::HORIZONTAL);search=text(p,WorkspaceNative::I18n.mark('Buscar tarefas',"Buscar tarefas"),@task_query.to_s,borderless:@api.orbis?)
       search.set_hint(WorkspaceNative::I18n.mark('Buscar tarefas ou projetos…',"Buscar tarefas ou projetos…"));@debug_task_search=search if @debug_file
       if @api.orbis?;search.set_background_colour(orbis_tone('#1e292f'));f=search.get_font;f.set_fractional_point_size(11.25*(@orbis_font_size||10)/10.0) if f.respond_to?(:set_fractional_point_size);search.set_font(f);end
-      search.set_min_size([[tool_width('tasks')-175,370].min.clamp(100,370),44]);filters.add(search,0,Wx::EXPAND|Wx::RIGHT,6)
+      search.set_min_size(@compact_layout ? [[tool_width('tasks')-135,270].min.clamp(90,270),@api.orbis? ? 22 : 28] : [[tool_width('tasks')-175,370].min.clamp(100,370),@api.orbis? ? 38 : 44]);search_shell=native_text_shell(p,search);filters.add(search_shell,0,Wx::EXPAND|Wx::RIGHT,6)
       opts={'all'=>WorkspaceNative::I18n.mark('Todas',"Todas"),'open'=>WorkspaceNative::I18n.mark('Pendentes',"Pendentes"),'todo'=>WorkspaceNative::I18n.mark('A fazer',"A fazer"),'doing'=>WorkspaceNative::I18n.mark('Em andamento',"Em andamento"),'done'=>WorkspaceNative::I18n.mark('Concluídas',"Concluídas"),'high'=>WorkspaceNative::I18n.mark('Prioridade alta',"Prioridade alta")}
-      choice=choice_control(p,Wx::ID_ANY,choices:opts.values);choice.set_selection(opts.keys.index(@tasks_filter)||0);@debug_task_filter=choice if @debug_file;choice.set_min_size([154,44]) if @api.orbis?&&tool_width('tasks')>=540;filters.add(choice,0,Wx::EXPAND)
-      margin=@layout_model.leaves.size==1 ? 26 : (@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis") ? 17 : 16);s.add(filters,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT,margin);s.add_spacer(@layout_model.leaves.size>1 ? 10 : margin);sc,v=scroll_rows(p,s)
+      choice=choice_control(p,Wx::ID_ANY,choices:opts.values);choice.set_selection(opts.keys.index(@tasks_filter)||0);@debug_task_filter=choice if @debug_file;choice.set_min_size(@compact_layout ? [100,28] : [154,44]) if @api.orbis?&&(@compact_layout||tool_width('tasks')>=540);filters.add(choice,0,Wx::EXPAND)
+      margin=@layout_model.leaves.size==1 ? 26 : (@compact_layout ? 8 : (@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis") ? 17 : 16));s.add(filters,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT,margin);s.add_spacer(@layout_model.leaves.size>1 ? 10 : margin);sc,v=scroll_rows(p,s)
+      @task_reflow_parent=sc
+      @resize_layout_targets||={};@resize_layout_targets['tasks']=[sc,-> {Array(@task_row_reflows).size>=12}]
+      @task_reflow=-> {
+        next unless native_window_alive?(sc)
+        width=sc.get_client_size.width
+        next if width<80
+        search.set_min_size(@compact_layout ? [[tool_width('tasks')-135,270].min.clamp(90,270),@api.orbis? ? 22 : 28] : [[tool_width('tasks')-175,370].min.clamp(100,370),@api.orbis? ? 38 : 44])
+        search_shell.invalidate_best_size if search_shell.respond_to?(:invalidate_best_size)
+        frozen=Wx::PLATFORM=='WXMSW'&&sc.is_shown_on_screen
+        sc.freeze if frozen
+        begin
+          Array(@task_row_reflows).each{|callback|callback.call(width)}
+          sc.layout;sc.fit_inside;p.layout
+        ensure
+          sc.thaw if frozen&&native_window_alive?(sc)
+        end
+      }
       render=proc do
+        @task_row_reflows=[]
         v.clear(true);q=search.get_value.downcase
         if @debug_file;@debug_task_parent=sc;@debug_task_rows={};end
         rs=rows('tasks').select{|r|([r['title'],r['project'],r['description']].join(' ').downcase.include?(q))&&case @tasks_filter;when 'all' then true;when 'open' then r['status']!='done';when 'high' then r['priority']=='high';else r['status']==@tasks_filter;end}
-        rs.sort_by{|r|r['order'].to_f}.each{|r|task_row(sc,v,r)}
+        queue_task_rows(sc,v,rs.sort_by{|r|r['order'].to_f}){call_after{write_debug if @debug_file&&native_window_alive?(sc)}}
         v.add(small_label(sc,WorkspaceNative::I18n.mark('Nenhuma tarefa encontrada.',"Nenhuma tarefa encontrada.")),0,Wx::ALL,12) if rs.empty?
         sc.layout;sc.fit_inside;call_after{write_debug if @debug_file&&native_window_alive?(sc)}
       end
@@ -622,7 +718,7 @@ module WorkspaceNative
     def kanban(p,s)
       cols=Array(@state['kanbanColumns']);cols=WorkspaceFrame::TASK_STATUS.map{|id,title|{'id'=>id,'title'=>(@state['kanbanColumnTitles'].is_a?(Hash) ? @state['kanbanColumnTitles'][id]||title : title),'kind'=>id}} if cols.empty?
       actions=[[WorkspaceNative::I18n.mark('+ Cartão',"+ Cartão"),@write,-> {edit_task}]];actions<<[WorkspaceNative::I18n.mark('Configurar colunas',"Configurar colunas"),@is_owner,-> {edit_columns(cols)}] if @api.orbis?;toolbar(p,s,actions)
-      sc=Wx::ScrolledWindow.new(p,Wx::ID_ANY,style:Wx::VSCROLL|Wx::BORDER_NONE);sc.set_background_colour(@bg);sc.set_scroll_rate(0,12);hs=wrap_sizer;sc.set_sizer(hs);targets={};@kanban_debug_targets=targets;@kanban_debug_cards={};@kanban_debug_plans={};@kanban_debug_titles={}
+      sc=Wx::ScrolledWindow.new(p,Wx::ID_ANY,style:Wx::VSCROLL|Wx::BORDER_NONE);sc.set_background_colour(@bg);sc.set_scroll_rate(0,12);hs=Wx::BoxSizer.new(Wx::VERTICAL);sc.set_sizer(hs);targets={};@kanban_debug_targets=targets;@kanban_debug_cards={};@kanban_debug_plans={};@kanban_debug_titles={}
       drag=nil;column_cards={};headers={};reflow_pending=false
       # Native captured drag needs edge scrolling when a modular pane only
       # exposes a portion of the board. Stop immediately on release/capture loss.
@@ -649,33 +745,89 @@ module WorkspaceNative
       end
       sc.evt_window_destroy{|e|edge_timer.stop if e.get_event_object==sc;e.skip}
       wide=@layout_model.leaves.size==1&&tool_width('kanban')>=760
-      gutter=wide ? (@api.orbis? ? 30 : 26) : 16
+      gutter=wide ? (@api.orbis? ? 30 : 26) : (@compact_layout ? 8 : 16)
       initial_width=[210,[(tool_width('kanban')-gutter*2-14*([cols.size,4].min-1))/[cols.size,4].min,500].min].max
+      pending_card_reflows={};reflow_timer=nil;reflow_running=false;card_geometry_changed=false;layout_count=nil
       reflow=-> {
-        next unless native_window_alive?(sc)
-        reflow_pending=false
+        unless native_window_alive?(sc)&&sc.is_shown_on_screen
+          reflow_pending=false;next
+        end
+        reflow_pending=false;reflow_running=true
+        # Measure text in small batches, yielding to native input between
+        # groups. This avoids a long stall after committing a dense split.
+        t0=Process.clock_gettime(Process::CLOCK_MONOTONIC);processed=0
+        viewport=sc.get_screen_rect
+        ordered=pending_card_reflows.keys.sort_by do |card|
+          next 2 unless native_window_alive?(card)
+          r=card.get_screen_rect;r.y+r.height>=viewport.y&&r.y<=viewport.y+viewport.height ? 0 : 1
+        end
+        ordered.each do |card|
+          break if processed>0&&(processed>=3||Process.clock_gettime(Process::CLOCK_MONOTONIC)-t0>=0.012)
+          pending_card_reflows.delete(card)&.call;processed+=1
+        end
         min_height=column_cards.filter_map do |column,cards|
           next unless native_window_alive?(column)
           height=cards.sum{|card|card.get_min_size.height+9}
           header=headers[column];head_height=native_window_alive?(header) ? header.get_best_size.height : 46
           head_height+height+50
         end.max||420
-        available=[sc.get_client_size.width-18,210].max
+        # Explicit vertical rows avoid native WrapSizer collapsing wrapped
+        # columns to zero height when the pane is narrower than two columns.
+        # Card/column windows and drag handlers are retained; only row sizers
+        # are regrouped, then the scroll extent is recalculated vertically.
+        available=[sc.get_client_size.width-18,80].max
         count=[cols.size,[(available+14)/224,1].max,4].min
-        width=[(available-14*count)/count,196].max
+        width=[(available-14*count)/count,66].max
+        changed=false
+        if layout_count!=count
+          hs.clear(false)
+          column_cards.keys.each_slice(count) do |group|
+            row=Wx::BoxSizer.new(Wx::HORIZONTAL)
+            group.each{|column|row.add(column,0,Wx::ALIGN_TOP|Wx::RIGHT,14)}
+            hs.add(row,0,Wx::EXPAND|Wx::BOTTOM,14)
+          end
+          layout_count=count;changed=true
+        end
         column_cards.each_key do |column|
           next unless native_window_alive?(column)
           size=[width,[420,min_height].max]
-          column.set_min_size(size) if [column.get_min_size.width,column.get_min_size.height]!=size
+          if [column.get_min_size.width,column.get_min_size.height]!=size;column.set_min_size(size);changed=true;end
         end
-        sc.layout;sc.fit_inside
+        if changed||card_geometry_changed
+          sc.layout;sc.fit_inside
+          rows_count=(column_cards.size.to_f/[count,1].max).ceil
+          sc.set_virtual_size([sc.get_client_size.width,[rows_count*([420,min_height].max+14),sc.get_client_size.height].max])
+          sc.layout;card_geometry_changed=false
+        end
+        reflow_running=false
+        if !pending_card_reflows.empty?
+          reflow_pending=true;reflow_timer.start_once(16);next
+        end
         # Windows can preserve old client pixels as a child grows. Repaint the
         # entire parent and each column once layout is settled, not only the
         # newly exposed strips. This prevents old rounded outlines remaining.
         sc.refresh(true);column_cards.each_key{|column|column.refresh(true) if native_window_alive?(column)}
         write_debug if @debug_file
       }
-      request_reflow=-> {unless reflow_pending;reflow_pending=true;call_after{reflow.call};end}
+      reflow_timer=Wx::Timer.new(sc)
+      sc.evt_timer(reflow_timer.get_id) do
+        if resize_in_progress?
+          reflow_timer.start_once(180)
+        else
+          reflow.call
+        end
+      end
+      sc.evt_window_destroy{|e|reflow_timer.stop if e.get_event_object==sc;e.skip}
+      request_reflow=-> {
+        if resize_in_progress?
+          reflow_pending=true;reflow_timer.start_once(180)
+        elsif reflow_running
+          # Current pass will schedule the next batch if needed.
+          next
+        elsif !reflow_pending
+          reflow_pending=true;call_after{reflow.call}
+        end
+      }
       inside=->(r,x,y){x>=r[0]&&x<r[0]+r[2]&&y>=r[1]&&y<r[1]+r[3]}
       cols.each_with_index do |c,index|
         next_column=cols[(index+1)%cols.size]
@@ -701,7 +853,21 @@ module WorkspaceNative
           card.evt_size do |ev|
             width=card.get_client_size.width
             if width>=186&&width!=plan[:width]
-              plan=kanban_card_plan(t,width);card.set_min_size([-1,plan[:height]]);@kanban_debug_plans[t['id']]=plan;card.refresh;request_reflow.call
+              update_plan=-> {
+                next unless native_window_alive?(card)
+                w=card.get_client_size.width
+                next if w<186||w==plan[:width]
+                plan=kanban_card_plan(t,w)
+                if card.get_min_size.height!=plan[:height];card.set_min_size([-1,plan[:height]]);card_geometry_changed=true;end
+                @kanban_debug_plans[t['id']]=plan
+                vr=sc.get_screen_rect;cr=card.get_screen_rect;card.refresh if cr.y+cr.height>=vr.y&&cr.y<=vr.y+vr.height
+              }
+              if resize_in_progress?||@api.orbis?
+                pending_card_reflows[card]=update_plan
+              else
+                update_plan.call
+              end
+              request_reflow.call
             end
             ev.skip
           end
@@ -726,6 +892,7 @@ module WorkspaceNative
           card.evt_key_down{|e|if [Wx::K_RETURN,Wx::K_SPACE].include?(e.get_key_code);call_after{open_task.call};else;e.skip;end}
           if @write
             card.evt_left_down do |_|
+              pending_card_reflows.delete(card)&.call
               drag={source:card,task:t,start:Wx.get_mouse_position};@canvas_drag=true;card.capture_mouse unless card.has_capture?;edge_timer.start(65);warn(WorkspaceNative::I18n.mark('KANBAN down ',"KANBAN down ")+t['id']) if ENV['DOCK_TRACE']
             end
             card.evt_motion do |e|
@@ -751,18 +918,20 @@ module WorkspaceNative
             end
             card.evt_mouse_capture_lost{|_|warn(WorkspaceNative::I18n.mark('KANBAN capture lost',"KANBAN capture lost")) if ENV['DOCK_TRACE'];drag=nil;edge_timer.stop;@canvas_drag=false;targets.each_value{|col|col.set_background_colour(color);col.refresh}} if card.respond_to?(:evt_mouse_capture_lost)
           else
-            card.evt_left_up{|e|open_task.call if e.y<=plan[:title_end]||inside.call(plan[:edit],e.x,e.y)}
+            card.evt_left_up{|e|pending_card_reflows.delete(card)&.call;open_task.call if e.y<=plan[:title_end]||inside.call(plan[:edit],e.x,e.y)}
           end
           cs.add(card,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT,12);animate_new_item(card,t['id']);cs.add_spacer(9)
         end
-        cs.add_spacer(12);hs.add(column,0,Wx::ALIGN_TOP|Wx::RIGHT|Wx::BOTTOM,14)
+        cs.add_spacer(12);initial_row=Wx::BoxSizer.new(Wx::HORIZONTAL);initial_row.add(column,0,Wx::ALIGN_TOP|Wx::RIGHT,14);hs.add(initial_row,0,Wx::EXPAND|Wx::BOTTOM,14)
       end
       s.add(sc,1,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::BOTTOM,gutter);sc.evt_size{|e|request_reflow.call;e.skip};sc.fit_inside;request_reflow.call
+      @resize_layout_targets||={};@resize_layout_targets['kanban']=[sc,-> {column_cards.values.sum(&:size)>=12}]
       if @debug_file
         @kanban_debug_viewport=sc;sc.evt_scrollwin{|e|e.skip;call_after{write_debug if native_window_alive?(sc)}};sc.evt_mousewheel{|e|e.skip;call_after{write_debug if native_window_alive?(sc)}}
       end
     end
     def notes(p,s)
+      @note_resize_reflow=nil
       phone_width=get_client_size.width<760&&@layout_model.leaves.size==1
       phone_orbis=phone_width&&@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis")
       if phone_orbis
@@ -782,9 +951,11 @@ module WorkspaceNative
       end
       records=note_records.call
       @selected_note=records.first&.fetch('id',nil) unless records.any?{|r|r['id']==@selected_note}
-      docked=@layout_model.leaves.size>1||tool_width('notes')<850
+      dense=@api.orbis?&&@compact_layout&&@layout_model.leaves.size>1
+      reflowable=@api.orbis?&&!dense&&@layout_model.leaves.size>1
+      docked=@api.orbis? ? (phone_width||tool_width('notes')<(dense ? 315 : 660)) : (@layout_model.leaves.size>1||tool_width('notes')<850)
       outer=p;outer_s=s;editor_scroll=nil
-      if docked
+      if docked||dense||reflowable
         editor_scroll=Wx::ScrolledWindow.new(outer,Wx::ID_ANY,style:Wx::VSCROLL|Wx::BORDER_NONE)
         editor_scroll.set_background_colour(@bg);editor_scroll.set_scroll_rate(0,12)
         p=Wx::Panel.new(editor_scroll);p.set_background_colour(@bg);s=Wx::BoxSizer.new(Wx::VERTICAL);p.set_sizer(s)
@@ -795,19 +966,19 @@ module WorkspaceNative
       fit_editor=-> {if editor_scroll;min=s.get_min_size;p.set_min_size([[tool_width('notes')-18,240].max,min.height]);p.layout;editor_scroll.fit_inside;end}
       wrap=Wx::BoxSizer.new(docked ? Wx::VERTICAL : Wx::HORIZONTAL)
       left=Wx::Panel.new(p);left.set_background_colour(@bg);ls=Wx::BoxSizer.new(docked ? Wx::HORIZONTAL : Wx::VERTICAL);left.set_sizer(ls)
-      search=text(left,'',@notes_query.to_s);search.set_hint(WorkspaceNative::I18n.mark('Buscar notas…',"Buscar notas…"));search.set_min_size(phone_width ? [[(tool_width('notes')*0.34).round,220].min,42] : (docked ? [[(tool_width('notes')*0.34).round,200].min,42] : [190,42]));if phone_orbis
+      search=text(left,'',@notes_query.to_s);search.set_hint(WorkspaceNative::I18n.mark('Buscar notas…',"Buscar notas…"));search.set_min_size(phone_width ? [[(tool_width('notes')*0.34).round,220].min,42] : (docked ? [[(tool_width('notes')*0.34).round,200].min,42] : (dense ? [[(tool_width('notes')*0.245).round,85].max,28] : [190,42])));if phone_orbis
         search.set_min_size([[(tool_width('notes')*0.367).round,235].min,44]);search.set_background_colour(orbis_tone('#1e292f'));font=Wx::Font.new(12,Wx::FONTFAMILY_MODERN,Wx::FONTSTYLE_NORMAL,Wx::FONTWEIGHT_NORMAL,false,@font_face);search.set_font(font);ls.add(search,0,Wx::ALIGN_CENTER_VERTICAL|Wx::RIGHT,7)
       else
         ls.add(search,0,(phone_width ? Wx::ALIGN_CENTER_VERTICAL : (docked ? Wx::ALIGN_TOP : Wx::EXPAND))|Wx::ALL,6)
       end
       listp=Wx::ScrolledWindow.new(left,Wx::ID_ANY,style:Wx::VSCROLL|Wx::BORDER_NONE);listp.set_background_colour(@bg);listp.set_scroll_rate(0,12)
-      listp.set_min_size(docked ? [phone_width ? 160 : 180,[records.size*100,100].max.clamp(100,250)] : [218,-1])
+      listp.set_min_size(docked ? [phone_width ? 160 : 180,[records.size*100,100].max.clamp(100,250)] : (dense ? [[(tool_width('notes')*0.245).round,85].max,-1] : [218,-1]))
       lv=Wx::BoxSizer.new(Wx::VERTICAL);listp.set_sizer(lv);ls.add(listp,phone_width ? 0 : 1,Wx::EXPAND|Wx::LEFT|Wx::RIGHT,phone_orbis ? 0 : 6)
       select_note=->(r){if r['id']!=@selected_note&&allowed_to_change?;@selected_note=r['id'];@tool_refreshers['notes'].call;end}
       note_rows={}
       compact_title=->(value){v=value.to_s.gsub(/\s+/,' ').strip;v.empty? ? WorkspaceNative::I18n.mark('Sem título',"Sem título") : (v.length>64 ? v[0,61]+'…' : v)}
       compact_preview=->(value){v=value.to_s.gsub(/\s+/,' ').strip;v.empty? ? WorkspaceNative::I18n.mark('Sem conteúdo',"Sem conteúdo") : (v.length>95 ? v[0,92]+'…' : v)}
-      label_width=phone_width ? 140 : (docked ? 154 : 192)
+      label_width=phone_width ? 140 : (docked ? 154 : (dense ? [(tool_width('notes')*0.245).round-16,65].max : 192))
       update_note_list_row=->(id,t,b) do
         if (row=note_rows[id])&&native_window_alive?(row[:title])&&native_window_alive?(row[:preview])
           row[:title].set_label(compact_title.call(t));row[:title].wrap(label_width)
@@ -831,12 +1002,12 @@ module WorkspaceNative
           elsif r['id']==@selected_note
             c.evt_paint do
               c.paint do |dc|
-                dc.set_background(Wx::Brush.new(@surface));dc.clear;dc.set_pen(Wx::Pen.new(@fg,2));dc.draw_line(1,0,1,c.get_client_size.height)
+                dc.set_background(Wx::Brush.new(@surface));dc.clear;dc.set_pen(Wx::Pen.new(@api.orbis? ? @accent : @fg,2));dc.draw_line(1,0,1,c.get_client_size.height)
               end
             end
           end
           display=drafts[r['id']]&.fetch('item',nil)||r
-          title=colored_label(c,compact_title.call(display['title']));title.wrap(label_width);title.set_tool_tip(display['title'].to_s)
+          title=colored_label(c,compact_title.call(display['title']));if @api.orbis?;f=title.get_font;f.set_weight(Wx::FONTWEIGHT_BOLD);title.set_font(f);end;title.wrap(label_width);title.set_tool_tip(display['title'].to_s)
           if phone_orbis;f=title.get_font;f.set_fractional_point_size(11.25*(@orbis_font_size||10)/10.0);title.set_font(f);title.wrap(label_width);end
           snippet=small_label(c,compact_preview.call(display['body']),points:8);snippet.wrap(label_width);snippet.set_tool_tip(compact_preview.call(display['body']))
           date=small_label(c,r['localDraft'] ? WorkspaceNative::I18n.mark('Rascunho local',"Rascunho local") : format_pt_date((Time.parse(r['updatedAt'].to_s).getlocal.to_date.to_s rescue r['updatedAt'].to_s[0,10])),points:8)
@@ -873,26 +1044,33 @@ module WorkspaceNative
           records=note_records.call;redraw.call
         end
       end
-      wrap.add(left,0,Wx::EXPAND|Wx::RIGHT,docked ? 6 : 14);if docked;wrap.add_spacer(6) if phone_orbis;separator(p,wrap);wrap.add_spacer(12);end
+      wrap.add(left,0,Wx::EXPAND|Wx::RIGHT,(docked||dense) ? 6 : 14)
+      switch_separator=nil
+      if reflowable
+        switch_separator=Wx::Panel.new(p);switch_separator.set_background_colour(@line);switch_separator.set_min_size([-1,1]);wrap.add(switch_separator,0,Wx::EXPAND|Wx::BOTTOM,8);switch_separator.show(docked)
+      elsif docked
+        wrap.add_spacer(6) if phone_orbis;separator(p,wrap);wrap.add_spacer(12)
+      end
       if @notes_trash;s.add(wrap,1,Wx::EXPAND);fit_editor.call;return;end
       n=records.find{|r|r['id']==@selected_note}
       if n
         right=Wx::Panel.new(p);right.set_background_colour(@bg);rs=Wx::BoxSizer.new(Wx::VERTICAL);right.set_sizer(rs)
-        title=Wx::TextCtrl.new(right,Wx::ID_ANY,n['title'].to_s,style:Wx::BORDER_NONE);title.set_background_colour(@bg);title.set_foreground_colour(@fg);title.set_font(Wx::Font.new(18,Wx::FONTFAMILY_MODERN,Wx::FONTSTYLE_NORMAL,Wx::FONTWEIGHT_NORMAL,false,@font_face));title.set_min_size([-1,docked ? 58 : 40])
+        title=Wx::TextCtrl.new(right,Wx::ID_ANY,n['title'].to_s,style:Wx::BORDER_NONE);title.set_background_colour(@bg);title.set_foreground_colour(@fg);title.set_font(Wx::Font.new(dense ? 12 : 18,Wx::FONTFAMILY_MODERN,Wx::FONTSTYLE_NORMAL,@api.orbis? ? Wx::FONTWEIGHT_SEMIBOLD : Wx::FONTWEIGHT_NORMAL,false,@font_face));title.set_min_size([-1,dense ? 30 : (docked ? 58 : 40)])
         body_parent=right
-        if phone_orbis
+        wrapped_body=@api.orbis?
+        if wrapped_body
           body_parent=Wx::Panel.new(right);body_parent.set_background_colour(orbis_tone('#1e272c'));body_parent.set_sizer(Wx::BoxSizer.new(Wx::VERTICAL));body_parent.evt_paint do
             body_parent.paint do |dc|
               dc.set_background(Wx::Brush.new(@bg));dc.clear;dc.set_pen(Wx::Pen.new(orbis_tone('#4a5e66')));dc.set_brush(Wx::Brush.new(orbis_tone('#1e272c')));dc.draw_rounded_rectangle(0,0,body_parent.get_client_size.width-1,body_parent.get_client_size.height-1,8)
             end
           end
         end
-        body=Wx::RTC::RichTextCtrl.new(body_parent,Wx::ID_ANY,'',style:Wx::TE_MULTILINE|(phone_orbis ? Wx::BORDER_NONE : Wx::BORDER_SIMPLE))
+        body=Wx::RTC::RichTextCtrl.new(body_parent,Wx::ID_ANY,'',style:Wx::TE_MULTILINE|(@api.orbis? ? Wx::BORDER_NONE : Wx::BORDER_SIMPLE))
         note_bg=@brand==WorkspaceNative::I18n.mark('Mirandesk',"Mirandesk") ? Wx::Colour.new('#050505') : orbis_tone('#1e272c');body.set_background_colour(note_bg);body.set_foreground_colour(@fg)
         note_font=Wx::Font.new(10,Wx::FONTFAMILY_MODERN,Wx::FONTSTYLE_NORMAL,Wx::FONTWEIGHT_NORMAL,false,@font_face);note_font.set_fractional_point_size(@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis")&&!phone_orbis ? 10.5 : 9.75) if note_font.respond_to?(:set_fractional_point_size)
         attr=Wx::RTC::RichTextAttr.new;attr.set_font(note_font);attr.set_text_colour(@fg);attr.set_background_colour(note_bg);attr.set_line_spacing(@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis")&&!phone_orbis ? 14 : 13)
         body.set_basic_style(attr);body.set_default_style(attr);body.set_value(n['body'].to_s);body.set_margins(phone_orbis ? 12 : 14,12);body.set_hint(WorkspaceNative::I18n.mark('Escreva em Markdown. Use [[Nome da nota]] para vincular.',"Escreva em Markdown. Use [[Nome da nota]] para vincular."))
-        body.set_min_size([-1,phone_width ? 225 : 120])
+        body.set_min_size([-1,dense ? 94 : (phone_width ? 225 : 120)])
         # Markdown is plain source, never import rich clipboard styles/images.
         body.evt_text_paste(body.get_id) do |event|
           pasted=false;Wx::Clipboard.open{|cb|data=Wx::TextDataObject.new;if cb.get_data(data);body.write_text(data.get_text);pasted=true;end};event.skip unless pasted
@@ -923,8 +1101,9 @@ module WorkspaceNative
         actions=wrap_sizer;refresh_links=nil
         action_style=phone_orbis ? {points:12} : {}
         size_action=->(b,label){if phone_orbis;b.set_min_size([[(label.size*9.6+24).round,44].max,44]);end;b}
-        mode_button=nil;mode_button=button(right,WorkspaceNative::I18n.mark('Visualizar',"Visualizar"),action_style){previewing=!previewing;if previewing;render_markdown(preview,body.get_value);end;mode_button.set_label(previewing ? WorkspaceNative::I18n.mark('Editar',"Editar") : WorkspaceNative::I18n.mark('Visualizar',"Visualizar"));body_parent.show(!previewing) if phone_orbis;body.show(!previewing);preview.show(previewing);right.layout;fit_editor.call;write_debug if @debug_file};actions.add(size_action.call(mode_button,WorkspaceNative::I18n.mark('Visualizar',"Visualizar")),0,Wx::ALL,3);@markdown_preview=preview;@markdown_button=mode_button
+        mode_button=nil;mode_button=button(right,WorkspaceNative::I18n.mark('Visualizar',"Visualizar"),action_style){previewing=!previewing;if previewing;render_markdown(preview,body.get_value);end;mode_button.set_label(previewing ? WorkspaceNative::I18n.mark('Editar',"Editar") : WorkspaceNative::I18n.mark('Visualizar',"Visualizar"));body_parent.show(!previewing) if wrapped_body;body.show(!previewing);preview.show(previewing);right.layout;fit_editor.call;write_debug if @debug_file};@markdown_preview=preview;@markdown_button=mode_button
         auto_toggle=Wx::CheckBox.new(right,Wx::ID_ANY,WorkspaceNative::I18n.mark('Salvar automaticamente',"Salvar automaticamente"));auto_toggle.set_value(note_autosave_enabled?);auto_toggle.set_foreground_colour(@fg);auto_toggle.set_background_colour(@bg);auto_toggle.enable(note_editable)
+        if dense;f=auto_toggle.get_font;f.set_fractional_point_size(7.5);auto_toggle.set_font(f);end
         actions.add(auto_toggle,0,Wx::ALIGN_CENTER_VERTICAL|Wx::ALL,4)
         auto_toggle.evt_checkbox(auto_toggle.get_id) do
           ok=set_note_autosave_mode(auto_toggle.get_value);auto_toggle.set_value(note_autosave_enabled?) unless ok
@@ -934,11 +1113,23 @@ module WorkspaceNative
         @note_draft_controls[:save_relayout]=-> {right.layout;fit_editor.call}
         save_btn.show(note_editable&&(!note_autosave_enabled?||!!(@note_conflicts&&@note_conflicts[[@space,n['id']]])))
         @note_draft_controls[:save_mode]=note_autosave_enabled?;@note_draft_controls[:save_visible]=save_btn.is_shown
-        actions.add(status,0,Wx::ALIGN_CENTER_VERTICAL|Wx::ALL,4);actions.add(button(right,WorkspaceNative::I18n.mark('Editar nesta janela',"Editar nesta janela")){if note_editor_open_elsewhere?(n['id']);set_status_text(WorkspaceNative::I18n.mark('Feche ou selecione outra nota na janela que está editando.',"Feche ou selecione outra nota na janela que está editando."));else;@tool_refreshers['notes'].call;end},0,Wx::ALL,3) if note_elsewhere
+        actions.add(status,0,Wx::ALIGN_CENTER_VERTICAL|Wx::ALL,4);actions.add(size_action.call(mode_button,WorkspaceNative::I18n.mark('Visualizar',"Visualizar")),0,Wx::ALL,3);actions.add(button(right,WorkspaceNative::I18n.mark('Editar nesta janela',"Editar nesta janela")){if note_editor_open_elsewhere?(n['id']);set_status_text(WorkspaceNative::I18n.mark('Feche ou selecione outra nota na janela que está editando.',"Feche ou selecione outra nota na janela que está editando."));else;@tool_refreshers['notes'].call;end},0,Wx::ALL,3) if note_elsewhere
         link_btn=button(right,WorkspaceNative::I18n.mark('Vincular nota',"Vincular nota"),action_style,enabled:@write&&note_editable){others=records.reject{|r|r['localDraft']||r['id']==n['id']||links.include?(r['id'])};unless others.empty?;names=others.map{|r|r['title']+' · '+r['id'][0,5]};f=form(WorkspaceNative::I18n.mark('Vincular nota',"Vincular nota"),[['target',WorkspaceNative::I18n.mark('Nota relacionada',"Nota relacionada"),names.first,names]]);if f;links<<others[names.index(f['target'])]['id'];mark.call;refresh_links&.call;end;end};actions.add(size_action.call(link_btn,WorkspaceNative::I18n.mark('Vincular nota',"Vincular nota")),0,Wx::ALL,3)
         if docked&&!links.empty?;actions.add(button(right,WorkspaceNative::I18n.mark('↗ Vínculos',"↗ Vínculos")){show_context(right,links.filter_map{|id|rel=item('notes',id);rel ? [rel['title'],-> {select_note.call(rel)}] : nil}.to_h)},0,Wx::ALL,3);end
         trash_btn=button(right,n['localDraft'] ? WorkspaceNative::I18n.mark('Descartar',"Descartar") : WorkspaceNative::I18n.mark('Lixeira',"Lixeira"),action_style.merge(subtle:true),enabled:@write&&note_editable){if n['localDraft']&&@note_journal.read(@space,n['id'])&.fetch('base',nil)==NoteJournal::NEW_BASE;discard_local_note(n['id']);elsif @write&&confirm(WorkspaceNative::I18n.mark('Mover esta nota para a lixeira?',"Mover esta nota para a lixeira?"));@notes_dirty=false;mutate('note',{'id'=>n['id']},'delete');end};actions.add(size_action.call(trash_btn,WorkspaceNative::I18n.mark('Lixeira',"Lixeira")),0,Wx::ALL,3);@note_draft_controls[:write_buttons]=[save_btn,link_btn,trash_btn];@note_draft_controls[:trash_button]=trash_btn
-        rs.add_spacer(8) if docked;rs.add(actions,0,Wx::EXPAND);rs.add_spacer(8) if docked;if phone_orbis;body_parent.get_sizer.add(body,1,Wx::EXPAND|Wx::ALL,3);body_parent.set_min_size([-1,225]);rs.add(body_parent,1,Wx::EXPAND);else;rs.add(body,1,Wx::EXPAND|Wx::ALL,docked ? 0 : 6);end;preview.set_min_size([-1,phone_width ? 225 : 120]);rs.add(preview,1,Wx::EXPAND|Wx::ALL,6)
+        if dense
+          # Same controls and callbacks as the full editor; expose secondary
+          # actions through one compact menu rather than starving text area.
+          [mode_button,link_btn,trash_btn].each(&:hide)
+          more=button(right,I18n.mark('Ações…')) do
+            options={I18n.mark(previewing ? 'Editar' : 'Visualizar')=>-> {mode_button.instance_variable_get(:@handler).call}}
+            options[I18n.mark('Vincular nota')]=-> {link_btn.instance_variable_get(:@handler).call} if link_btn.enabled?
+            options[I18n.mark(n['localDraft'] ? 'Descartar' : 'Lixeira')]=-> {trash_btn.instance_variable_get(:@handler).call} if trash_btn.enabled?
+            show_context(more,options)
+          end
+          actions.add(more,0,Wx::ALL,3)
+        end
+        rs.add_spacer(8) if docked;rs.add(actions,0,Wx::EXPAND);rs.add_spacer(8) if docked;if wrapped_body;body_parent.get_sizer.add(body,1,Wx::EXPAND|Wx::ALL,3);body_parent.set_min_size([-1,phone_orbis ? 225 : (dense ? 94 : 120)]);rs.add(body_parent,1,Wx::EXPAND);else;rs.add(body,1,Wx::EXPAND|Wx::ALL,docked ? 0 : 6);end;preview.set_min_size([-1,phone_width ? 225 : 120]);rs.add(preview,1,Wx::EXPAND|Wx::ALL,6)
         rs.add(small_label(right,WorkspaceNative::I18n.mark('VÍNCULOS',"VÍNCULOS")),0,Wx::ALL,5)
         link_panel=Wx::Panel.new(right);link_panel.set_background_colour(@bg);link_sizer=wrap_sizer;link_panel.set_sizer(link_sizer);rs.add(link_panel,0,Wx::EXPAND|Wx::ALL,5)
         refresh_links=-> do
@@ -962,6 +1153,39 @@ module WorkspaceNative
         unless trashed.empty?;rs.add(button(right,WorkspaceNative::I18n.mark("Lixeira de notas (#{trashed.size})","Lixeira de notas ({0})")){if allowed_to_change?;@notes_trash=true;@tool_refreshers['notes'].call;end},0,Wx::ALL,5);end
         [title,body].each{|w|w.evt_key_down{|e|if e.control_down&&e.get_key_code==83&&@write;save.call;else;e.skip;end}}
         wrap.add(right,1,Wx::EXPAND|Wx::ALL,docked ? 0 : 6)
+        if reflowable
+          layout_width=tool_width('notes')
+          @note_resize_reflow=-> {
+            next false unless !@compact_layout&&@layout_model.leaves.size>1&&note_list_space==@space&&native_window_alive?(p)&&native_window_alive?(body)&&native_window_alive?(switch_separator)
+            width=tool_width('notes');new_docked=width<660
+            next true if new_docked==docked&&(width-layout_width).abs<8
+            layout_width=width
+            if new_docked!=docked
+              docked=new_docked
+              # Existing rich editor, native controls and encrypted draft
+              # survive the breakpoint. Only change sizer orientation.
+              wrap.set_orientation(docked ? Wx::VERTICAL : Wx::HORIZONTAL)
+              ls.set_orientation(docked ? Wx::HORIZONTAL : Wx::VERTICAL)
+              li=ls.get_item(search);li.set_flag((docked ? Wx::ALIGN_TOP : Wx::EXPAND)|Wx::ALL)
+              search.set_min_size(docked ? [[(width*0.34).round,200].min,42] : [190,42])
+              listp.set_min_size(docked ? [180,[records.size*100,100].max.clamp(100,250)] : [218,-1])
+              wrap.get_item(left).set_border(docked ? 6 : 14)
+              wrap.get_item(right).set_border(docked ? 0 : 6)
+              switch_separator.show(docked);title.set_min_size([-1,docked ? 58 : 40])
+              label_width=docked ? 154 : 192
+              note_rows.each_value do |row|
+                next unless native_window_alive?(row[:panel])
+                [row[:title],row[:preview]].each do |label|
+                  label.set_min_size([-1,-1]);label.set_label(label.get_label.gsub(/\s+/,' '));label.wrap(label_width);label.invalidate_best_size
+                end
+                row[:panel].layout
+              end
+              left.layout;listp.fit_inside
+            end
+            p.set_min_size([-1,-1]);right.layout;fit_editor.call;editor_scroll.layout;editor_scroll.fit_inside
+            true
+          }
+        end
       else
         empty=Wx::Panel.new(p);empty.set_background_colour(@bg);es=Wx::BoxSizer.new(Wx::VERTICAL);empty.set_sizer(es)
         es.add(small_label(empty,WorkspaceNative::I18n.mark('Seu caderno começa aqui. Crie uma nota e conecte-a com outras.',"Seu caderno começa aqui. Crie uma nota e conecte-a com outras.")),0,Wx::EXPAND|Wx::ALL,12)
@@ -969,7 +1193,7 @@ module WorkspaceNative
         empty_toggle.evt_checkbox(empty_toggle.get_id){set_note_autosave_mode(empty_toggle.get_value);empty_toggle.set_value(note_autosave_enabled?)}
         es.add(empty_toggle,0,Wx::ALL,12);wrap.add(empty,1,Wx::EXPAND)
       end
-      s.add(wrap,1,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::BOTTOM,docked ? 6 : 26);fit_editor.call
+      s.add(wrap,1,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::BOTTOM,dense ? 8 : (docked ? 6 : 26));fit_editor.call
     end
     def render_markdown(ctrl,source)
       ctrl.set_editable(true);ctrl.clear;ctrl.begin_suppress_undo;ctrl.begin_text_colour(@fg)
@@ -1073,9 +1297,9 @@ module WorkspaceNative
             hit<<[x,y,ww,hh,day,nil,nil]
             entries[day].each_with_index do |(type,e),j|
               yy=y+entry_start+j*(entry_h+entry_gap);break if yy+entry_h>y+hh
-              fill=@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis") ? (type=='task' ? orbis_tone('#2e4145') : (@accent_surface||@surface)) : Wx::Colour.new(type=='task' ? '#161616' : '#212121')
+              fill=@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis") ? (type=='task' ? Wx::Colour.new('#2e424e') : (@accent_surface||@surface)) : Wx::Colour.new(type=='task' ? '#161616' : '#212121')
               dc.set_pen(Wx::TRANSPARENT_PEN);dc.set_brush(Wx::Brush.new(fill));if @brand==WorkspaceNative::I18n.mark('Orbis',"Orbis");dc.draw_rounded_rectangle(x+4,yy,[ww-8,1].max,entry_h,7);else;dc.draw_rectangle(x+4,yy,[ww-8,1].max,entry_h);end
-              dc.set_brush(Wx::Brush.new(@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis") ? (type=='task' ? Wx::Colour.new(WorkspaceNative::I18n.mark('#9dbcd5',"#9dbcd5")) : (@accent_base||@accent)) : (type=='task' ? @line : @fg)));dc.draw_rectangle(x+4,yy,2,entry_h);dc.set_text_foreground(@fg)
+              dc.set_brush(Wx::Brush.new(@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis") ? (type=='task' ? Wx::Colour.new(WorkspaceNative::I18n.mark('#9dbcd5',"#9dbcd5")) : (@accent_base||@accent)) : (type=='task' ? @line : @fg)));dc.draw_rectangle(x+4,yy,2,entry_h);dc.set_text_foreground(@api.orbis?&&type=='task' ? Wx::Colour.new('#e6f3f2') : @fg)
               time=if type=='task'
                 if e['dueDate']==day.to_s&&e['startDate']==day.to_s&&!e['startTime'].to_s.empty?&&!e['dueTime'].to_s.empty?;e['startTime']+'–'+e['dueTime'];else;e['dueDate']==day.to_s ? e['dueTime'] : e['startTime'];end
               elsif @calendar_mode!='month'

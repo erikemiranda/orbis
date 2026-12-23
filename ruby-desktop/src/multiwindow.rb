@@ -24,7 +24,7 @@ module WorkspaceNative
       @window_layout_ready=true
       @geometry_save_timer=Wx::Timer.new(self);evt_timer(@geometry_save_timer.get_id){save_layout}
       evt_move{|e|@geometry_save_timer.start_once(120) if is_shown_on_screen&&!is_iconized;e.skip}
-      evt_size{|e|@geometry_save_timer.start_once(120) if is_shown_on_screen&&!is_iconized;e.skip}
+      evt_size{|e|mark_resize_motion(save:true) if is_shown_on_screen&&!is_iconized;e.skip}
     end
     # One close gate (DockFrame owns EVT_CLOSE). Avoid disposing caches or
     # saving inactive metadata until after a vetoable close is accepted.
@@ -87,6 +87,8 @@ module WorkspaceNative
         rooms[@space]=@channel
       end
       metadata['chat_rooms']=rooms.select{|space,room|Array(@session['spaces']).any?{|sp|sp['id']==space}&&valid_chat_room_id?(room)}
+      board_sidebar=@board_sidebar_collapsed_by_space||previous['board_sidebar_collapsed'];board_sidebar={} unless board_sidebar.is_a?(Hash)
+      metadata['board_sidebar_collapsed']=board_sidebar.select{|space,value|Array(@session['spaces']).any?{|sp|sp['id']==space}&&(value==true||value==false)}
       metadata['active']=!@window_layout_closed if @detached
       if is_shown_on_screen&&!is_iconized
         r=get_screen_rect

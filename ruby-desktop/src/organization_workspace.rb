@@ -17,7 +17,7 @@ module WorkspaceNative
       if dated.empty?
         s.add(small_label(p,WorkspaceNative::I18n.mark('Sem datas programadas.',"Sem datas programadas.")),0,Wx::ALL,margin);s.add(small_label(p,WorkspaceNative::I18n.mark('Defina início e prazo nas tarefas para visualizar o cronograma.',"Defina início e prazo nas tarefas para visualizar o cronograma.")),0,Wx::LEFT|Wx::RIGHT,margin)
         s.add(button(p,WorkspaceNative::I18n.mark('Criar tarefa',"Criar tarefa"),enabled:@write){edit_task},0,Wx::ALL,margin)
-        unless all.empty?;s.add(small_label(p,WorkspaceNative::I18n.mark('Sem data',"Sem data")),0,Wx::ALL,8);sc,v=scroll_rows(p,s);all.each{|t|task_row(sc,v,t)};sc.fit_inside;end
+        unless all.empty?;s.add(small_label(p,WorkspaceNative::I18n.mark('Sem data',"Sem data")),0,Wx::ALL,8);sc,v=scroll_rows(p,s);queue_task_rows(sc,v,all){write_debug if @debug_file&&native_window_alive?(sc)};sc.fit_inside;end
         return
       end
       panel=Wx::ScrolledWindow.new(p,Wx::ID_ANY,style:Wx::HSCROLL|Wx::VSCROLL|Wx::BORDER_NONE);panel.set_background_colour(@bg);panel.set_scroll_rate(10,10);@debug_timeline_panel=panel if @debug_file;width=grid_start+days*@timeline_scale;panel.set_virtual_size([width,[46+dated.size*46,120].max]);panel.set_min_size([-1,[46+dated.size*46+2,350].min])
@@ -91,7 +91,7 @@ module WorkspaceNative
       s.add(panel,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT,margin);s.add(small_label(p,days==366 ? WorkspaceNative::I18n.mark('Janela de até 366 dias; altere as datas para visualizar períodos posteriores.',"Janela de até 366 dias; altere as datas para visualizar períodos posteriores.") : WorkspaceNative::I18n.mark('Arraste horizontalmente para navegar pelo período.',"Arraste horizontalmente para navegar pelo período.")),0,Wx::LEFT|Wx::BOTTOM,margin)
       undated=all-dated
       unless undated.empty?
-        s.add(small_label(p,WorkspaceNative::I18n.mark('Sem data',"Sem data")),0,Wx::ALL,8);sc,v=scroll_rows(p,s);undated.each{|t|task_row(sc,v,t)};sc.fit_inside
+        s.add(small_label(p,WorkspaceNative::I18n.mark('Sem data',"Sem data")),0,Wx::ALL,8);sc,v=scroll_rows(p,s);queue_task_rows(sc,v,undated){write_debug if @debug_file&&native_window_alive?(sc)};sc.fit_inside
       end
     end
     def fmt_bytes(n)
@@ -245,6 +245,19 @@ module WorkspaceNative
         }}
       end
     end
+    def render_files_empty(parent,sizer)
+      title=@trash ? I18n.mark('Lixeira vazia.') : I18n.mark('Nenhum arquivo nesta pasta.')
+      unless @api.orbis?
+        sizer.add(small_label(parent,title),0,Wx::ALL,18);return
+      end
+      card=bordered_card(parent,@surface);card.set_min_size([-1,165]);box=Wx::BoxSizer.new(Wx::VERTICAL);card.set_sizer(box)
+      box.add_stretch_spacer
+      h=colored_label(card,title);f=h.get_font;f.set_weight(Wx::FONTWEIGHT_SEMIBOLD);h.set_font(f);box.add(h,0,Wx::ALIGN_CENTER_HORIZONTAL|Wx::ALL,4)
+      hint=@trash ? I18n.mark('Os arquivos excluídos permanecem aqui até a exclusão definitiva.') : I18n.mark('Envie arquivos ou arraste-os para esta área.')
+      content=small_label(card,hint,points:9);content.wrap([tool_width('files')-80,160].max);box.add(content,0,Wx::ALIGN_CENTER_HORIZONTAL|Wx::ALL,4)
+      box.add(button(card,I18n.mark('Enviar arquivos'),{primary:true}){upload_files(pick_files,folder:@folder)},0,Wx::ALIGN_CENTER_HORIZONTAL|Wx::ALL,8) if !@trash&&@write
+      box.add_stretch_spacer;sizer.add(card,0,Wx::EXPAND|Wx::BOTTOM,10)
+    end
     def files(p,s)
       margin=@layout_model.leaves.size==1 ? (@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis") ? 30 : 26) : (@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis") ? 17 : 16)
       toolbar(p,s,[[WorkspaceNative::I18n.mark('+ Pasta',"+ Pasta"),@write,-> {f=form(WorkspaceNative::I18n.mark('Nova pasta',"Nova pasta"),[['name',WorkspaceNative::I18n.mark('Nome',"Nome"),'','']]);mutate('folder',f.merge('id'=>uid,'parentId'=>@folder)) if f},{primary:false}],[WorkspaceNative::I18n.mark('↑ Enviar arquivos',"↑ Enviar arquivos"),@write,-> {upload_files(pick_files,folder:@folder)},{primary:true}]])
@@ -299,7 +312,7 @@ module WorkspaceNative
       [[WorkspaceNative::I18n.mark('Lista',"Lista"),'list'],[WorkspaceNative::I18n.mark('Grade',"Grade"),'grid']].each do |label,mode|
         b=button(p,label,{primary:file_view_mode==mode}){set_file_view_mode(mode)};b.set_min_size([72,32]);modes.add(b,0,Wx::RIGHT|Wx::BOTTOM,6)
       end
-      s.add(modes,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT,margin)
+      s.add(modes,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT,margin) unless @api.orbis?
       hline=Wx::Panel.new(p);hline.set_background_colour(@line);hline.set_min_size([-1,1]);s.add(hline,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT|Wx::BOTTOM,margin)
       unless @trash
         crumbs=[[WorkspaceNative::I18n.mark('Raiz',"Raiz"),'']];f=folder;visited=[]
@@ -309,7 +322,7 @@ module WorkspaceNative
       filter=wrap_sizer;search=text(p,WorkspaceNative::I18n.mark('Buscar',"Buscar"),@file_query.to_s);search.set_hint(WorkspaceNative::I18n.mark('Buscar por nome…',"Buscar por nome…"));@debug_file_search=search if @debug_file;search.set_min_size([tool_width('files')>=700 ? 370 : 160,44])
       if @api.orbis?;search.set_background_colour(orbis_tone('#1e292f'));f=search.get_font;f.set_fractional_point_size(11.25*(@orbis_font_size||10)/10.0) if f.respond_to?(:set_fractional_point_size);search.set_font(f);end
       filter.add(search,0,Wx::RIGHT,7)
-      sort=choice_control(p,Wx::ID_ANY,choices:[WorkspaceNative::I18n.mark('Mais recentes',"Mais recentes"),WorkspaceNative::I18n.mark('Maior tamanho',"Maior tamanho"),WorkspaceNative::I18n.mark('Nome A–Z',"Nome A–Z")]);@file_sort||=0;sort.set_min_size([@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis") ? 164 : 156,44]);if @api.orbis?;sort.set_background_colour(orbis_tone('#1e292f'));sort.instance_variable_set(:@corner_radius,8);end;sort.set_selection(@file_sort);filter.add(sort,0,Wx::EXPAND);s.add(filter,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT,margin);s.add_spacer(14)
+      sort=choice_control(p,Wx::ID_ANY,choices:[WorkspaceNative::I18n.mark('Mais recentes',"Mais recentes"),WorkspaceNative::I18n.mark('Maior tamanho',"Maior tamanho"),WorkspaceNative::I18n.mark('Nome A–Z',"Nome A–Z")]);@file_sort||=0;sort.set_min_size([@brand==WorkspaceNative::I18n.mark('Orbis',"Orbis") ? 164 : 156,44]);if @api.orbis?;sort.set_background_colour(orbis_tone('#1e292f'));sort.instance_variable_set(:@corner_radius,8);end;sort.set_selection(@file_sort);filter.add(sort,0,Wx::EXPAND);filter.add(modes,0,Wx::LEFT|Wx::ALIGN_CENTER_VERTICAL,8) if @api.orbis?;s.add(filter,0,Wx::EXPAND|Wx::LEFT|Wx::RIGHT,margin);s.add_spacer(14)
       sc,v=scroll_rows(p,s)
       redraw=-> {
         v.clear(true);q=search.get_value.downcase;wide=tool_width('files')>=650
@@ -334,7 +347,7 @@ module WorkspaceNative
             file_grid_tile(sc,grid,entry,kind,width,folder_bytes,commands)
           end
           v.add(grid,0,Wx::EXPAND)
-          if entries.empty?;v.add(small_label(sc,@trash ? WorkspaceNative::I18n.mark('Lixeira vazia.',"Lixeira vazia.") : WorkspaceNative::I18n.mark('Nenhum arquivo nesta pasta.',"Nenhum arquivo nesta pasta.")),0,Wx::ALL,18);end
+          if entries.empty?;render_files_empty(sc,v);end
           sc.layout;sc.fit_inside;call_after{write_debug if @debug_file&&native_window_alive?(sc)}
           next
         end
@@ -379,7 +392,7 @@ module WorkspaceNative
           [row,lab].each{|w|w.evt_right_down{|_|show_context(row,commands.select{|label,_|@write||label==WorkspaceNative::I18n.mark('Baixar original',"Baixar original")||media_open_action?(label)})};w.evt_left_up{|_|open_original_file(f) unless @trash}}
           v.add(row,0,Wx::EXPAND)
         end
-        if folders.empty?&&fs.empty?;v.add(small_label(sc,@trash ? WorkspaceNative::I18n.mark('Lixeira vazia.',"Lixeira vazia.") : WorkspaceNative::I18n.mark('Nenhum arquivo nesta pasta.',"Nenhum arquivo nesta pasta.")),0,Wx::ALL,18);end
+        if folders.empty?&&fs.empty?;render_files_empty(sc,v);end
         sc.layout;sc.fit_inside;call_after{write_debug if @debug_file&&native_window_alive?(sc)}
       }
       debounce=Wx::Timer.new(search);search.instance_variable_set(:@filter_timer,debounce);search.evt_timer(debounce.get_id){redraw.call};search.evt_text(search.get_id){|_|@file_query=search.get_value;@file_grid_page=0;debounce.start_once(140)};sort.evt_choice(sort.get_id){|_|@file_sort=sort.get_selection;@file_grid_page=0;redraw.call}

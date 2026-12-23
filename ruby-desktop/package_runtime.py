@@ -9,6 +9,7 @@ from argparse import ArgumentParser
 from pathlib import Path, PurePosixPath
 import ctypes as C
 import hashlib, json, os, re, shutil, struct, subprocess, sys, tempfile, zlib, tarfile, io, zipfile
+from relaunch_resource import add_display_name
 PINS={
  'rubywin.7z':'0d8f693bb4027378d2c92c285c0bb405f9825623bfbf2caad0d52acabbd4978c',
  'wxwin.pkg':'7c4f288222cff5cf1fbdb047c5ccd01f742b3007353fc6fa522500b5426fd290',
@@ -18,7 +19,7 @@ PINS={
  'wxwidgets-licence.txt':'7132837c2af55bd7ce8bfc72ef837e0caafee6b1e5eefb9cecdee713c29f57cc',
  'wxwidgets-lgpl.txt':'cc535c21133c895b56b374c8a1dc1eb948d99003ed2b47372069456b62f42b24'
 }
-HOST_SHA='697a223aca82dfb3a11da5acf067e36388338f0b4ea8733174b9617cb3be1d6a'
+HOST_SHA='79a7ed68a90f01a30619aa071da68ae7e47485ed4543699d60574fa7cbcb1e29'
 BRIDGE_PINS={'orbis':'44679e9c408978551cee7f578b5bf1aff64d13c4f6162379b8de92c78c65eb5f','mirandesk':'9b10e4561577a903c85bfb77306f0ba5322ebaa57204f7b6ef2d30099709608a'}
 HERE=Path(__file__).resolve().parent
 PROJECT=HERE.parent
@@ -253,7 +254,7 @@ def stage_ui(out,flavor,source,go):
  shutil.copy2(bridge,out/bridge.name)
  if flavor=='orbis':
   companion=PROJECT/'native-desktop'/'staging'/'OrbisHost.exe'
-  if not companion.is_file() or sha(companion)!=HOST_SHA:raise RuntimeError('Verified native 1.1.2 companion missing or hash changed')
+  if not companion.is_file() or sha(companion)!=HOST_SHA:raise RuntimeError('Verified native 1.1.15 companion missing or hash changed')
   shutil.copy2(companion,out/'OrbisHost.exe')
   (out/'README.txt').write_text('Orbis nativo Ruby. Extraia a pasta inteira, depois execute Orbis.exe. O servidor local continua ativo ao fechar a interface; use a opção de encerramento para desligá-lo. A pasta de trabalho permanece no seu perfil Windows ou NAS configurado. Não desative os avisos de segurança do Windows.\n',encoding='utf-8')
  else:
@@ -269,7 +270,8 @@ def stage_ui(out,flavor,source,go):
   shutil.copy2(HERE/'cmd'/'launcher'/'main_windows.go',builddir/'main_windows.go')
   # Existing independently verified brand resource, no cross-flavor icon.
   resource=assets_project/'desktop'/'cmd'/'launcher'/'resource_windows_amd64.syso'
-  if resource.is_file():shutil.copy2(resource,builddir/resource.name)
+  if not resource.is_file():raise RuntimeError("Original launcher icon resource missing")
+  add_display_name(resource,builddir/resource.name,brand)
   subprocess.run([go,'build','-buildvcs=false','-trimpath',f'-ldflags=-s -w -H windowsgui -X main.flavor={flavor} -X main.manifestSHA={digest}','-o',str(out/(brand+'.exe')),'.'],cwd=builddir,env=env,check=True)
  print('Launcher',out/(brand+'.exe'),sha(out/(brand+'.exe')))
 def main():
